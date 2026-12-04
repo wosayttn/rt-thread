@@ -63,7 +63,7 @@
 /* end of klibc options */
 #define RT_NAME_MAX 16
 #define RT_CPUS_NR 1
-#define RT_ALIGN_SIZE 8
+#define RT_ALIGN_SIZE 32
 #define RT_THREAD_PRIORITY_32
 #define RT_THREAD_PRIORITY_MAX 32
 #define RT_TICK_PER_SECOND 1000
@@ -107,14 +107,14 @@
 #define RT_CONSOLEBUF_SIZE 256
 #define RT_CONSOLE_DEVICE_NAME "uart0"
 #define RT_USING_CONSOLE_OUTPUT_CTL
-#define RT_VER_NUM 0x50300
+#define RT_VER_NUM 0x50400
 #define RT_BACKTRACE_LEVEL_MAX_NR 32
 /* end of RT-Thread Kernel */
 #define RT_USING_CACHE
-#define ARCH_MM_MMU
 #define ARCH_ARM
 #define ARCH_ARM_MMU
 #define ARCH_ARM_ARM9
+#define ARCH_MM_MMU
 
 /* RT-Thread Components */
 
@@ -190,10 +190,11 @@
 #define RT_CANSND_BOX_NUM 1
 #define RT_CANSND_MSG_TIMEOUT 100
 #define RT_CAN_NB_TX_FIFO_SIZE 256
+#define RT_USING_ADC
+#define RT_USING_ADC_V1
 #define RT_USING_CLOCK_TIME
 #define RT_USING_I2C
 #define RT_USING_I2C_BITOPS
-#define RT_USING_ADC
 #define RT_USING_RTC
 #define RT_USING_SOFT_RTC
 #define RT_USING_SPI
@@ -350,24 +351,6 @@
 
 /* Using USB legacy version */
 
-#define RT_USING_USB
-#define RT_USING_USB_HOST
-#define RT_USBH_MSTORAGE
-#define UDISK_MOUNTPOINT "/mnt/udisk"
-#define RT_USING_USB_DEVICE
-#define RT_USBD_THREAD_STACK_SZ 4096
-#define USB_VENDOR_ID 0x0FFE
-#define USB_PRODUCT_ID 0x0001
-#define RT_USB_DEVICE_COMPOSITE
-#define RT_USB_DEVICE_CDC
-#define RT_USB_DEVICE_NONE
-#define RT_USB_DEVICE_MSTORAGE
-#define RT_VCOM_TASK_STK_SIZE 2048
-#define RT_CDC_RX_BUFSIZE 128
-#define RT_VCOM_SERNO "32021919830108"
-#define RT_VCOM_SER_LEN 14
-#define RT_VCOM_TX_TIMEOUT 1000
-#define RT_USB_MSTORAGE_DISK_NAME "ramdisk1"
 /* end of Using USB legacy version */
 /* end of RT-Thread Components */
 
@@ -473,6 +456,10 @@
 
 /* end of Kendryte SDK */
 
+/* MM32 HAL & SDK Drivers */
+
+/* end of MM32 HAL & SDK Drivers */
+
 /* WCH HAL & SDK Drivers */
 
 /* end of WCH HAL & SDK Drivers */
@@ -506,6 +493,14 @@
 /* FT32 HAL & SDK Drivers */
 
 /* end of FT32 HAL & SDK Drivers */
+
+/* NOVOSNS Drivers */
+
+/* end of NOVOSNS Drivers */
+
+/* N32 Drivers */
+
+/* end of N32 Drivers */
 /* end of HAL & SDK Drivers */
 
 /* sensors drivers */
@@ -591,7 +586,6 @@
 /* On-chip Peripheral Drivers */
 
 #define SOC_SERIES_NUC980
-#define BSP_USE_STDDRIVER_SOURCE
 #define BSP_USING_MMU
 #define BSP_USING_PDMA
 #define NU_PDMA_MEMFUN_ACTOR_MAX 2
@@ -636,8 +630,6 @@
 #define BSP_USING_QSPI0_PDMA
 #define BSP_USING_CRYPTO
 #define BSP_USING_WDT
-#define BSP_USING_USBD
-#define BSP_USING_USBH
 /* end of On-chip Peripheral Drivers */
 
 /* On-board Peripheral Drivers */
@@ -645,7 +637,6 @@
 #define BSP_USING_CONSOLE
 #define BOARD_USING_UART8_RS485
 #define BOARD_USING_STORAGE_SPIFLASH
-#define BOARD_USING_USB0_DEVICE_HOST
 /* end of On-board Peripheral Drivers */
 
 /* Board extended module drivers */
@@ -655,8 +646,34 @@
 
 /* Nuvoton Packages Config */
 
-#define NU_PKG_USING_UTILS
-#define NU_PKG_USING_DEMO
+/* Sensors */
+
+/* end of Sensors */
+
+/* Audio Codecs */
+
+/* end of Audio Codecs */
+
+/* Displays */
+
+/* end of Displays */
+
+/* Touch */
+
+/* end of Touch */
+
+/* Storages */
+
+/* end of Storages */
+
+/* Others */
+
+#define NU_PKG_USING_NUUTILS
+/* end of Others */
+
+/* Demo */
+
+/* end of Demo */
 /* end of Nuvoton Packages Config */
 /* end of Hardware Drivers Config */
 

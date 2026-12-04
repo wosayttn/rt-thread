@@ -63,9 +63,9 @@
 
 /* end of rt_strnlen options */
 /* end of klibc options */
-#define RT_NAME_MAX 12
+#define RT_NAME_MAX 16
 #define RT_CPUS_NR 1
-#define RT_ALIGN_SIZE 8
+#define RT_ALIGN_SIZE 64
 #define RT_THREAD_PRIORITY_32
 #define RT_THREAD_PRIORITY_MAX 32
 #define RT_TICK_PER_SECOND 1000
@@ -111,21 +111,21 @@
 #define RT_CONSOLEBUF_SIZE 4096
 #define RT_CONSOLE_DEVICE_NAME "uart0"
 #define RT_USING_CONSOLE_OUTPUT_CTL
-#define RT_VER_NUM 0x50300
+#define RT_VER_NUM 0x50400
 #define RT_BACKTRACE_LEVEL_MAX_NR 32
 /* end of RT-Thread Kernel */
 #define RT_USING_CACHE
 #define RT_USING_HW_ATOMIC
 #define ARCH_USING_HW_ATOMIC_8
 #define ARCH_USING_HW_ATOMIC_16
-#define RT_USING_CPU_FFS
-#define ARCH_MM_MMU
 #define ARCH_ARM
 #define ARCH_ARM_MMU
 #define ARCH_ARM_CORTEX_A
 #define RT_SMP_AUTO_BOOT
 #define RT_USING_GIC_V2
 #define ARCH_ARMV8
+#define RT_USING_CPU_FFS
+#define ARCH_MM_MMU
 #define ARCH_USING_ASID
 #define ARCH_USING_IRQ_CTX_LIST
 
@@ -196,10 +196,11 @@
 #define RT_CANSND_BOX_NUM 1
 #define RT_CANSND_MSG_TIMEOUT 100
 #define RT_CAN_NB_TX_FIFO_SIZE 256
+#define RT_USING_ADC
+#define RT_USING_ADC_V1
 #define RT_USING_CLOCK_TIME
 #define RT_USING_I2C
 #define RT_USING_I2C_BITOPS
-#define RT_USING_ADC
 #define RT_USING_PWM
 #define RT_USING_MTD_NAND
 #define RT_MTD_NAND_DEBUG
@@ -374,11 +375,6 @@
 
 /* Using USB legacy version */
 
-#define RT_USING_USB
-#define RT_USING_USB_HOST
-#define RT_USBH_MSTORAGE
-#define UDISK_MOUNTPOINT "/mnt/udisk"
-#define RT_USBD_THREAD_STACK_SZ 4096
 /* end of Using USB legacy version */
 /* end of RT-Thread Components */
 
@@ -397,26 +393,70 @@
 /* Drivers */
 
 
+/* CAN Test */
+
+/* end of CAN Test */
+
 /* IPC Test */
 
 /* end of IPC Test */
+
+/* DAC Test */
+
+/* end of DAC Test */
+
+/* PWM Test */
+
+/* end of PWM Test */
+
+/* Pin Test */
+
+/* end of Pin Test */
+
+/* RTC Test */
+
+/* end of RTC Test */
 
 /* Serial Test */
 
 /* end of Serial Test */
 
+/* SDIO Test */
+
+/* end of SDIO Test */
+
 /* SMP-Call Test */
 
 /* end of SMP-Call Test */
+
+/* SPI Test */
+
+/* end of SPI Test */
 /* end of Drivers */
 
 /* File System */
 
 /* end of File System */
 
+/* Tmpfs Testcase */
+
+/* end of Tmpfs Testcase */
+
+/* C Library Test */
+
+/* end of C Library Test */
+
 /* CPP11 */
 
 /* end of CPP11 */
+
+/* LWP Testcase */
+
+/* end of LWP Testcase */
+
+/* Memory Management Subsytem Testcase */
+
+/* end of Memory Management Subsytem Testcase */
 
 /* Network */
 
@@ -427,14 +467,6 @@
 #define RT_UTEST_SELF_PASS
 /* end of Utest Framework */
 /* end of Kernel Components */
-
-/* Memory Management Subsytem Testcase */
-
-/* end of Memory Management Subsytem Testcase */
-
-/* Tmpfs Testcase */
-
-/* end of Tmpfs Testcase */
 /* end of RT-Thread Utestcases */
 
 /* RT-Thread online packages */
@@ -535,6 +567,10 @@
 
 /* end of Kendryte SDK */
 
+/* MM32 HAL & SDK Drivers */
+
+/* end of MM32 HAL & SDK Drivers */
+
 /* WCH HAL & SDK Drivers */
 
 /* end of WCH HAL & SDK Drivers */
@@ -568,6 +604,14 @@
 /* FT32 HAL & SDK Drivers */
 
 /* end of FT32 HAL & SDK Drivers */
+
+/* NOVOSNS Drivers */
+
+/* end of NOVOSNS Drivers */
+
+/* N32 Drivers */
+
+/* end of N32 Drivers */
 /* end of HAL & SDK Drivers */
 
 /* sensors drivers */
@@ -659,7 +703,6 @@
 #define BSP_USING_RTP
 #define RTP_USING_AT_STARTUP
 #define RT_USING_FPU
-#define BSP_USE_STDDRIVER_SOURCE
 #define BSP_USING_PDMA
 #define BSP_USING_PDMA0
 #define BSP_USING_PDMA1
@@ -730,9 +773,6 @@
 #define BSP_USING_WHC
 #define BSP_USING_WHC0
 #define BSP_USING_NFI
-#define BSP_USING_USBH
-#define BSP_USING_HSUSBH0
-#define BSP_USING_HSUSBH1
 /* end of On-chip Peripheral Drivers */
 
 /* On-board Peripheral Drivers */
@@ -744,7 +784,6 @@
 #define BOARD_USING_STORAGE_SDCARD
 #define BOARD_USING_STORAGE_RAWNAND
 #define BOARD_USING_STORAGE_SPINAND
-#define BOARD_USING_USBHOST
 /* end of On-board Peripheral Drivers */
 
 /* Board extended module drivers */
@@ -753,10 +792,37 @@
 
 /* Nuvoton Packages Config */
 
-#define NU_PKG_USING_UTILS
-#define NU_PKG_USING_DEMO
+/* Sensors */
+
+/* end of Sensors */
+
+/* Audio Codecs */
+
 #define NU_PKG_USING_NAU8822
+/* end of Audio Codecs */
+
+/* Displays */
+
+/* end of Displays */
+
+/* Touch */
+
+/* end of Touch */
+
+/* Storages */
+
 #define NU_PKG_USING_SPINAND
+/* end of Storages */
+
+/* Others */
+
+#define NU_PKG_USING_NUUTILS
+/* end of Others */
+
+/* Demo */
+
+#define NU_PKG_USING_DEMO
+/* end of Demo */
 /* end of Nuvoton Packages Config */
 /* end of Hardware Drivers Config */
 

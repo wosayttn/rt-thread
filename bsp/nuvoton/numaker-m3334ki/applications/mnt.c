@@ -1,0 +1,115 @@
+/*
+ * @copyright (C) 2026 Nuvoton Technology Corp. All rights reserved.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <rtthread.h>
+
+#undef LOG_TAG
+#define LOG_TAG "mnt"
+#define DBG_TAG LOG_TAG
+#include "drv_log.h"
+
+#if defined(RT_USING_DFS)
+#include <dfs_fs.h>
+#include <dfs_file.h>
+#if defined(RT_USING_DFS_ROMFS)
+#include <dfs_romfs.h>
+#endif
+#include <unistd.h>
+#include <stdio.h>
+#include <sys/stat.h>
+#include <sys/statfs.h>
+
+#if defined(RT_USING_FAL)
+#include <fal.h>
+#endif
+
+#ifdef RT_USING_DFS_MNTTABLE
+const struct dfs_mount_tbl mount_table[] =
+{
+#if defined(RT_USING_DFS_ROMFS)
+    { "sd0", "/sd0", "elm", 0, RT_NULL },
+#else
+    { "sd0p0", "/", "elm", 0, RT_NULL },
+#endif
+    {0},
+};
+#endif
+
+#if defined(RT_USING_DFS_ROMFS)
+static const rt_uint8_t _romfs_readme_txt[] =
+    "RT-Thread ROMFS root.\r\n"
+    "Writable paths are mounted separately on /sd0 and /sf.\r\n";
+
+static const struct romfs_dirent _romfs_root_dirent[] =
+{
+    {ROMFS_DIRENT_DIR, "sd0", RT_NULL, 0},
+    {ROMFS_DIRENT_DIR, "udisk", RT_NULL, 0},
+    {ROMFS_DIRENT_DIR, "sf", RT_NULL, 0},
+    {ROMFS_DIRENT_FILE, "readme.txt", _romfs_readme_txt, sizeof(_romfs_readme_txt) - 1},
+};
+
+const struct romfs_dirent romfs_root =
+{
+    ROMFS_DIRENT_DIR,
+    "/",
+    (const rt_uint8_t *)_romfs_root_dirent,
+    sizeof(_romfs_root_dirent) / sizeof(_romfs_root_dirent[0])
+};
+#endif
+
+#if defined(RT_USING_DFS_ROMFS) || (defined(RT_USING_FAL) && defined(BOARD_USING_QSPI_FLASH))
+#define PARTITION_NAME_FILESYSTEM "filesystem"
+#if defined(RT_USING_DFS_ROMFS)
+#define MOUNT_POINT_SPIFLASH0 "/sf"
+#else
+#define MOUNT_POINT_SPIFLASH0 "/"
+#endif
+
+int filesystem_init(void)
+{
+    rt_err_t result = RT_EOK;
+
+#if defined(RT_USING_FAL)
+    extern int fal_init_check(void);
+    if (!fal_init_check())
+        fal_init();
+#endif
+
+#if defined(RT_USING_DFS_ROMFS)
+    if (dfs_mount(RT_NULL, "/", "rom", 0, (const void *)&romfs_root) != 0)
+    {
+        LOG_E("failed to mount romfs on \"/\"");
+        result = -RT_ERROR;
+        goto exit_filesystem_init;
+    }
+
+    LOG_I("romfs mounted on \"/\".");
+#endif
+
+#if defined(RT_USING_FAL) && defined(BOARD_USING_QSPI_FLASH)
+    struct rt_device *psNorFlash = fal_blk_device_create(PARTITION_NAME_FILESYSTEM);
+    if (!psNorFlash)
+    {
+        LOG_E("Failed to create block device for %s.", PARTITION_NAME_FILESYSTEM);
+        goto exit_filesystem_init;
+    }
+    else if (dfs_mount(psNorFlash->parent.name, MOUNT_POINT_SPIFLASH0, "elm", 0, 0) != 0)
+    {
+        LOG_E("Failed to mount elm on %s.", MOUNT_POINT_SPIFLASH0);
+        LOG_E("Try to execute 'mkfs -t elm %s' first, then reboot.", PARTITION_NAME_FILESYSTEM);
+        goto exit_filesystem_init;
+    }
+    LOG_I("mount %s with elmfat type: ok", PARTITION_NAME_FILESYSTEM);
+#endif
+
+exit_filesystem_init:
+
+    return -result;
+}
+INIT_ENV_EXPORT(filesystem_init);
+#endif
+
+#endif /* defined(RT_USING_DFS) */

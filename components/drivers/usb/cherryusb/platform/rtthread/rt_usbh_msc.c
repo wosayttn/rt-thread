@@ -126,6 +126,20 @@ const static struct rt_device_ops udisk_device_ops = {
 };
 #endif
 
+static void usbh_msc_format_mount_point(char *buf, size_t size, char sdchar)
+{
+    const char *fmt = CONFIG_USB_DFS_MOUNT_POINT;
+
+    if (rt_strstr(fmt, "%"))
+    {
+        snprintf(buf, size, fmt, sdchar);
+    }
+    else
+    {
+        snprintf(buf, size, "%s", fmt);
+    }
+}
+
 static void usbh_msc_thread(CONFIG_USB_OSAL_THREAD_SET_ARGV)
 {
     struct usbh_msc *msc_class = (struct usbh_msc *)CONFIG_USB_OSAL_THREAD_GET_ARGV;
@@ -134,7 +148,7 @@ static void usbh_msc_thread(CONFIG_USB_OSAL_THREAD_SET_ARGV)
     int ret;
 
     snprintf(name, CONFIG_USBHOST_DEV_NAMELEN, DEV_FORMAT, msc_class->sdchar);
-    snprintf(mount_point, CONFIG_USBHOST_DEV_NAMELEN, CONFIG_USB_DFS_MOUNT_POINT, msc_class->sdchar);
+    usbh_msc_format_mount_point(mount_point, CONFIG_USBHOST_DEV_NAMELEN, msc_class->sdchar);
 
     ret = dfs_mount(name, mount_point, "elm", 0, 0);
     if (ret == 0) {
@@ -180,7 +194,7 @@ void usbh_msc_stop(struct usbh_msc *msc_class)
     char mount_point[CONFIG_USBHOST_DEV_NAMELEN];
 
     snprintf(name, CONFIG_USBHOST_DEV_NAMELEN, DEV_FORMAT, msc_class->sdchar);
-    snprintf(mount_point, CONFIG_USBHOST_DEV_NAMELEN, CONFIG_USB_DFS_MOUNT_POINT, msc_class->sdchar);
+    usbh_msc_format_mount_point(mount_point, CONFIG_USBHOST_DEV_NAMELEN, msc_class->sdchar);
 
     dfs_unmount(mount_point);
     dev = rt_device_find(name);

@@ -25,6 +25,7 @@ extern "C" {
 
 #if !defined(socklen_t) && !defined(SOCKLEN_T_DEFINED)
 typedef uint32_t socklen_t;
+#define SOCKLEN_T_DEFINED
 #endif
 
 /* SAL socket magic word */

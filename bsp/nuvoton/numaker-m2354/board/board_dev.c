@@ -1,14 +1,8 @@
-/**************************************************************************//**
-*
-* @copyright (C) 2019 Nuvoton Technology Corp. All rights reserved.
-*
-* SPDX-License-Identifier: Apache-2.0
-*
-* Change Logs:
-* Date            Author       Notes
-* 2020-1-16       Wayne        First version
-*
-******************************************************************************/
+/*
+ * @copyright (C) 2026 Nuvoton Technology Corp. All rights reserved.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 
 #include <rtdevice.h>
 #include <drv_gpio.h>
@@ -98,24 +92,12 @@ static S_TOUCH_SW sADCTP =
 #endif
 
 #include <lcd_ili9341.h>
-#if defined(PKG_USING_GUIENGINE)
-    #include <rtgui/driver.h>
-#endif
 int rt_hw_ili9341_port(void)
 {
     if (rt_hw_lcd_ili9341_spi_init("spi1", RT_NULL) != RT_EOK)
         return -1;
 
     rt_hw_lcd_ili9341_init();
-
-#if defined(PKG_USING_GUIENGINE)
-    rt_device_t lcd_ili9341;
-    lcd_ili9341 = rt_device_find("lcd");
-    if (lcd_ili9341)
-    {
-        rtgui_graphic_set_device(lcd_ili9341);
-    }
-#endif
 
 #if defined(NU_PKG_USING_ADC_TOUCH_SW)
     nu_adc_touch_sw_register(&sADCTP);

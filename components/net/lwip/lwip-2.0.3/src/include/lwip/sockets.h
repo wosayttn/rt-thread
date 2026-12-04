@@ -106,6 +106,7 @@ struct sockaddr_storage {
    to prevent this code from redefining it. */
 #if !defined(socklen_t) && !defined(SOCKLEN_T_DEFINED)
 typedef u32_t socklen_t;
+#define SOCKLEN_T_DEFINED
 #endif
 
 struct lwip_sock;

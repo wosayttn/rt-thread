@@ -21,13 +21,21 @@
 
 static void blk_remove_all(struct rt_blk_disk *disk)
 {
-    rt_list_t *node, *next;
     struct rt_blk_device *blk;
 
-    /* Remove all partitions */
-    rt_list_for_each_safe(node, next, &disk->part_nodes)
+    /* Remove all partitions without holding spin_lock across dfs_unmount */
+    while (1)
     {
-        blk = rt_list_entry(node, struct rt_blk_device, list);
+        spin_lock(&disk->lock);
+        if (rt_list_isempty(&disk->part_nodes))
+        {
+            spin_unlock(&disk->lock);
+            break;
+        }
+        blk = rt_list_first_entry(&disk->part_nodes, struct rt_blk_device, list);
+        rt_list_remove(&blk->list);
+        spin_unlock(&disk->lock);
+
         disk_remove_blk_dev(blk, RT_TRUE);
     }
 }
@@ -158,15 +166,16 @@ static rt_err_t blk_control(rt_device_t dev, int cmd, void *args)
             if (disk->parent.ref_count != 1)
             {
                 err = -RT_EBUSY;
-                goto _unlock;
+                spin_unlock(&disk->lock);
+                rt_sem_release(&disk->usr_lock);
+                break;
             }
+
+            spin_unlock(&disk->lock);
 
             blk_remove_all(disk);
 
             err = disk->ops->erase(disk);
-
-        _unlock:
-            spin_unlock(&disk->lock);
 
             rt_sem_release(&disk->usr_lock);
         }
@@ -392,9 +401,11 @@ rt_err_t rt_hw_blk_disk_unregister(struct rt_blk_disk *disk)
 
     if (disk->parent.ref_count > 0)
     {
-        err = -RT_EBUSY;
-        goto _unlock;
+        spin_unlock(&disk->lock);
+        return -RT_EBUSY;
     }
+
+    spin_unlock(&disk->lock);
 
     /* Flush all data */
     if (disk->ops->sync)
@@ -405,7 +416,7 @@ rt_err_t rt_hw_blk_disk_unregister(struct rt_blk_disk *disk)
         {
             LOG_E("%s: Sync error = %s", to_disk_name(disk), rt_strerror(err));
 
-            goto _unlock;
+            return err;
         }
     }
 
@@ -418,9 +429,6 @@ rt_err_t rt_hw_blk_disk_unregister(struct rt_blk_disk *disk)
 #endif
 
     err = rt_device_unregister(&disk->parent);
-
-_unlock:
-    spin_unlock(&disk->lock);
 
     return err;
 }

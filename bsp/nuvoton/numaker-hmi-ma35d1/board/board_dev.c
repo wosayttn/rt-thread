@@ -273,7 +273,7 @@ S_CALIBRATION_MATRIX g_sCalMat = { -17558, 1, 69298832, -10, 11142, -2549195, 65
 
 #if defined(NU_PKG_USING_TPC_GT911) && defined(BOARD_USING_GT911)
 #include "drv_gpio.h"
-#include "gt911.h"
+#include "tpc_gt911.h"
 
 #define TPC_RST_PIN   NU_GET_PININDEX(NU_PM, 12)
 #define TPC_IRQ_PIN   NU_GET_PININDEX(NU_PD, 12)
@@ -339,11 +339,6 @@ static void PlayRingTone(void)
 }
 
 #if defined(BOARD_USING_LCM)
-
-#if defined(PKG_USING_GUIENGINE)
-    #include <rtgui/driver.h>
-#endif
-
 #if defined(RT_USING_PIN)
     #include <drv_gpio.h>
 
@@ -388,21 +383,6 @@ void nu_lcd_backlight_off(void)
     rt_pin_mode(LCM_BACKLIGHT_CTRL, PIN_MODE_OUTPUT);
     rt_pin_write(LCM_BACKLIGHT_CTRL, PIN_LOW);
 }
-
-int rt_hw_lcm_port(void)
-{
-#if defined(PKG_USING_GUIENGINE)
-    rt_device_t lcm_vpost;
-    lcm_vpost = rt_device_find("lcd");
-    if (lcm_vpost)
-    {
-        rtgui_graphic_set_device(lcm_vpost);
-    }
-#endif
-
-    return 0;
-}
-INIT_COMPONENT_EXPORT(rt_hw_lcm_port);
 #endif /* BOARD_USING_LCM */
 
 int buzzer_test(void)

@@ -206,7 +206,7 @@ S_CALIBRATION_MATRIX g_sCalMat = { 13321, -53, -1069280, 96, 8461, -1863312, 655
 
 #if defined(NU_PKG_USING_TPC_GT911) && defined(BOARD_USING_GT911)
 #include "drv_gpio.h"
-#include "gt911.h"
+#include "tpc_gt911.h"
 
 #define TPC_RST_PIN   NU_GET_PININDEX(NU_PG, 4)
 #define TPC_IRQ_PIN   NU_GET_PININDEX(NU_PG, 5)
@@ -232,7 +232,7 @@ INIT_ENV_EXPORT(rt_hw_gt911_port);
 
 #if defined(NU_PKG_USING_TPC_FT5446) && defined(BOARD_USING_FT5446)
 #include "drv_gpio.h"
-#include "ft5446.h"
+#include "tpc_ft5446.h"
 
 #define TPC_RST_PIN   NU_GET_PININDEX(NU_PG, 4)
 #define TPC_IRQ_PIN   NU_GET_PININDEX(NU_PG, 5)
@@ -299,11 +299,6 @@ static void PlayRingTone(void)
 }
 
 #if defined(BOARD_USING_LCM)
-
-#if defined(PKG_USING_GUIENGINE)
-    #include <rtgui/driver.h>
-#endif
-
 #if defined(RT_USING_PIN)
     #include <drv_gpio.h>
 
@@ -351,15 +346,6 @@ void nu_lcd_backlight_off(void)
 
 int rt_hw_lcm_port(void)
 {
-#if defined(PKG_USING_GUIENGINE)
-    rt_device_t lcm_vpost;
-    lcm_vpost = rt_device_find("lcd");
-    if (lcm_vpost)
-    {
-        rtgui_graphic_set_device(lcm_vpost);
-    }
-#endif
-
     return 0;
 }
 INIT_COMPONENT_EXPORT(rt_hw_lcm_port);

@@ -12,6 +12,7 @@ if RT_USING_CHERRYUSB
     if RT_CHERRYUSB_DEVICE
         choice CHERRYUSB_DEVICE_SPEED
             prompt "Select usb device speed"
+            default RT_CHERRYUSB_DEVICE_SPEED_HS if BSP_USING_HSUSBD && !BSP_USING_USBD
             default RT_CHERRYUSB_DEVICE_SPEED_FS
             config RT_CHERRYUSB_DEVICE_SPEED_FS
                 bool "FS"
@@ -287,6 +288,7 @@ if RT_USING_CHERRYUSB
     if RT_CHERRYUSB_HOST
         choice CHERRYUSB_HOST_IP
             prompt "Select usb host ip, and some ip need config in usb_config.h, please check"
+            default RT_CHERRYUSB_HOST_EHCI_CUSTOM if BSP_USING_HSUSBH
             default RT_CHERRYUSB_HOST_CUSTOM
             config RT_CHERRYUSB_HOST_CUSTOM
                 bool "CUSTOM (Implement it yourself)"

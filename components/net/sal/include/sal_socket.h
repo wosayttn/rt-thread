@@ -20,6 +20,7 @@ extern "C" {
 
 #if !defined(socklen_t) && !defined(SOCKLEN_T_DEFINED)
 typedef uint32_t socklen_t;
+#define SOCKLEN_T_DEFINED
 #endif
 
 #if !defined(sa_family_t) && !defined(SA_FAMILY_T_DEFINED)

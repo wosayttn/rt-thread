@@ -201,9 +201,6 @@ S_CALIBRATION_MATRIX g_sCalMat = { 43, -5839, 21672848, 4193, -11, -747882, 6553
 
 #if defined(BOARD_USING_LCD_ILI9341) && defined(NU_PKG_USING_ILI9341_SPI)
 #include <lcd_ili9341.h>
-#if defined(PKG_USING_GUIENGINE)
-    #include <rtgui/driver.h>
-#endif
 int rt_hw_ili9341_port(void)
 {
     if (rt_hw_lcd_ili9341_spi_init("spi0", RT_NULL) != RT_EOK)
@@ -211,14 +208,6 @@ int rt_hw_ili9341_port(void)
 
     rt_hw_lcd_ili9341_init();
 
-#if defined(PKG_USING_GUIENGINE)
-    rt_device_t lcd_ili9341;
-    lcd_ili9341 = rt_device_find("lcd");
-    if (lcd_ili9341)
-    {
-        rtgui_graphic_set_device(lcd_ili9341);
-    }
-#endif
     return 0;
 }
 INIT_COMPONENT_EXPORT(rt_hw_ili9341_port);

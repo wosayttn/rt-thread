@@ -63,7 +63,7 @@
 /* end of klibc options */
 #define RT_NAME_MAX 16
 #define RT_CPUS_NR 1
-#define RT_ALIGN_SIZE 8
+#define RT_ALIGN_SIZE 32
 #define RT_THREAD_PRIORITY_32
 #define RT_THREAD_PRIORITY_MAX 32
 #define RT_TICK_PER_SECOND 1000
@@ -491,8 +491,12 @@
 
 /* NUVOTON Drivers */
 
+#define PKG_USING_NUVOTON_CMSIS_DRIVER
+#define PKG_USING_NUVOTON_CMSIS_DRIVER_LATEST_VERSION
 #define PKG_USING_NUVOTON_SERIES_DRIVER
 #define PKG_USING_NUVOTON_SERIES_DRIVER_LATEST_VERSION
+#define PKG_USING_NUVOTON_ARM926_LIB
+#define PKG_USING_NUVOTON_ARM926_LIB_LATEST_VERSION
 /* end of NUVOTON Drivers */
 
 /* GD32 Drivers */
@@ -636,8 +640,6 @@
 #define BSP_USING_QSPI0_PDMA
 #define BSP_USING_CRYPTO
 #define BSP_USING_WDT
-#define BSP_USING_USBD
-#define BSP_USING_USBH
 /* end of On-chip Peripheral Drivers */
 
 /* On-board Peripheral Drivers */
@@ -645,7 +647,6 @@
 #define BSP_USING_CONSOLE
 #define BOARD_USING_UART8_RS485
 #define BOARD_USING_STORAGE_SPIFLASH
-#define BOARD_USING_USB0_DEVICE_HOST
 /* end of On-board Peripheral Drivers */
 
 /* Board extended module drivers */

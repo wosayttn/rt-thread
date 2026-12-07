@@ -1,0 +1,61 @@
+# RT-Thread building script for component
+
+Import('RTT_ROOT')
+from building import *
+import os
+
+cwd = GetCurrentDir()
+objs = []
+dir_list = os.listdir(cwd)
+src = ['drv_sys.c', 'drv_sys_i2c0.c', 'nu_clock_init.c']
+CPPPATH = [cwd]
+
+driver_deps = [
+    ('drv_common_aarch32.c', 'USE_MA35D1_AARCH32'),
+    ('drv_common_subm.c', 'USE_MA35D1_SUBM'),
+    ('drv_adc.c', 'BSP_USING_ADC'),
+    ('drv_canfd.c', 'BSP_USING_CANFD'),
+    ('drv_ccap.c', 'BSP_USING_CCAP'),
+    ('drv_disp.c', 'BSP_USING_DISP'),
+    ('drv_eadc.c', 'BSP_USING_EADC'),
+    ('drv_ecap.c', 'BSP_USING_ECAP'),
+    ('drv_epwm.c', ['BSP_USING_EPWM', 'RT_USING_PWM']),
+    ('drv_epwm_capture.c', 'BSP_USING_EPWM_CAPTURE'),
+    ('drv_gpio.c', ['BSP_USING_GPIO', 'RT_USING_PIN']),
+    ('drv_hwsem.c', 'BSP_USING_HWSEM'),
+    ('drv_i2c.c', 'BSP_USING_I2C'),
+    ('drv_i2s.c', 'BSP_USING_I2S'),
+    ('drv_pdma.c', 'BSP_USING_PDMA'),
+    ('drv_qei.c', 'BSP_USING_QEI'),
+    ('drv_qspi.c', 'BSP_USING_QSPI'),
+    ('drv_rtc.c', 'BSP_USING_RTC'),
+    ('drv_rtp.c', ['BSP_USING_RTP', 'RT_USING_DFS']),
+    ('drv_scuart.c', 'BSP_USING_SCUART'),
+    ('drv_sdio.c', 'BSP_USING_SDH'),
+    ('drv_spi.c', 'BSP_USING_SPI'),
+    ('drv_spii2s.c', 'BSP_USING_SPII2S'),
+    ('drv_ssmcc.c', 'BSP_USING_SSMCC'),
+    ('drv_sspcc.c', 'BSP_USING_SSPCC'),
+    ('drv_timer.c', ['BSP_USING_TIMER', 'RT_USING_CLOCK_TIME']),
+    ('drv_tpwm.c', ['BSP_USING_TPWM', 'RT_USING_PWM']),
+    ('drv_uart.c', 'BSP_USING_UART'),
+    ('drv_umctl2.c', 'BSP_USING_UMCTL2'),
+    ('drv_usbhost.c', 'BSP_USING_USBH'),
+    ('drv_wdt.c', 'BSP_USING_WDT'),
+    ('drv_whc.c', 'BSP_USING_WHC'),
+]
+
+for file_name, depend in driver_deps:
+    if GetDepend(depend):
+        src.append(file_name)
+
+group = DefineGroup('Drivers', src, depend = [''], CPPPATH = CPPPATH)
+
+for d in dir_list:
+    path = os.path.join(cwd, d)
+    if os.path.isfile(os.path.join(path, 'SConscript')):
+        objs = objs + SConscript(os.path.join(d, 'SConscript'))
+
+objs += group
+
+Return('objs')

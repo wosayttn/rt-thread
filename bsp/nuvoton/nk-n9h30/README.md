@@ -1,96 +1,75 @@
 # NK-N9H30
+
 ## 1. Introduction
-Nuvoton offers HMI platforms which are embedded with Nuvoton N9H MPU.  The N9H series with ARM926EJ-S core can operate at up to 300 MHz and can drive up to 1024x768 pixels in parallel port. It integrated TFT LCD controller and 2D graphics accelerator, up to 16 million colors (24-bit) LCD screen output, and provides high resolution and high chroma to deliver gorgeous display effects. It embedded up to 64 MB DDR memory, along with ample hardware storage and computing space for excellent design flexibility.
 
-[![NK-N9H30](https://i.imgur.com/B04MCCf.png "NK-N9H30")](https://i.imgur.com/B04MCCf.png "NK-N9H30")
+Nuvoton NuMaker-HMI-N9H30 (NK-N9H30) is an HMI evaluation board powered by the Nuvoton N9H30 ARM926EJ-S microprocessor running up to 300 MHz. It integrates a TFT-LCD controller (up to 1024x768, 24-bit RGB), 2D graphics accelerator, dual 10/100 Mbps Ethernet MACs, USB 2.0 High-Speed Host/Device, and 64 MB embedded DDR memory in an MCP package.
 
-### 1.1 MPU specification
-|  | Features |
-| -- | -- |
-| Part NO. | N9H30F61IEC(or N9H30F63IEC) (LQFP216 pin MCP package with DDR (64 MB) |
-| CPU ARCH. | 32-bit ARM926EJ-S |
-| Operation frequency | 300 MHz |
-| Embedded SDRAM size | Built-in 64MB |
-| Crypto engine |  AES, DES,HMAC and SHA crypto accelerator |
-| RMII interface |  10/100 Mbps x2 |
-| USB 2.0 |  High Speed Host/Device x1 |
-| Audio |  Mono microphone / Stereo headphone |
-| Extern storage |  32MB SPI-NOR Flash |
-| SD card slot |  SD |
+### 1.1 Hardware Specifications
 
-**Notice: Please remember to select corresponding Part NO in NuWriter.**
+| Item | Specification |
+| ---- | ------------- |
+| MCU | N9H30F61IEC / N9H30F63IEC (32-bit ARM926EJ-S, LQFP216 MCP) |
+| Operating Frequency | 300 MHz |
+| On-chip Flash | N/A (external 32 MB SPI-NOR Flash W25Q256JVEQ) |
+| On-chip SRAM | 64 MB embedded DDR SDRAM |
+| Ethernet | Dual 10/100 Mbps RMII (IP101GR PHY) |
+| Interfaces | 2x RJ45 Ethernet, USB 2.0 HS Host/Device, microSD slot, 3.5mm Audio jack, TFT-LCD & Touch connector, ICE connector |
 
-### 1.2 Interface
-| Interface |
-| -- |
-| Two RJ45 Ethernet |
-| An USB 2.0 HS Dual role(Host/Device) port |
-| A microSD slot |
-| A 3.5mm Audio connector |
-| An ICE connector |
+### 1.2 On-board Devices
 
-### 1.3 On-board devices
-| Device | Description | Driver supporting status |
-| -- | -- | -- |
-|Ethernet PHY | IP101GR | Supported |
-|Keypad | K[1, 6] | Supported |
-|LEDs |  | Supported |
-|TFT-LCD panel | 7" inch 24b RGB  | Supported |
-|Touch panel | 7" inch resistive | Supported |
-|Audio Codec | NAU8822, Supports MIC and earphone | Supported |
-|USB Device | VCOM + MStorage | Supported |
-|USB Host | MStorage | Supported |
-|SPI NOR flash | W25Q256JVEQ (32 MB) | Supported |
+| Device | Description | Status |
+| ------ | ----------- | ------ |
+| Ethernet PHY | IP101GR (dual RMII) | Supported |
+| Keypad | K1-K6 key matrix | Supported |
+| LEDs | Indicator LED (PH.2) | Supported |
+| TFT-LCD Panel | 7-inch 24-bit RGB (800x480 / 1024x600) | Supported |
+| Touch Panel | 7-inch resistive (ADC) / capacitive (GT911/FT5446) | Supported |
+| Audio Codec | NAU8822 (MIC & headphone) | Supported |
+| USB Device | VCOM + Mass Storage | Supported |
+| USB Host | Mass Storage | Supported |
+| SPI NOR Flash | W25Q256JVEQ (32 MB, QSPI0) | Supported |
+| SD Card | microSD slot (SDH0) | Supported |
 
-## 2. Supported compiler
-Support GCC and MDK IDE/compilers. More information of these compiler version as following:
-| IDE/Compiler  | Tested version            |
-| ---------- | ---------------------------- |
-| MDK        | uVision 5.25.2               |
-| GCC        | 6-2017-q1-update             |
+## 2. Supported Toolchains
 
-Notice: Please install ICE driver for development and [NuMicro_ARM9_Device_Database_Keil](https://www.nuvoton.com/resource-download.jsp?tp_GUID=SW1820201207155701).
+| Toolchain | Version | Linker Script |
+| --------- | ------- | ------------- |
+| Arm GCC | Arm GNU Toolchain 13.3.1 (RT-Thread Env v2.1+) | `linking_scripts/link.ld` |
+| Keil MDK5 | Arm Compiler (uVision 5) | `linking_scripts/link.sct` |
 
-## 3. Program firmware
-### 3.1 SDRAM Downloading using NuWriter
-You can use NuWriter to download rtthread.bin into SDRAM, then run it.
-[![SDRAM Downloading using NuWriter](https://i.imgur.com/UqFvQOb.gif "SDRAM Downloading using NuWriter")](https://i.imgur.com/UqFvQOb.gif "SDRAM Downloading using NuWriter")
-<br>
-Choose type: DDR/SRAM<br>
-<< Press Re-Connect >><br>
-Choose file: Specify your rtthread.bin file.<br>
-Execute Address: 0x0<br>
-Option: Download and run<br>
-<< Press Download >><br>
-Enjoy!! <br>
-<br>
+Note: For Keil MDK5 development, install [NuMicro_ARM9_Device_Database_Keil](https://www.nuvoton.com/resource-download.jsp?tp_GUID=SW1820201207155701) and `Nu-Link_Keil_Driver`.
 
-### 3.2 SPI NOR flash using NuWriter
-You can use NuWriter to program rtthread.bin into SPI NOR flash.
-[![SPI NOR flash](https://i.imgur.com/6Fw3tc7.gif "SPI NOR flash")](https://i.imgur.com/6Fw3tc7.gif "SPI NOR flash using NuWriter")
-<br>
-Choose type: SPI<br>
-<< Press Re-Connect >><br>
-Choose file: Specify your rtthread.bin file.<br>
-Image Type: Loader<br>
-Execute Address: 0x0<br>
-<< Press Program >><br>
-<< Press OK & Wait it down >><br>
-<< Set Power-on setting to SPI NOR booting >><br>
-<< Press Reset button on board >><br>
-Enjoy!! <br>
-<br>
+## 3. Build Instructions
 
-## 4. Test
-You can use Tera Term terminate emulator (or other software) to type commands of RTT. All parameters of serial communication are shown in below image. Here, you can find out the corresponding port number of Nuvoton Virtual Com Port in window device manager.
+The default `.config` provides the board baseline (`UART0`, `GPIO`, `PIN`, `MSH`, `DFS`, `lwIP v2.2.1`, on-board peripherals).
 
-[![Serial settings](https://i.imgur.com/5NYuSNM.png "Serial settings")](https://i.imgur.com/5NYuSNM.png "Serial settings")
+Using RT-Thread Env (Arm GCC):
 
-## 5. Purchase
-* [Nuvoton Direct](https://direct.nuvoton.com/en/numaker-hmi-n9h30)
+```bash
+scons -j16
+```
 
-## 6. Resources
-* [Board Schematic](https://www.nuvoton.com/resource-download.jsp?tp_GUID=HL1020201117191514)
-* [Download NK-N9H30 Quick Start Guide](https://www.nuvoton.com/resource-download.jsp?tp_GUID=UG1320210329155300)
-* [Download NuWriter](https://github.com/OpenNuvoton/NUC970_NuWriter)
-* [Download Windows 32-bit 6-2017-q1-update ARM GCC](https://developer.arm.com/tools-and-software/open-source-software/developer-tools/gnu-toolchain/gnu-rm/downloads/6-2017-q1-update)
+Using Windows Env (Keil MDK5):
+
+```bat
+set RTT_CC=keil
+scons --target=mdk5
+```
+
+## 4. Flashing & Serial Console
+
+1. **SDRAM Download (NuWriter)**:
+   - Connect USB to the NuWriter port and open [NuWriter](https://github.com/OpenNuvoton/NUC970_NuWriter).
+   - Select the matching N9H30 part number, choose type `DDR/SRAM`, click **Re-Connect**, select `rtthread.bin`, set Execute Address `0x0`, choose **Download and run**, and click **Download**.
+2. **SPI NOR Flash Programming (NuWriter)**:
+   - Choose type `SPI`, click **Re-Connect**, select `rtthread.bin`, set Image Type `Loader` and Execute Address `0x0`, click **Program**, then set power-on boot switches to SPI NOR and reset the board.
+   - (For Nuvoton Cortex-M boards using Nu-Link, see [NuMicro ICP Programming Tool](https://www.nuvoton.com/resource-download.jsp?tp_GUID=UG1320200721113745).)
+3. **Serial Console**:
+   - Connect the Nuvoton Virtual COM Port (`UART0`) at **115200 8-N-1** to access the `msh >` shell.
+
+## 5. Resources
+
+- [NK-N9H30 User Manual & Quick Start Guide](https://www.nuvoton.com/resource-download.jsp?tp_GUID=UG1320210329155300)
+- [NK-N9H30 Schematic, PCB & Gerber File](https://www.nuvoton.com/resource-download.jsp?tp_GUID=HL1020201117191514)
+- [NuWriter Tool](https://github.com/OpenNuvoton/NUC970_NuWriter)
+- [Buy NK-N9H30 on Nuvoton Direct](https://direct.nuvoton.com/en/numaker-hmi-n9h30)

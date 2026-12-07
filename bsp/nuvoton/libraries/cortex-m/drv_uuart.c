@@ -226,7 +226,7 @@ static rt_err_t nu_uuart_configure(struct rt_serial_device *serial, struct seria
 
     default:
         LOG_W("Unsupported data length");
-        ret = RT_EINVAL;
+        ret = -RT_EINVAL;
         goto exit_nu_uuart_configure;
     }
     switch (cfg->stop_bits)
@@ -241,7 +241,7 @@ static rt_err_t nu_uuart_configure(struct rt_serial_device *serial, struct seria
 
     default:
         LOG_W("Unsupported stop bit");
-        ret = RT_EINVAL;
+        ret = -RT_EINVAL;
         goto exit_nu_uuart_configure;
     }
     switch (cfg->parity)
@@ -260,7 +260,7 @@ static rt_err_t nu_uuart_configure(struct rt_serial_device *serial, struct seria
 
     default:
         LOG_W("Unsupported parity");
-        ret = RT_EINVAL;
+        ret = -RT_EINVAL;
         goto exit_nu_uuart_configure;
     }
     SYS_ResetModule(((nu_uuart_t)serial)->m_module.RstId);
@@ -279,7 +279,7 @@ exit_nu_uuart_configure:
     if (ret != RT_EOK)
         UUART_Close(uuart_base);
 
-    return -(ret);
+    return ret;
 }
 #if defined(RT_SERIAL_USING_DMA)
 static rt_err_t nu_pdma_uuart_rx_config(struct rt_serial_device *serial, uint8_t *pu8Buf, int32_t i32TriggerLen)

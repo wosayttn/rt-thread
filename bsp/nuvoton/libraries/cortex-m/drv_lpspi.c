@@ -137,7 +137,7 @@ static rt_err_t nu_lpspi_bus_configure(struct rt_spi_device *device,
         u32SPIMode = LPSPI_MODE_3;
         break;
     default:
-        ret = RT_EIO;
+        ret = -RT_EIO;
         goto exit_nu_lpspi_bus_configure;
     }
 
@@ -146,7 +146,7 @@ static rt_err_t nu_lpspi_bus_configure(struct rt_spi_device *device,
           configuration->data_width == 24 ||
           configuration->data_width == 32))
     {
-        ret = RT_EINVAL;
+        ret = -RT_EINVAL;
         goto exit_nu_lpspi_bus_configure;
     }
 
@@ -199,7 +199,7 @@ static rt_err_t nu_lpspi_bus_configure(struct rt_spi_device *device,
     nu_lpspi_drain_rxfifo(spi_bus->spi_base);
 
 exit_nu_lpspi_bus_configure:
-    return -(ret);
+    return ret;
 }
 
 #if defined(BSP_USING_SPI_PDMA)

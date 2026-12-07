@@ -144,13 +144,13 @@ static rt_err_t nu_uspi_bus_configure(struct rt_spi_device *device,
         u32SPIMode = USPI_MODE_3;
         break;
     default:
-        ret = RT_EIO;
+        ret = -RT_EIO;
         goto exit_nu_uspi_bus_configure;
     }
     if (!(configuration->data_width == 8  ||
             configuration->data_width == 16))
     {
-        ret = RT_EINVAL;
+        ret = -RT_EINVAL;
         goto exit_nu_uspi_bus_configure;
     }
     u32BusClock = USPI_SetBusClock((USPI_T *)uspi_bus->m_module.base, configuration->max_hz);
@@ -208,7 +208,7 @@ static rt_err_t nu_uspi_bus_configure(struct rt_spi_device *device,
 
 exit_nu_uspi_bus_configure:
 
-    return -(ret);
+    return ret;
 }
 
 #if defined(BSP_USING_USPI_PDMA)

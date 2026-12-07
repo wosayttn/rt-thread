@@ -590,7 +590,7 @@ static rt_err_t nu_pdma_timeout_set(int i32ModChnID, int i32Timeout_us)
 #if defined(SOC_SERIES_M3351)
     return RT_EOK;
 #else
-    rt_err_t ret = RT_EINVAL;
+    rt_err_t ret = -RT_EINVAL;
     PDMA_T *pdma = NULL;
     uint32_t u32ModChannId;
 
@@ -660,7 +660,7 @@ static rt_err_t nu_pdma_timeout_set(int i32ModChnID, int i32Timeout_us)
 
 exit_nu_pdma_timeout_set:
 
-    return -(ret);
+    return ret;
 #endif
 }
 
@@ -708,7 +708,7 @@ exit_nu_pdma_channel_allocate:
 
 rt_err_t nu_pdma_channel_free(int i32ModChnID)
 {
-    rt_err_t ret = RT_EINVAL;
+    rt_err_t ret = -RT_EINVAL;
 
     if (!nu_pdma_inited)
         goto exit_nu_pdma_channel_free;
@@ -725,12 +725,12 @@ rt_err_t nu_pdma_channel_free(int i32ModChnID)
 
 exit_nu_pdma_channel_free:
 
-    return -(ret);
+    return ret;
 }
 
 rt_err_t nu_pdma_filtering_set(int i32ModChnID, uint32_t u32EventFilter)
 {
-    rt_err_t ret = RT_EINVAL;
+    rt_err_t ret = -RT_EINVAL;
     if (nu_pdma_check_is_nonallocated(i32ModChnID))
         goto exit_nu_pdma_filtering_set;
 
@@ -740,7 +740,7 @@ rt_err_t nu_pdma_filtering_set(int i32ModChnID, uint32_t u32EventFilter)
 
 exit_nu_pdma_filtering_set:
 
-    return -(ret) ;
+    return ret;
 }
 
 uint32_t nu_pdma_filtering_get(int i32ModChnID)
@@ -757,7 +757,7 @@ exit_nu_pdma_filtering_get:
 
 rt_err_t nu_pdma_callback_register(int i32ModChnID, nu_pdma_chn_cb_t psChnCb)
 {
-    rt_err_t ret = RT_EINVAL;
+    rt_err_t ret = -RT_EINVAL;
     nu_pdma_chn_cb_t psChnCb_Current = RT_NULL;
 
     RT_ASSERT(psChnCb != RT_NULL);
@@ -787,7 +787,7 @@ rt_err_t nu_pdma_callback_register(int i32ModChnID, nu_pdma_chn_cb_t psChnCb)
 
 exit_nu_pdma_callback_register:
 
-    return -(ret) ;
+    return ret;
 }
 
 nu_pdma_cb_handler_t nu_pdma_callback_hijack(int i32ModChnID, nu_pdma_cbtype_t eCBType, nu_pdma_chn_cb_t psChnCb_Hijack)
@@ -879,7 +879,7 @@ exit_nu_pdma_channel_memctrl_get:
 
 rt_err_t nu_pdma_channel_memctrl_set(int i32ModChnID, nu_pdma_memctrl_t eMemCtrl)
 {
-    rt_err_t ret = RT_EINVAL;
+    rt_err_t ret = -RT_EINVAL;
     nu_pdma_chn_t *psPdmaChann = &nu_pdma_chn_arr[NU_PDMA_GET_ARRAY_IDX(i32ModChnID)];
 
     if (nu_pdma_check_is_nonallocated(i32ModChnID))
@@ -898,7 +898,7 @@ rt_err_t nu_pdma_channel_memctrl_set(int i32ModChnID, nu_pdma_memctrl_t eMemCtrl
 
 exit_nu_pdma_channel_memctrl_set:
 
-    return -(ret);
+    return ret;
 }
 
 static void nu_pdma_channel_memctrl_fill(nu_pdma_memctrl_t eMemCtl, uint32_t *pu32SrcCtl, uint32_t *pu32DstCtl)
@@ -937,7 +937,7 @@ rt_err_t nu_pdma_desc_setup(int i32ModChnID, nu_pdma_desc_t dma_desc, uint32_t u
     uint32_t u32SrcCtl = 0;
     uint32_t u32DstCtl = 0;
 
-    rt_err_t ret = RT_EINVAL;
+    rt_err_t ret = -RT_EINVAL;
 
     LOG_D("[%s] ch=%d, desc=0x%08x, width=%d, src=0x%08x, dst=0x%08x, cnt=%d, next=0x%08x, silent=%d",
           __func__, i32ModChnID, (uint32_t)dma_desc, u32DataWidth, u32AddrSrc, u32AddrDst,
@@ -1029,7 +1029,7 @@ rt_err_t nu_pdma_desc_setup(int i32ModChnID, nu_pdma_desc_t dma_desc, uint32_t u
 
 exit_nu_pdma_desc_setup:
 
-    return -(ret);
+    return ret;
 }
 
 static int nu_pdma_sgtbls_token_allocate(nu_pdma_t psPDMA)
@@ -1229,7 +1229,7 @@ static void _nu_pdma_sgtbls_free(int i32ModChnID, nu_pdma_chn_t *psPdmaChann)
 static rt_err_t _nu_pdma_transfer_chain(int i32ModChnID, uint32_t u32DataWidth, uint32_t u32AddrSrc, uint32_t u32AddrDst, uint32_t u32TransferCnt, uint32_t u32IdleTimeout_us)
 {
     int i = 0;
-    rt_err_t ret = RT_ERROR;
+    rt_err_t ret = -RT_ERROR;
     nu_pdma_periph_ctl_t *psPeriphCtl = NULL;
     nu_pdma_chn_t *psPdmaChann = &nu_pdma_chn_arr[NU_PDMA_GET_ARRAY_IDX(i32ModChnID)];
 
@@ -1288,12 +1288,12 @@ exit__nu_pdma_transfer_chain:
 
     _nu_pdma_sgtbls_free(i32ModChnID, psPdmaChann);
 
-    return -(ret);
+    return ret;
 }
 
 rt_err_t nu_pdma_transfer(int i32ModChnID, uint32_t u32DataWidth, uint32_t u32AddrSrc, uint32_t u32AddrDst, uint32_t u32TransferCnt, uint32_t u32IdleTimeout_us)
 {
-    rt_err_t ret = RT_EINVAL;
+    rt_err_t ret = -RT_EINVAL;
     PDMA_T *pdma = NU_PDMA_GET_BASE(i32ModChnID);
     nu_pdma_desc_t head;
     nu_pdma_chn_t *psPdmaChann;
@@ -1329,12 +1329,12 @@ rt_err_t nu_pdma_transfer(int i32ModChnID, uint32_t u32DataWidth, uint32_t u32Ad
 
 exit_nu_pdma_transfer:
 
-    return -(ret);
+    return ret;
 }
 
 rt_err_t nu_pdma_sg_transfer(int i32ModChnID, nu_pdma_desc_t head, uint32_t u32IdleTimeout_us)
 {
-    rt_err_t ret = RT_EINVAL;
+    rt_err_t ret = -RT_EINVAL;
     nu_pdma_periph_ctl_t *psPeriphCtl = NULL;
 
     if (!head)
@@ -1352,7 +1352,7 @@ rt_err_t nu_pdma_sg_transfer(int i32ModChnID, nu_pdma_desc_t head, uint32_t u32I
 
 exit_nu_pdma_sg_transfer:
 
-    return -(ret);
+    return ret;
 }
 
 void pdma_isr(PDMA_T *pdma, int idx)

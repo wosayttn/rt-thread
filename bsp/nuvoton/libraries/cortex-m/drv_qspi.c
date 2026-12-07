@@ -140,7 +140,7 @@ static rt_err_t nu_qspi_bus_configure(struct rt_spi_device *device,
         u32SPIMode = SPI_MODE_3;
         break;
     default:
-        ret = RT_EIO;
+        ret = -RT_EIO;
         goto exit_nu_qspi_bus_configure;
     }
     if (!(cfg->data_width == 8  ||
@@ -148,7 +148,7 @@ static rt_err_t nu_qspi_bus_configure(struct rt_spi_device *device,
             cfg->data_width == 24 ||
             cfg->data_width == 32))
     {
-        ret = RT_EINVAL;
+        ret = -RT_EINVAL;
         goto exit_nu_qspi_bus_configure;
     }
     u32BusClock = QSPI_SetBusClock((QSPI_T *)spi_bus->m_module.base, cfg->max_hz);
@@ -192,7 +192,7 @@ static rt_err_t nu_qspi_bus_configure(struct rt_spi_device *device,
 
 exit_nu_qspi_bus_configure:
 
-    return -(ret);
+    return ret;
 }
 
 static int nu_qspi_mode_config(struct nu_spi *qspi_bus, rt_uint8_t *tx, rt_uint8_t *rx, int qspi_lines)

@@ -50,7 +50,7 @@ if PLATFORM == 'gcc':
     AFLAGS = '-c'+ DEVICE + ' -x assembler-with-cpp'
     AFLAGS += ' -Iplatform'
     LFLAGS = DEVICE
-    LFLAGS += ' -Wl,--gc-sections,-cref,-Map=' + MAP_FILE
+    LFLAGS += ' -Wl,--gc-sections,--no-warn-rwx-segments,-cref,-Map=' + MAP_FILE
     LFLAGS += ' -T ' + LINK_FILE + '.ld'
 
     CPATH = ''
@@ -70,6 +70,7 @@ if PLATFORM == 'gcc':
 elif PLATFORM == 'armcc':
     # toolchains
     CC = 'armcc'
+    CXX = 'armcc'
     AS = 'armasm'
     AR = 'armar'
     LINK = 'armlink'
@@ -89,6 +90,8 @@ elif PLATFORM == 'armcc':
         AFLAGS += ' -g'
     else:
         CFLAGS += ' -O2'
+
+    CXXFLAGS = CFLAGS
 
     POST_ACTION = 'fromelf --bin $TARGET --output ' + TARGET_NAME + ' \n'
     POST_ACTION += 'fromelf -z $TARGET\n'

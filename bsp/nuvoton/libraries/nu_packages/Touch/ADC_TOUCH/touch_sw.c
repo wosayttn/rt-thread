@@ -152,7 +152,7 @@ rt_err_t nu_adc_touch_enable(rt_touch_t psRtTouch)
         return RT_EOK;
     }
 
-    return RT_ERROR;
+    return -RT_ERROR;
 }
 
 rt_err_t nu_adc_touch_disable(void)
@@ -170,7 +170,7 @@ rt_err_t nu_adc_touch_disable(void)
         return RT_EOK;
     }
 
-    return RT_ERROR;
+    return -RT_ERROR;
 }
 
 rt_err_t nu_adc_touch_sw_register(S_TOUCH_SW *psTouchSW)

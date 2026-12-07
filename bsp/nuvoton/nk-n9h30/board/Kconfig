@@ -1,7 +1,7 @@
 menu "Hardware Drivers Config"
 
     menu "On-chip Peripheral Drivers"
-        source "$(BSP_DIR)/../libraries/n9h30/rtt_port/Kconfig"
+        source "$(BSP_DIR)/../libraries/arm9/n9h30/Kconfig"
     endmenu
 
     menu "On-board Peripheral Drivers"
@@ -59,6 +59,10 @@ menu "Hardware Drivers Config"
             help
                 Choose this option if you need USB1 HOST.
 
+        config BOARD_USING_RS485
+            bool "Enable RS485 transceiver test"
+            default n
+
     endmenu
 
     menu "Board extended module drivers"
@@ -76,21 +80,18 @@ menu "Hardware Drivers Config"
                 config BOARD_USING_LCM_FW070TFT_WVGA
                     bool "NuDesign TFT-LCD7-WVGA"
                     select BSP_USING_VPOST
-                    select LCM_USING_FW070TFT
                     help
                         Choose this option if you use 7" 800x480x32b LCD panel.
 
                 config BOARD_USING_LCM_FW043TFT_HVGA
                     bool "NuDesign TFT-LCD43-HVGA"
                     select BSP_USING_VPOST
-                    select LCM_USING_FW043TFT
                     help
                         Choose this option if you use 4.3" 480x272x32b LCD panel.
 
                 config BOARD_USING_LCM_FW070TFT_WSVGA
                     bool "NuDesign TFT-LCD7-WSVGA"
                     select BSP_USING_VPOST
-                    select LCM_USING_FW070TFT_WSVGA
                     help
                         Choose this option if you use 7" 1024x600x32b LCD panel.
             endchoice
@@ -111,7 +112,6 @@ menu "Hardware Drivers Config"
                     select BSP_USING_I2C
                     select BSP_USING_I2C0
                     select NU_PKG_USING_TPC
-                    select NU_PKG_USING_TPC_GT911
                     help
                         Choose this option if you use GT911 external TSC touching function.
 
@@ -120,7 +120,6 @@ menu "Hardware Drivers Config"
                     select BSP_USING_I2C
                     select BSP_USING_I2C0
                     select NU_PKG_USING_TPC
-                    select NU_PKG_USING_TPC_FT5446
                     help
                         Choose this option if you use FT5446 external TSC touching function.
 

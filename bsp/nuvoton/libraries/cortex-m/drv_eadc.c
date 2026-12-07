@@ -281,7 +281,7 @@ static rt_int16_t nu_eadc_get_vref(struct rt_adc_device *device)
 static rt_err_t nu_eadc_convert(struct rt_adc_device *device, rt_int8_t channel, rt_uint32_t *value)
 {
     nu_eadc_t psNuEADC = (nu_eadc_t)device;
-    rt_err_t ret = RT_ERROR;
+    rt_err_t ret = -RT_ERROR;
 
     RT_ASSERT(device);
     RT_ASSERT(value);
@@ -289,14 +289,14 @@ static rt_err_t nu_eadc_convert(struct rt_adc_device *device, rt_int8_t channel,
     if (channel >= psNuEADC->max_chn_num)
     {
         *value = 0xFFFFFFFF;
-        ret = RT_EINVAL;
+        ret = -RT_EINVAL;
         goto exit_nu_eadc_convert;
     }
 
     if ((psNuEADC->chn_msk & (1 << channel)) == 0)
     {
         *value = 0xFFFFFFFF;
-        ret = RT_EBUSY;
+        ret = -RT_EBUSY;
         goto exit_nu_eadc_convert;
     }
 
@@ -306,7 +306,7 @@ static rt_err_t nu_eadc_convert(struct rt_adc_device *device, rt_int8_t channel,
 
 exit_nu_eadc_convert:
 
-    return -(ret);
+    return ret;
 }
 
 int rt_hw_eadc_init(void)

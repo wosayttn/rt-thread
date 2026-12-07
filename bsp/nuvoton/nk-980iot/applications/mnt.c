@@ -14,6 +14,8 @@
 
 #include <rtthread.h>
 
+#if defined(RT_USING_DFS)
+
 #define LOG_TAG         "mnt"
 #define DBG_ENABLE
 #define DBG_SECTION_NAME "mnt"
@@ -265,4 +267,6 @@ exit_mnt_init_spiflash0:
 }
 INIT_APP_EXPORT(mnt_init_spiflash0);
 #endif
+
+#endif /* RT_USING_DFS */
 

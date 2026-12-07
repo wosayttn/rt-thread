@@ -151,7 +151,7 @@ static void nu_timer_init(rt_clock_timer_t *timer, rt_uint32_t state)
 
 static rt_err_t nu_timer_start(rt_clock_timer_t *timer, rt_uint32_t cnt, rt_clock_timer_mode_t opmode)
 {
-    rt_err_t ret = RT_EINVAL;
+    rt_err_t ret = -RT_EINVAL;
     rt_uint32_t u32OpMode;
 
     nu_timer_t psNuTmr = NU_TIMER_DEVICE(timer);
@@ -187,7 +187,7 @@ static rt_err_t nu_timer_start(rt_clock_timer_t *timer, rt_uint32_t cnt, rt_cloc
 
 exit_nu_timer_start:
 
-    return -(ret);
+    return ret;
 }
 
 static void nu_timer_stop(rt_clock_timer_t *timer)
@@ -234,11 +234,11 @@ static rt_err_t nu_timer_control(rt_clock_timer_t *timer, rt_uint32_t cmd, void 
         break;
 
     default:
-        ret = RT_EINVAL;
+        ret = -RT_EINVAL;
         break;
     }
 
-    return -(ret);
+    return ret;
 }
 
 /**

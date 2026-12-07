@@ -183,9 +183,9 @@ static rt_err_t nu_ecap_get_pulsewidth(struct rt_inputcapture_device *inputcaptu
     if (psNuEcap->bfirstData)
     {
         psNuEcap->bfirstData = RT_FALSE;
-        ret = RT_ERROR;
+        ret = -RT_ERROR;
 
-        return -(ret);
+        return ret;
     }
 
     if (psNuEcap->u32CurrentCnt > psNuEcap->u32LastCnt)
@@ -197,7 +197,7 @@ static rt_err_t nu_ecap_get_pulsewidth(struct rt_inputcapture_device *inputcaptu
 
     psNuEcap->u32LastCnt = psNuEcap->u32CurrentCnt;
 
-    return -(ret);
+    return ret;
 }
 
 static float get_ecap_tick_time_us(nu_ecap_t psNuEcap)

@@ -113,7 +113,7 @@ static void nu_lptmr_init(rt_clock_timer_t *timer, rt_uint32_t state)
 
 static rt_err_t nu_lptmr_start(rt_clock_timer_t *timer, rt_uint32_t cnt, rt_clock_timer_mode_t opmode)
 {
-    rt_err_t ret = RT_EINVAL;
+    rt_err_t ret = -RT_EINVAL;
     rt_uint32_t u32OpMode;
     nu_lptmr_t psNuTmr = NU_LPTMR_DEVICE(timer);
 
@@ -147,7 +147,7 @@ static rt_err_t nu_lptmr_start(rt_clock_timer_t *timer, rt_uint32_t cnt, rt_cloc
     ret = RT_EOK;
 
 exit_nu_lptmr_start:
-    return -(ret);
+    return ret;
 }
 
 static void nu_lptmr_stop(rt_clock_timer_t *timer)
@@ -195,11 +195,11 @@ static rt_err_t nu_lptmr_control(rt_clock_timer_t *timer, rt_uint32_t cmd, void 
         break;
 
     default:
-        ret = RT_EINVAL;
+        ret = -RT_EINVAL;
         break;
     }
 
-    return -(ret);
+    return ret;
 }
 
 static void nu_lptmr_isr(nu_lptmr_t psNuTmr)

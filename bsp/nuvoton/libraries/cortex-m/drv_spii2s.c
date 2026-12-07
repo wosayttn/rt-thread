@@ -474,7 +474,7 @@ static rt_err_t nu_spii2s_init(struct rt_audio_device *audio)
     /* Reset this module */
     SYS_ResetModule(psNuSPII2s->m_module.RstId);
 
-    return -(result);
+    return result;
 }
 
 static rt_err_t nu_spii2s_start(struct rt_audio_device *audio, int stream)

@@ -73,6 +73,9 @@
 #define RT_USING_IDLE_HOOK
 #define RT_IDLE_HOOK_LIST_SIZE 4
 #define IDLE_THREAD_STACK_SIZE 2048
+#define RT_USING_TIMER_SOFT
+#define RT_TIMER_THREAD_PRIO 4
+#define RT_TIMER_THREAD_STACK_SIZE 1024
 
 /* kservice options */
 
@@ -89,21 +92,16 @@
 #define RT_USING_EVENT
 #define RT_USING_MAILBOX
 #define RT_USING_MESSAGEQUEUE
-#define RT_USING_SIGNALS
 /* end of Inter-Thread communication */
 
 /* Memory Management */
 
 #define RT_USING_MEMPOOL
 #define RT_USING_SMALL_MEM
-#define RT_USING_MEMHEAP
-#define RT_MEMHEAP_FAST_MODE
 #define RT_USING_SMALL_MEM_AS_HEAP
-#define RT_USING_MEMTRACE
 #define RT_USING_HEAP
 /* end of Memory Management */
 #define RT_USING_DEVICE
-#define RT_USING_INTERRUPT_INFO
 #define RT_USING_CONSOLE
 #define RT_CONSOLEBUF_SIZE 256
 #define RT_CONSOLE_DEVICE_NAME "uart0"
@@ -140,83 +138,16 @@
 
 /* DFS: device virtual file system */
 
-#define RT_USING_DFS
-#define DFS_USING_POSIX
-#define DFS_USING_WORKDIR
-#define RT_USING_DFS_MNTTABLE
-#define DFS_FD_MAX 64
-#define RT_USING_DFS_V1
-#define DFS_FILESYSTEMS_MAX 16
-#define DFS_FILESYSTEM_TYPES_MAX 16
-#define RT_USING_DFS_ELMFAT
-
-/* elm-chan's FatFs, Generic FAT Filesystem Module */
-
-#define RT_DFS_ELM_CODE_PAGE 437
-#define RT_DFS_ELM_WORD_ACCESS
-#define RT_DFS_ELM_USE_LFN_3
-#define RT_DFS_ELM_USE_LFN 3
-#define RT_DFS_ELM_LFN_UNICODE_0
-#define RT_DFS_ELM_LFN_UNICODE 0
-#define RT_DFS_ELM_MAX_LFN 255
-#define RT_DFS_ELM_DRIVES 8
-#define RT_DFS_ELM_MAX_SECTOR_SIZE 4096
-#define RT_DFS_ELM_REENTRANT
-#define RT_DFS_ELM_MUTEX_TIMEOUT 3000
-/* end of elm-chan's FatFs, Generic FAT Filesystem Module */
-#define RT_USING_DFS_DEVFS
 /* end of DFS: device virtual file system */
-#define RT_USING_FAL
-#define FAL_USING_DEBUG
-#define FAL_PART_HAS_TABLE_CFG
-#define FAL_USING_SFUD_PORT
-#define FAL_USING_NOR_FLASH_DEV_NAME "norflash0"
-#define FAL_DEV_NAME_MAX 24
-#define FAL_DEV_BLK_MAX 6
 
 /* Device Drivers */
 
 #define RT_USING_DEVICE_IPC
 #define RT_UNAMED_PIPE_NUMBER 64
-#define RT_USING_SYSTEM_WORKQUEUE
-#define RT_SYSTEM_WORKQUEUE_STACKSIZE 2048
-#define RT_SYSTEM_WORKQUEUE_PRIORITY 23
 #define RT_USING_SERIAL
 #define RT_USING_SERIAL_V1
-#define RT_SERIAL_RB_BUFSZ 2048
-#define RT_USING_CAN
-#define RT_CANMSG_BOX_SZ 16
-#define RT_CANSND_BOX_NUM 1
-#define RT_CANSND_MSG_TIMEOUT 100
-#define RT_CAN_NB_TX_FIFO_SIZE 256
-#define RT_USING_ADC
-#define RT_USING_ADC_V1
-#define RT_USING_CLOCK_TIME
-#define RT_USING_I2C
-#define RT_USING_I2C_BITOPS
-#define RT_USING_PWM
-#define RT_USING_INPUT_CAPTURE
-#define RT_INPUT_CAPTURE_RB_SIZE 100
-#define RT_USING_MTD_NAND
-#define RT_USING_RTC
-#define RT_USING_ALARM
-#define RT_ALARM_STACK_SIZE 2048
-#define RT_ALARM_TIMESLICE 5
-#define RT_ALARM_PRIORITY 10
-#define RT_USING_SPI
-#define RT_USING_SPI_ISR
-#define RT_USING_QSPI
-#define RT_USING_SFUD
-#define RT_SFUD_USING_SFDP
-#define RT_SFUD_USING_FLASH_INFO_TABLE
-#define RT_SFUD_USING_QSPI
-#define RT_SFUD_SPI_MAX_HZ 50000000
-#define RT_USING_WDT
-#define RT_USING_AUDIO
-#define RT_AUDIO_REPLAY_MP_BLOCK_SIZE 4096
-#define RT_AUDIO_REPLAY_MP_BLOCK_COUNT 2
-#define RT_AUDIO_RECORD_PIPE_SIZE 2048
-#define RT_USING_TOUCH
+#define RT_SERIAL_USING_DMA
+#define RT_SERIAL_RB_BUFSZ 256
 #define RT_USING_PIN
 /* end of Device Drivers */
 
@@ -235,10 +166,6 @@
 
 /* POSIX (Portable Operating System Interface) layer */
 
-#define RT_USING_POSIX_FS
-#define RT_USING_POSIX_DEVIO
-#define RT_USING_POSIX_POLL
-#define RT_USING_POSIX_SELECT
 
 /* Interprocess Communication (IPC) */
 
@@ -251,68 +178,6 @@
 
 /* Network */
 
-#define RT_USING_SAL
-#define SAL_INTERNET_CHECK
-#define SOCKET_TABLE_STEP_LEN 4
-
-/* Docking with protocol stacks */
-
-#define SAL_USING_LWIP
-/* end of Docking with protocol stacks */
-#define SAL_USING_POSIX
-#define RT_USING_NETDEV
-#define NETDEV_USING_IFCONFIG
-#define NETDEV_USING_PING
-#define NETDEV_USING_NETSTAT
-#define NETDEV_USING_AUTO_DEFAULT
-#define NETDEV_IPV4 1
-#define NETDEV_IPV6 0
-#define RT_USING_LWIP
-#define RT_USING_LWIP203
-#define RT_USING_LWIP_VER_NUM 0x20003
-#define RT_LWIP_MEM_ALIGNMENT 4
-#define RT_LWIP_IGMP
-#define RT_LWIP_ICMP
-#define RT_LWIP_DNS
-#define RT_LWIP_DHCP
-#define IP_SOF_BROADCAST 1
-#define IP_SOF_BROADCAST_RECV 1
-
-/* Static IPv4 Address */
-
-#define RT_LWIP_IPADDR "192.168.1.30"
-#define RT_LWIP_GWADDR "192.168.1.1"
-#define RT_LWIP_MSKADDR "255.255.255.0"
-/* end of Static IPv4 Address */
-#define RT_LWIP_UDP
-#define RT_LWIP_TCP
-#define RT_LWIP_RAW
-#define RT_MEMP_NUM_NETCONN 32
-#define RT_LWIP_PBUF_NUM 256
-#define RT_LWIP_RAW_PCB_NUM 32
-#define RT_LWIP_UDP_PCB_NUM 32
-#define RT_LWIP_TCP_PCB_NUM 32
-#define RT_LWIP_TCP_SEG_NUM 256
-#define RT_LWIP_TCP_SND_BUF 32768
-#define RT_LWIP_TCP_WND 10240
-#define RT_LWIP_TCPTHREAD_PRIORITY 10
-#define RT_LWIP_TCPTHREAD_MBOX_SIZE 32
-#define RT_LWIP_TCPTHREAD_STACKSIZE 4096
-#define RT_LWIP_ETHTHREAD_PRIORITY 12
-#define RT_LWIP_ETHTHREAD_STACKSIZE 1024
-#define RT_LWIP_ETHTHREAD_MBOX_SIZE 32
-#define LWIP_NETIF_STATUS_CALLBACK 1
-#define LWIP_NETIF_LINK_CALLBACK 1
-#define RT_LWIP_NETIF_NAMESIZE 6
-#define SO_REUSE 1
-#define LWIP_SO_RCVTIMEO 1
-#define LWIP_SO_SNDTIMEO 1
-#define LWIP_SO_RCVBUF 1
-#define LWIP_SO_LINGER 0
-#define RT_LWIP_NETIF_LOOPBACK
-#define LWIP_NETIF_LOOPBACK 1
-#define RT_LWIP_STATS
-#define RT_LWIP_USING_PING
 /* end of Network */
 
 /* Memory protection */
@@ -321,15 +186,6 @@
 
 /* Utilities */
 
-#define RT_USING_UTEST
-#define UTEST_THR_STACK_SIZE 4096
-#define UTEST_THR_PRIORITY 20
-#define RT_UTEST_MAX_OPTIONS 64
-#define RT_USING_ADT
-#define RT_USING_ADT_AVL
-#define RT_USING_ADT_BITMAP
-#define RT_USING_ADT_HASHMAP
-#define RT_USING_ADT_REF
 /* end of Utilities */
 
 /* Memory management */
@@ -578,75 +434,21 @@
 
 /* On-chip Peripheral Drivers */
 
+#define SOC_FAMILY_NUMICRO
 #define SOC_SERIES_N9H30
-#define BSP_USING_MMU
+#define BSP_USING_GDMA
 #define BSP_USING_GPIO
-#define BSP_USING_EMAC
-#define BSP_USING_EMAC0
-#define BSP_USING_EMAC1
-#define BSP_USING_RTC
-#define BSP_USING_ADC
-#define BSP_USING_ADC_TOUCH
-#define BSP_USING_ETMR
-#define BSP_USING_ETIMER
-#define BSP_USING_ETIMER_CAPTURE
-#define BSP_USING_ETMR0
-#define BSP_USING_ETIMER0
-#define BSP_USING_ETMR1
-#define BSP_USING_ETIMER1
-#define BSP_USING_ETMR2
-#define BSP_USING_ETIMER2_CAPTURE
-#define BSP_USING_ETMR3
-#define BSP_USING_ETIMER3_CAPTURE
-#define BSP_USING_TMR
-#define BSP_USING_TIMER
-#define BSP_USING_TIMER0
-#define BSP_USING_TIMER1
-#define BSP_USING_TIMER2
-#define BSP_USING_TIMER3
 #define BSP_USING_UART
 #define BSP_USING_UART0
-#define BSP_USING_I2C
-#define BSP_USING_I2C0
-#define BSP_USING_SDH
-#define BSP_USING_SDH0
-#define BSP_USING_SDH1
-#define NU_SDH_HOTPLUG
-#define BSP_USING_CAN
-#define BSP_USING_CAN0
-#define BSP_USING_PWM
-#define BSP_USING_PWM0
-#define BSP_USING_QSPI
-#define BSP_USING_QSPI0
-#define BSP_USING_QSPI1_NONE
-#define BSP_USING_I2S
-#define NU_I2S_DMA_FIFO_SIZE 2048
-#define BSP_USING_WDT
-#define BSP_USING_EBI
-#define BSP_USING_VPOST
-#define LCM_USING_FW070TFT
-#define VPOST_USING_LCD_IDX 3
-#define BSP_LCD_BPP 32
-#define BSP_LCD_WIDTH 800
-#define BSP_LCD_HEIGHT 480
-#define BSP_USING_VPOST_OSD
 /* end of On-chip Peripheral Drivers */
 
 /* On-board Peripheral Drivers */
 
 #define BSP_USING_CONSOLE
-#define BOARD_USING_IP101GR
-#define BOARD_USING_NAU8822
-#define BOARD_USING_STORAGE_SDCARD
-#define BOARD_USING_STORAGE_SPIFLASH
-#define BOARD_USING_BUZZER
 /* end of On-board Peripheral Drivers */
 
 /* Board extended module drivers */
 
-#define BOARD_USING_LCM
-#define BOARD_USING_LCM_FW070TFT_WVGA
-#define BOARD_USING_ADCTOUCH
 /* end of Board extended module drivers */
 
 /* Nuvoton Packages Config */
@@ -657,19 +459,14 @@
 
 /* Audio Codecs */
 
-#define NU_PKG_USING_NAU8822
 /* end of Audio Codecs */
 
 /* Displays */
 
-#define NU_PKG_EBI_I80_CMD 0x0
-#define NU_PKG_EBI_I80_DATA 0x0
 /* end of Displays */
 
 /* Touch */
 
-#define NU_PKG_USING_ADC_TOUCH
-#define NU_PKG_USING_ADC_TOUCH_HW
 /* end of Touch */
 
 /* Storages */

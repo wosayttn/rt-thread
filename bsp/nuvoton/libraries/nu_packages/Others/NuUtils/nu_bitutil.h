@@ -13,6 +13,13 @@
             #include "cmsis_compiler.h"
         #endif
     #endif
+    #if !defined(__CLZ)
+        #if defined(__CC_ARM)
+            #define __CLZ     __clz
+        #else
+            #define __CLZ     __builtin_clz
+        #endif
+    #endif
 
 #elif defined (__GNUC__)
     #define __CLZ     __builtin_clz

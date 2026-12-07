@@ -743,7 +743,7 @@ rt_err_t spinand_flash_init(struct rt_qspi_device *qspi)
 
 exit_spinand_init:
 
-    return -result;
+    return result;
 }
 
 int spinand_supported_flash_size(void)

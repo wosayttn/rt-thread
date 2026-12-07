@@ -254,7 +254,7 @@ static rt_err_t nu_lpuart_configure(struct rt_serial_device *serial, struct seri
         break;
     default:
         LOG_E("Unsupported data length.");
-        ret = RT_EINVAL;
+        ret = -RT_EINVAL;
         goto exit_nu_lpuart_configure;
     }
 
@@ -268,7 +268,7 @@ static rt_err_t nu_lpuart_configure(struct rt_serial_device *serial, struct seri
         break;
     default:
         LOG_E("Unsupported stop bit.");
-        ret = RT_EINVAL;
+        ret = -RT_EINVAL;
         goto exit_nu_lpuart_configure;
     }
 
@@ -285,7 +285,7 @@ static rt_err_t nu_lpuart_configure(struct rt_serial_device *serial, struct seri
         break;
     default:
         LOG_E("Unsupported parity.");
-        ret = RT_EINVAL;
+        ret = -RT_EINVAL;
         goto exit_nu_lpuart_configure;
     }
 
@@ -306,7 +306,7 @@ exit_nu_lpuart_configure:
         LPUART_Close(base);
     }
 
-    return -(ret);
+    return ret;
 }
 
 #if defined(RT_SERIAL_USING_DMA)

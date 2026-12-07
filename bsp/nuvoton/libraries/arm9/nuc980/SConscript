@@ -1,0 +1,48 @@
+# RT-Thread building script for component
+
+Import('RTT_ROOT')
+from building import *
+import os
+
+cwd = GetCurrentDir()
+objs = []
+dir_list = os.listdir(cwd)
+src = ['drv_common.c', 'drv_sys.c', 'drv_systick.c']
+CPPPATH = [cwd]
+
+driver_deps = [
+    ('drv_adc.c', 'BSP_USING_ADC'),
+    ('drv_can.c', 'BSP_USING_CAN'),
+    ('drv_crypto.c', ['BSP_USING_CRYPTO', 'RT_USING_HWCRYPTO']),
+    ('drv_ebi.c', 'BSP_USING_EBI'),
+    ('drv_emac.c', ['BSP_USING_EMAC', 'RT_USING_LWIP']),
+    ('drv_etimer.c', ['BSP_USING_TIMER', 'RT_USING_CLOCK_TIME']),
+    ('drv_etimer_capture.c', 'BSP_USING_TIMER_CAPTURE'),
+    ('drv_gpio.c', ['BSP_USING_GPIO', 'RT_USING_PIN']),
+    ('drv_i2c.c', 'BSP_USING_I2C'),
+    ('drv_i2s.c', 'BSP_USING_I2S'),
+    ('drv_pdma.c', 'BSP_USING_PDMA'),
+    ('drv_pwm.c', 'BSP_USING_PWM'),
+    ('drv_qspi.c', 'BSP_USING_QSPI'),
+    ('drv_rtc.c', 'BSP_USING_RTC'),
+    ('drv_scuart.c', 'BSP_USING_SCUART'),
+    ('drv_sdh.c', 'BSP_USING_SDH'),
+    ('drv_spi.c', 'BSP_USING_SPI'),
+    ('drv_uart.c', 'BSP_USING_UART'),
+    ('drv_wdt.c', 'BSP_USING_WDT'),
+]
+
+for file_name, depend in driver_deps:
+    if GetDepend(depend):
+        src.append(file_name)
+
+group = DefineGroup('Drivers', src, depend = [''], CPPPATH = CPPPATH)
+
+for d in dir_list:
+    path = os.path.join(cwd, d)
+    if os.path.isfile(os.path.join(path, 'SConscript')):
+        objs = objs + SConscript(os.path.join(d, 'SConscript'))
+
+objs += group
+
+Return('objs')

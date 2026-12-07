@@ -29,6 +29,14 @@
 
 #define DEF_LCD_DEVNAME     "lcd"
 
+#if !defined(BSP_LCD_WIDTH)
+    #define BSP_LCD_WIDTH   320
+#endif
+
+#if !defined(BSP_LCD_HEIGHT)
+    #define BSP_LCD_HEIGHT  240
+#endif
+
 rt_err_t nu_adc_touch_disable(void);
 rt_err_t nu_adc_touch_enable(rt_touch_t psRtTouch);
 void nu_adc_touch_detect(rt_bool_t bStartDetect);

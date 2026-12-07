@@ -227,7 +227,7 @@ exit_nu_scuart_configure:
     if (ret != RT_EOK)
         SCUART_Close((SC_T *)psNuSCUart->m_module.base);
 
-    return -(ret);
+    return ret;
 }
 
 /**

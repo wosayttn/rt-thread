@@ -1,14 +1,8 @@
-/**************************************************************************//**
-*
-* @copyright (C) 2019 Nuvoton Technology Corp. All rights reserved.
-*
-* SPDX-License-Identifier: Apache-2.0
-*
-* Change Logs:
-* Date            Author       Notes
-* 2020-12-12      Wayne        First version
-*
-******************************************************************************/
+/*
+ * @copyright (C) 2026 Nuvoton Technology Corp. All rights reserved.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 
 #include <rtthread.h>
 
@@ -23,6 +17,9 @@
 
 #include <dfs_fs.h>
 #include <dfs_file.h>
+#if defined(RT_USING_DFS_ROMFS)
+    #include "dfs_romfs.h"
+#endif
 #include <unistd.h>
 #include <stdio.h>
 #include <sys/stat.h>
@@ -67,6 +64,29 @@ const struct dfs_mount_tbl mount_table[] =
 #endif
 
     {0},
+};
+#endif
+
+#if defined(RT_USING_DFS_ROMFS)
+static const rt_uint8_t _romfs_readme_txt[] =
+    "RT-Thread ROMFS root.\r\n"
+    "Writable paths are mounted separately on /mnt, /sd0, /sf, and /udisk.\r\n";
+
+static const struct romfs_dirent _romfs_root_dirent[] =
+{
+    {ROMFS_DIRENT_DIR, "mnt", RT_NULL, 0},
+    {ROMFS_DIRENT_DIR, "sd0", RT_NULL, 0},
+    {ROMFS_DIRENT_DIR, "sf", RT_NULL, 0},
+    {ROMFS_DIRENT_DIR, "udisk", RT_NULL, 0},
+    {ROMFS_DIRENT_FILE, "readme.txt", _romfs_readme_txt, sizeof(_romfs_readme_txt) - 1},
+};
+
+const struct romfs_dirent romfs_root =
+{
+    ROMFS_DIRENT_DIR,
+    "/",
+    (const rt_uint8_t *)_romfs_root_dirent,
+    sizeof(_romfs_root_dirent) / sizeof(_romfs_root_dirent[0])
 };
 #endif
 
@@ -267,6 +287,36 @@ int filesystem_init(void)
 exit_filesystem_init:
 
     return -result;
+}
+INIT_ENV_EXPORT(filesystem_init);
+#elif defined(RT_USING_DFS_ROMFS)
+int filesystem_init(void)
+{
+#if defined(RT_USING_FAL)
+    extern int fal_init_check(void);
+    if (!fal_init_check())
+        fal_init();
+#endif
+
+    if (dfs_mount(RT_NULL, "/", "rom", 0, (const void *)&romfs_root) != 0)
+    {
+        LOG_E("romfs mount on \"/\" failed.");
+        return -RT_ERROR;
+    }
+
+    LOG_I("romfs mounted on \"/\".");
+
+#if defined(BOARD_USING_STORAGE_SPIFLASH) && defined(RT_USING_FAL)
+    {
+        struct rt_device *psNorFlash = fal_blk_device_create(PARTITION_NAME_FILESYSTEM);
+        if (!psNorFlash)
+        {
+            rt_kprintf("Failed to create block device for %s.\n", PARTITION_NAME_FILESYSTEM);
+        }
+    }
+#endif
+
+    return RT_EOK;
 }
 INIT_ENV_EXPORT(filesystem_init);
 #endif

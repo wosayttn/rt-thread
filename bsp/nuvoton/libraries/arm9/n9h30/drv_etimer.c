@@ -36,6 +36,7 @@ enum
 struct nu_etimer
 {
     rt_clock_timer_t  parent;
+    struct rt_clock_timer_info info;
     char         *name;
     uint32_t      idx;
     IRQn_Type     irqn;
@@ -94,15 +95,7 @@ static struct nu_etimer nu_etimer_arr [] =
 #endif
 };
 
-static struct rt_clock_timer_info nu_etimer_info =
-{
-    12000000,            /* maximum count frequency */
-    46875,               /* minimum count frequency */
-    0xFFFFFF,            /* the maximum counter value */
-    CLOCK_TIMER_CNTMODE_UP,  /* Increment or Decreasing count mode */
-};
-
-static struct rt_clock_timer_ops nu_etimer_ops =
+static const struct rt_clock_timer_ops nu_etimer_ops =
 {
     nu_etimer_init,
     nu_etimer_start,
@@ -120,12 +113,12 @@ static void nu_etimer_init(rt_clock_timer_t *timer, rt_uint32_t state)
     if (1 == state)
     {
         uint32_t timer_clk;
-        struct rt_clock_timer_info *info = &nu_etimer_info;
 
         timer_clk = ETIMER_GetModuleClock(psNuETmr->idx);
-        info->maxfreq = timer_clk;
-        info->minfreq = timer_clk / 256;
+        psNuETmr->info.maxfreq = timer_clk;
+        psNuETmr->info.minfreq = timer_clk / 256;
         ETIMER_Open(psNuETmr->idx, ETIMER_ONESHOT_MODE, 1);
+        ETIMER_Stop(psNuETmr->idx);
         ETIMER_EnableInt(psNuETmr->idx);
         rt_hw_interrupt_umask(psNuETmr->irqn);
     }
@@ -208,17 +201,32 @@ static rt_err_t nu_etimer_control(rt_clock_timer_t *timer, rt_uint32_t cmd, void
     case CLOCK_TIMER_CTRL_FREQ_SET:
     {
         uint32_t clk;
+        uint32_t freq;
         uint32_t pre;
 
+        if (args == RT_NULL)
+        {
+            return -RT_EINVAL;
+        }
+
+        freq = *((uint32_t *)args);
         clk = ETIMER_GetModuleClock(psNuETmr->idx);
-        pre = clk / *((uint32_t *)args) - 1;
+        if (freq == 0 || freq > clk)
+        {
+            return -RT_EINVAL;
+        }
+        pre = (clk / freq) - 1U;
+        if (pre > 0xFFU)
+        {
+            return -RT_EINVAL;
+        }
         ETIMER_SET_PRESCALE_VALUE(psNuETmr->idx, pre);
-        *((uint32_t *)args) = clk / (pre + 1) ;
+        *((uint32_t *)args) = clk / (pre + 1U);
     }
     break;
 
     case CLOCK_TIMER_CTRL_STOP:
-        ETIMER_Stop(psNuETmr->idx);
+        nu_etimer_stop(timer);
         break;
 
     default:
@@ -230,7 +238,7 @@ static rt_err_t nu_etimer_control(rt_clock_timer_t *timer, rt_uint32_t cmd, void
 }
 
 /**
- * All UART interrupt service routine
+ * ETIMER interrupt service routine
  */
 static void nu_etimer_isr(int vector, void *param)
 {
@@ -244,18 +252,26 @@ static void nu_etimer_isr(int vector, void *param)
     }
 }
 
-int rt_hw_etimer_init(void)
+static int rt_hw_etimer_init(void)
 {
     int i;
     rt_err_t ret = RT_EOK;
     for (i = (ETIMER_START + 1); i < ETIMER_CNT; i++)
     {
+        uint32_t timer_clk;
+
         nu_sys_ipclk_enable(nu_etimer_arr[i].clkidx);
 
         nu_sys_ip_reset(nu_etimer_arr[i].rstidx);
 
+        timer_clk = ETIMER_GetModuleClock(nu_etimer_arr[i].idx);
+        nu_etimer_arr[i].info.maxfreq = timer_clk;
+        nu_etimer_arr[i].info.minfreq = timer_clk / 256U;
+        nu_etimer_arr[i].info.maxcnt  = 0xFFFFFFU;
+        nu_etimer_arr[i].info.cntmode = CLOCK_TIMER_CNTMODE_UP;
+
         /* Register Etimer information. */
-        nu_etimer_arr[i].parent.info = &nu_etimer_info;
+        nu_etimer_arr[i].parent.info = &nu_etimer_arr[i].info;
 
         /* Register Etimer operation. */
         nu_etimer_arr[i].parent.ops = &nu_etimer_ops;

@@ -69,12 +69,12 @@ struct nu_uspi
     struct  rt_spi_bus  dev;
     const struct nu_module m_module;
     struct  rt_spi_configuration    configuration;
-    uint32_t    dummy;
+    rt_uint32_t    *dummy;
 #if defined(BSP_USING_USPI_PDMA)
-    int16_t pdma_perp_tx;
-    int8_t  pdma_chanid_tx;
-    int16_t pdma_perp_rx;
-    int8_t  pdma_chanid_rx;
+    rt_int32_t pdma_perp_tx;
+    rt_int32_t pdma_chanid_tx;
+    rt_int32_t pdma_perp_rx;
+    rt_int32_t pdma_chanid_rx;
     rt_sem_t    m_psSemBus;
 #endif
 };
@@ -84,19 +84,19 @@ typedef struct nu_uspi *uspi_t;
 static rt_err_t nu_uspi_bus_configure(struct rt_spi_device *device, struct rt_spi_configuration *configuration);
 static rt_ssize_t nu_uspi_bus_xfer(struct rt_spi_device *device, struct rt_spi_message *message);
 static void nu_uspi_transmission_with_poll(struct nu_uspi *uspi_bus,
-        uint8_t *send_addr, uint8_t *recv_addr, int length, uint8_t bytes_per_word);
+        rt_uint8_t *send_addr, rt_uint8_t *recv_addr, int length, rt_uint8_t bytes_per_word);
 static int nu_uspi_register_bus(struct nu_uspi *uspi_bus, const char *name);
 static void nu_uspi_drain_rxfifo(USPI_T *uspi_base);
 #if defined(BSP_USING_USPI_PDMA)
-    static void nu_pdma_uspi_rx_cb_event(void *pvUserData, uint32_t u32EventFilter);
-    static rt_err_t nu_pdma_uspi_rx_config(struct nu_uspi *uspi_bus, uint8_t *pu8Buf, int32_t i32RcvLen, uint8_t bytes_per_word);
-    static rt_err_t nu_pdma_uspi_tx_config(struct nu_uspi *uspi_bus, const uint8_t *pu8Buf, int32_t i32SndLen, uint8_t bytes_per_word);
-    static rt_size_t nu_uspi_pdma_transmit(struct nu_uspi *uspi_bus, const uint8_t *send_addr, uint8_t *recv_addr, int length, uint8_t bytes_per_word);
+    static void nu_pdma_uspi_rx_cb_event(void *pvUserData, rt_uint32_t u32EventFilter);
+    static rt_err_t nu_pdma_uspi_rx_config(struct nu_uspi *uspi_bus, rt_uint8_t *pu8Buf, rt_int32_t i32RcvLen, rt_uint8_t bytes_per_word);
+    static rt_err_t nu_pdma_uspi_tx_config(struct nu_uspi *uspi_bus, const rt_uint8_t *pu8Buf, rt_int32_t i32SndLen, rt_uint8_t bytes_per_word);
+    static rt_size_t nu_uspi_pdma_transmit(struct nu_uspi *uspi_bus, const rt_uint8_t *send_addr, rt_uint8_t *recv_addr, int length, rt_uint8_t bytes_per_word);
     static rt_err_t nu_hw_uspi_pdma_allocate(struct nu_uspi *uspi_bus);
 #endif
 
 /* Static Variables ----------------------------------------------------------*/
-static struct rt_spi_ops nu_uspi_poll_ops =
+static const struct rt_spi_ops nu_uspi_poll_ops =
 {
     .configure = nu_uspi_bus_configure,
     .xfer      = nu_uspi_bus_xfer,
@@ -117,8 +117,8 @@ static rt_err_t nu_uspi_bus_configure(struct rt_spi_device *device,
                                       struct rt_spi_configuration *configuration)
 {
     struct nu_uspi *uspi_bus;
-    uint32_t u32SPIMode;
-    uint32_t u32BusClock;
+    rt_uint32_t u32SPIMode;
+    rt_uint32_t u32BusClock;
     rt_err_t ret = RT_EOK;
     void *pvUserData;
 
@@ -212,7 +212,7 @@ exit_nu_uspi_bus_configure:
 }
 
 #if defined(BSP_USING_USPI_PDMA)
-static void nu_pdma_uspi_rx_cb_event(void *pvUserData, uint32_t u32EventFilter)
+static void nu_pdma_uspi_rx_cb_event(void *pvUserData, rt_uint32_t u32EventFilter)
 {
     rt_err_t result;
     struct nu_uspi *uspi_bus = (struct nu_uspi *)pvUserData;
@@ -223,7 +223,7 @@ static void nu_pdma_uspi_rx_cb_event(void *pvUserData, uint32_t u32EventFilter)
     RT_ASSERT(result == RT_EOK);
 }
 
-static void nu_pdma_uspi_tx_cb_trigger(void *pvUserData, uint32_t u32UserData)
+static void nu_pdma_uspi_tx_cb_trigger(void *pvUserData, rt_uint32_t u32UserData)
 {
     /* Get base address of spi register */
     USPI_T *uspi_base = (USPI_T *)pvUserData;
@@ -232,7 +232,7 @@ static void nu_pdma_uspi_tx_cb_trigger(void *pvUserData, uint32_t u32UserData)
     USPI_TRIGGER_TX_RX_PDMA(uspi_base);
 }
 
-static void nu_pdma_uspi_rx_cb_disable(void *pvUserData, uint32_t u32UserData)
+static void nu_pdma_uspi_rx_cb_disable(void *pvUserData, rt_uint32_t u32UserData)
 {
     /* Get base address of spi register */
     USPI_T *uspi_base = (USPI_T *)pvUserData;
@@ -241,18 +241,18 @@ static void nu_pdma_uspi_rx_cb_disable(void *pvUserData, uint32_t u32UserData)
     USPI_DISABLE_TX_RX_PDMA(uspi_base);
 }
 
-static rt_err_t nu_pdma_uspi_rx_config(struct nu_uspi *uspi_bus, uint8_t *pu8Buf, int32_t i32RcvLen, uint8_t bytes_per_word)
+static rt_err_t nu_pdma_uspi_rx_config(struct nu_uspi *uspi_bus, rt_uint8_t *pu8Buf, rt_int32_t i32RcvLen, rt_uint8_t bytes_per_word)
 {
     struct nu_pdma_chn_cb sChnCB;
 
     rt_err_t result;
-    rt_uint8_t *dst_addr = NULL;
+    rt_uint8_t *dst_addr = RT_NULL;
     nu_pdma_memctrl_t memctrl = eMemCtl_Undefined;
 
     /* Get base address of uspi register */
     USPI_T *uspi_base = (USPI_T *)uspi_bus->m_module.base;
 
-    rt_uint8_t uspi_pdma_rx_chid = uspi_bus->pdma_chanid_rx;
+    rt_int32_t uspi_pdma_rx_chid = uspi_bus->pdma_chanid_rx;
 
     nu_pdma_filtering_set(uspi_pdma_rx_chid, NU_PDMA_EVENT_TRANSFER_DONE);
 
@@ -277,7 +277,7 @@ static rt_err_t nu_pdma_uspi_rx_config(struct nu_uspi *uspi_bus, uint8_t *pu8Buf
     if (pu8Buf == RT_NULL)
     {
         memctrl  = eMemCtl_SrcFix_DstFix;
-        dst_addr = (rt_uint8_t *) &uspi_bus->dummy;
+        dst_addr = (rt_uint8_t *)uspi_bus->dummy;
     }
     else
     {
@@ -293,8 +293,8 @@ static rt_err_t nu_pdma_uspi_rx_config(struct nu_uspi *uspi_bus, uint8_t *pu8Buf
 
     result = nu_pdma_transfer(uspi_pdma_rx_chid,
                               bytes_per_word * 8,
-                              (uint32_t)&uspi_base->RXDAT,
-                              (uint32_t)dst_addr,
+                              (rt_uint32_t)&uspi_base->RXDAT,
+                              (rt_uint32_t)dst_addr,
                               i32RcvLen / bytes_per_word,
                               0);
 exit_nu_pdma_uspi_rx_config:
@@ -302,24 +302,27 @@ exit_nu_pdma_uspi_rx_config:
     return result;
 }
 
-static rt_err_t nu_pdma_uspi_tx_config(struct nu_uspi *uspi_bus, const uint8_t *pu8Buf, int32_t i32SndLen, uint8_t bytes_per_word)
+static rt_err_t nu_pdma_uspi_tx_config(struct nu_uspi *uspi_bus, const rt_uint8_t *pu8Buf, rt_int32_t i32SndLen, rt_uint8_t bytes_per_word)
 {
     struct nu_pdma_chn_cb sChnCB;
 
     rt_err_t result;
-    rt_uint8_t *src_addr = NULL;
+    rt_uint8_t *src_addr = RT_NULL;
     nu_pdma_memctrl_t memctrl = eMemCtl_Undefined;
 
     /* Get base address of uspi register */
     USPI_T *uspi_base = (USPI_T *)uspi_bus->m_module.base;
 
-    rt_uint8_t uspi_pdma_tx_chid = uspi_bus->pdma_chanid_tx;
+    rt_int32_t uspi_pdma_tx_chid = uspi_bus->pdma_chanid_tx;
 
     if (pu8Buf == RT_NULL)
     {
-        uspi_bus->dummy = 0;
+        *uspi_bus->dummy = 0;
+#if defined(RT_USING_CACHE)
+        rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, (void *)uspi_bus->dummy, RT_ALIGN_SIZE);
+#endif
         memctrl = eMemCtl_SrcFix_DstFix;
-        src_addr = (rt_uint8_t *)&uspi_bus->dummy;
+        src_addr = (rt_uint8_t *)uspi_bus->dummy;
     }
     else
     {
@@ -342,8 +345,8 @@ static rt_err_t nu_pdma_uspi_tx_config(struct nu_uspi *uspi_bus, const uint8_t *
 
     result = nu_pdma_transfer(uspi_pdma_tx_chid,
                               bytes_per_word * 8,
-                              (uint32_t)src_addr,
-                              (uint32_t)&uspi_base->TXDAT,
+                              (rt_uint32_t)src_addr,
+                              (rt_uint32_t)&uspi_base->TXDAT,
                               i32SndLen / bytes_per_word,
                               0);
 exit_nu_pdma_uspi_tx_config:
@@ -354,7 +357,7 @@ exit_nu_pdma_uspi_tx_config:
 /**
  * USPI PDMA transfer
  **/
-static rt_size_t nu_uspi_pdma_transmit(struct nu_uspi *uspi_bus, const uint8_t *send_addr, uint8_t *recv_addr, int length, uint8_t bytes_per_word)
+static rt_size_t nu_uspi_pdma_transmit(struct nu_uspi *uspi_bus, const rt_uint8_t *send_addr, rt_uint8_t *recv_addr, int length, rt_uint8_t bytes_per_word)
 {
     rt_err_t result = RT_EOK;
 
@@ -367,6 +370,13 @@ static rt_size_t nu_uspi_pdma_transmit(struct nu_uspi *uspi_bus, const uint8_t *
     /* Wait RX-PDMA transfer done */
     result = rt_sem_take(uspi_bus->m_psSemBus, RT_WAITING_FOREVER);
     RT_ASSERT(result == RT_EOK);
+
+#if defined(RT_USING_CACHE)
+    if (recv_addr != RT_NULL)
+    {
+        rt_hw_cpu_dcache_ops(RT_HW_CACHE_INVALIDATE, (void *)recv_addr, length);
+    }
+#endif
 
     return length;
 }
@@ -381,6 +391,7 @@ static rt_err_t nu_hw_uspi_pdma_allocate(struct nu_uspi *uspi_bus)
     else if ((uspi_bus->pdma_chanid_rx = nu_pdma_channel_allocate(uspi_bus->pdma_perp_rx)) < 0)
     {
         nu_pdma_channel_free(uspi_bus->pdma_chanid_tx);
+        uspi_bus->pdma_chanid_tx = -1;
         goto exit_nu_hw_uspi_pdma_allocate;
     }
 
@@ -388,35 +399,49 @@ static rt_err_t nu_hw_uspi_pdma_allocate(struct nu_uspi *uspi_bus)
     LOG_I("Allocate PDMA channel %d for USPI bus %d", uspi_bus->pdma_chanid_rx, uspi_bus->pdma_perp_rx);
 
     uspi_bus->m_psSemBus = rt_sem_create("uspibus_sem", 0, RT_IPC_FLAG_FIFO);
-    RT_ASSERT(uspi_bus->m_psSemBus != RT_NULL);
+    if (uspi_bus->m_psSemBus == RT_NULL)
+    {
+        nu_pdma_channel_free(uspi_bus->pdma_chanid_rx);
+        nu_pdma_channel_free(uspi_bus->pdma_chanid_tx);
+        uspi_bus->pdma_chanid_rx = -1;
+        uspi_bus->pdma_chanid_tx = -1;
+        return -RT_ENOMEM;
+    }
 
     return RT_EOK;
 
 exit_nu_hw_uspi_pdma_allocate:
 
-    return -(RT_ERROR);
+    return -RT_ERROR;
 }
 #endif
 
+#define NU_USPI_POLL_TIMEOUT    (0x100000UL)
+
 static void nu_uspi_drain_rxfifo(USPI_T *uspi_base)
 {
-    while (USPI_IS_BUSY(uspi_base));
+    rt_uint32_t timeout = NU_USPI_POLL_TIMEOUT;
+
+    while (USPI_IS_BUSY(uspi_base) && (timeout-- > 0U))
+    {
+    }
 
     // Drain USPI RX FIFO, make sure RX FIFO is empty
-    while (!USPI_GET_RX_EMPTY_FLAG(uspi_base))
+    timeout = NU_USPI_POLL_TIMEOUT;
+    while (!USPI_GET_RX_EMPTY_FLAG(uspi_base) && (timeout-- > 0U))
     {
         USPI_ClearRxBuf(uspi_base);
     }
 }
 
-static int nu_uspi_read(USPI_T *uspi_base, uint8_t *recv_addr, uint8_t bytes_per_word)
+static int nu_uspi_read(USPI_T *uspi_base, rt_uint8_t *recv_addr, rt_uint8_t bytes_per_word)
 {
     int size = 0;
 
     // Read RX data
     if (!USPI_GET_RX_EMPTY_FLAG(uspi_base))
     {
-        uint32_t val;
+        rt_uint32_t val;
         // Read data from USPI RX FIFO
         switch (bytes_per_word)
         {
@@ -436,10 +461,18 @@ static int nu_uspi_read(USPI_T *uspi_base, uint8_t *recv_addr, uint8_t bytes_per
     return size;
 }
 
-static int nu_uspi_write(USPI_T *uspi_base, const uint8_t *send_addr, uint8_t bytes_per_word)
+static int nu_uspi_write(USPI_T *uspi_base, const rt_uint8_t *send_addr, rt_uint8_t bytes_per_word)
 {
+    rt_uint32_t timeout = NU_USPI_POLL_TIMEOUT;
+
     // Wait USPI TX send data
-    while (USPI_GET_TX_FULL_FLAG(uspi_base));
+    while (USPI_GET_TX_FULL_FLAG(uspi_base))
+    {
+        if (timeout-- == 0U)
+        {
+            return 0;
+        }
+    }
 
     // Input data to USPI TX
     switch (bytes_per_word)
@@ -448,7 +481,7 @@ static int nu_uspi_write(USPI_T *uspi_base, const uint8_t *send_addr, uint8_t by
         USPI_WRITE_TX(uspi_base, nu_get16_le(send_addr));
         break;
     case 1:
-        USPI_WRITE_TX(uspi_base, *((uint8_t *)send_addr));
+        USPI_WRITE_TX(uspi_base, *((rt_uint8_t *)send_addr));
         break;
     default:
         LOG_E("Data length is not supported.");
@@ -466,29 +499,46 @@ static int nu_uspi_write(USPI_T *uspi_base, const uint8_t *send_addr, uint8_t by
  * @param length    : Data length
  */
 static void nu_uspi_transmission_with_poll(struct nu_uspi *uspi_bus,
-        uint8_t *send_addr, uint8_t *recv_addr, int length, uint8_t bytes_per_word)
+        rt_uint8_t *send_addr, rt_uint8_t *recv_addr, int length, rt_uint8_t bytes_per_word)
 {
     USPI_T *uspi_base = (USPI_T *)uspi_bus->m_module.base;
+
+    if ((send_addr == RT_NULL) && (recv_addr == RT_NULL))
+    {
+        return;
+    }
 
     // Write-only
     if ((send_addr != RT_NULL) && (recv_addr == RT_NULL))
     {
         while (length > 0)
         {
-            send_addr += nu_uspi_write(uspi_base, send_addr, bytes_per_word);
-            length -= bytes_per_word;
+            int written = nu_uspi_write(uspi_base, send_addr, bytes_per_word);
+            if (written == 0)
+            {
+                break;
+            }
+            send_addr += written;
+            length -= written;
         }
     }
     else if ((send_addr == RT_NULL) && (recv_addr != RT_NULL))
     {
-        uspi_bus->dummy = 0;
+        *uspi_bus->dummy = 0;
         while (length > 0)
         {
-            /* Input data to USPI TX FIFO */
-            length -= nu_uspi_write(uspi_base, (const uint8_t *)&uspi_bus->dummy, bytes_per_word);
+            rt_uint32_t timeout = NU_USPI_POLL_TIMEOUT;
+            int written = nu_uspi_write(uspi_base, (const rt_uint8_t *)uspi_bus->dummy, bytes_per_word);
+            if (written == 0)
+            {
+                break;
+            }
+            length -= written;
 
             /* Read data from USPI RX FIFO */
-            while (USPI_GET_RX_EMPTY_FLAG(uspi_base));
+            while (USPI_GET_RX_EMPTY_FLAG(uspi_base) && (timeout-- > 0U))
+            {
+            }
             recv_addr += nu_uspi_read(uspi_base, recv_addr, bytes_per_word);
         }
     }
@@ -496,19 +546,28 @@ static void nu_uspi_transmission_with_poll(struct nu_uspi *uspi_bus,
     {
         while (length > 0)
         {
-            /* Input data to USPI TX FIFO */
-            send_addr += nu_uspi_write(uspi_base, send_addr, bytes_per_word);
-            length -= bytes_per_word;
+            rt_uint32_t timeout = NU_USPI_POLL_TIMEOUT;
+            int written = nu_uspi_write(uspi_base, send_addr, bytes_per_word);
+            if (written == 0)
+            {
+                break;
+            }
+            send_addr += written;
+            length -= written;
 
             /* Read data from USPI RX FIFO */
-            while (USPI_GET_RX_EMPTY_FLAG(uspi_base));
+            while (USPI_GET_RX_EMPTY_FLAG(uspi_base) && (timeout-- > 0U))
+            {
+            }
             recv_addr += nu_uspi_read(uspi_base, recv_addr, bytes_per_word);
         }
     }
     if (recv_addr)
     {
+        rt_uint32_t timeout = NU_USPI_POLL_TIMEOUT;
+
         // Wait USPI transmission done
-        while (USPI_IS_BUSY(uspi_base))
+        while (USPI_IS_BUSY(uspi_base) && (timeout-- > 0U))
         {
             while (!USPI_GET_RX_EMPTY_FLAG(uspi_base))
             {
@@ -516,7 +575,8 @@ static void nu_uspi_transmission_with_poll(struct nu_uspi *uspi_bus,
             }
         }
 
-        while (!USPI_GET_RX_EMPTY_FLAG(uspi_base))
+        timeout = NU_USPI_POLL_TIMEOUT;
+        while (!USPI_GET_RX_EMPTY_FLAG(uspi_base) && (timeout-- > 0U))
         {
             recv_addr += nu_uspi_read(uspi_base, recv_addr, bytes_per_word);
         }
@@ -528,14 +588,14 @@ static void nu_uspi_transmission_with_poll(struct nu_uspi *uspi_bus,
     }
 }
 
-static void nu_uspi_transfer(struct nu_uspi *uspi_bus, uint8_t *tx, uint8_t *rx, int length, uint8_t bytes_per_word)
+static void nu_uspi_transfer(struct nu_uspi *uspi_bus, rt_uint8_t *tx, rt_uint8_t *rx, int length, rt_uint8_t bytes_per_word)
 {
     RT_ASSERT(uspi_bus != RT_NULL);
 #if defined(BSP_USING_USPI_PDMA)
     /* PDMA transfer constrains */
     if ((uspi_bus->pdma_chanid_rx >= 0) &&
-            !((uint32_t)tx % bytes_per_word) &&
-            !((uint32_t)rx % bytes_per_word) &&
+            !((rt_uint32_t)tx % bytes_per_word) &&
+            !((rt_uint32_t)rx % bytes_per_word) &&
             (length >= NU_SPI_USE_PDMA_MIN_THRESHOLD))
         nu_uspi_pdma_transmit(uspi_bus, tx, rx, length, bytes_per_word);
     else
@@ -545,11 +605,29 @@ static void nu_uspi_transfer(struct nu_uspi *uspi_bus, uint8_t *tx, uint8_t *rx,
 #endif
 }
 
+static void nu_uspi_cs_set(struct nu_uspi *uspi_bus, struct rt_spi_configuration *configuration, void *pvUserData, rt_bool_t active)
+{
+    rt_bool_t high = (configuration->mode & RT_SPI_CS_HIGH) ? active : !active;
+
+    if (pvUserData != RT_NULL)
+    {
+        rt_pin_write(*((rt_base_t *)pvUserData), high ? PIN_HIGH : PIN_LOW);
+    }
+    else if (high)
+    {
+        USPI_SET_SS_HIGH((USPI_T *)uspi_bus->m_module.base);
+    }
+    else
+    {
+        USPI_SET_SS_LOW((USPI_T *)uspi_bus->m_module.base);
+    }
+}
+
 static rt_ssize_t nu_uspi_bus_xfer(struct rt_spi_device *device, struct rt_spi_message *message)
 {
     struct nu_uspi *uspi_bus;
     struct rt_spi_configuration *configuration;
-    uint8_t bytes_per_word;
+    rt_uint8_t bytes_per_word;
     void *pvUserData;
 
     RT_ASSERT(device != RT_NULL);
@@ -561,73 +639,26 @@ static rt_ssize_t nu_uspi_bus_xfer(struct rt_spi_device *device, struct rt_spi_m
     bytes_per_word = configuration->data_width / 8;
     pvUserData = device->parent.user_data;
 
-    if ((message->length % bytes_per_word) != 0)
+    if ((bytes_per_word == 0) || ((message->length % bytes_per_word) != 0))
     {
         /* Say bye. */
-        LOG_E("%s: error payload length(%d%%%d != 0).", uspi_bus->m_module.name, message->length, bytes_per_word);
+        LOG_E("%s: error payload length(%d, bpw=%d).", uspi_bus->m_module.name, message->length, bytes_per_word);
         return 0;
+    }
+
+    if (message->cs_take && !(configuration->mode & RT_SPI_NO_CS))
+    {
+        nu_uspi_cs_set(uspi_bus, configuration, pvUserData, RT_TRUE);
     }
 
     if (message->length > 0)
     {
-        if (message->cs_take && !(configuration->mode & RT_SPI_NO_CS))
-        {
-            if (pvUserData != RT_NULL)
-            {
-                if (configuration->mode & RT_SPI_CS_HIGH)
-                {
-                    // set to HIGH */
-                    rt_pin_write(*((rt_base_t *)pvUserData), PIN_HIGH);
-                }
-                else
-                {
-                    // set to LOW */
-                    rt_pin_write(*((rt_base_t *)pvUserData), PIN_LOW);
-                }
-            }
-            else
-            {
-                if (configuration->mode & RT_SPI_CS_HIGH)
-                {
-                    USPI_SET_SS_HIGH((USPI_T *)uspi_bus->m_module.base);
-                }
-                else
-                {
-                    USPI_SET_SS_LOW((USPI_T *)uspi_bus->m_module.base);
-                }
-            }
-        }
+        nu_uspi_transfer(uspi_bus, (rt_uint8_t *)message->send_buf, (rt_uint8_t *)message->recv_buf, message->length, bytes_per_word);
+    }
 
-        nu_uspi_transfer(uspi_bus, (uint8_t *)message->send_buf, (uint8_t *)message->recv_buf, message->length, bytes_per_word);
-
-        if (message->cs_release && !(configuration->mode & RT_SPI_NO_CS))
-        {
-            if (pvUserData != RT_NULL)
-            {
-                if (configuration->mode & RT_SPI_CS_HIGH)
-                {
-                    // set to LOW */
-                    rt_pin_write(*((rt_base_t *)pvUserData), PIN_LOW);
-                }
-                else
-                {
-                    // set to HIGH */
-                    rt_pin_write(*((rt_base_t *)pvUserData), PIN_HIGH);
-                }
-            }
-            else
-            {
-                if (configuration->mode & RT_SPI_CS_HIGH)
-                {
-                    USPI_SET_SS_LOW((USPI_T *)uspi_bus->m_module.base);
-                }
-                else
-                {
-                    USPI_SET_SS_HIGH((USPI_T *)uspi_bus->m_module.base);
-                }
-            }
-        }
-
+    if (message->cs_release && !(configuration->mode & RT_SPI_NO_CS))
+    {
+        nu_uspi_cs_set(uspi_bus, configuration, pvUserData, RT_FALSE);
     }
 
     return message->length;
@@ -644,10 +675,17 @@ static int nu_uspi_register_bus(struct nu_uspi *uspi_bus, const char *name)
 static int rt_hw_uspi_init(void)
 {
     int i;
+    rt_err_t ret = RT_EOK;
 
     for (i = (USPI_START + 1); i < USPI_CNT; i++)
     {
-        nu_uspi_register_bus(&nu_uspi_arr[i], nu_uspi_arr[i].m_module.name);
+        nu_uspi_arr[i].dummy = rt_malloc_align(RT_ALIGN_SIZE, RT_ALIGN_SIZE);
+        if (nu_uspi_arr[i].dummy == RT_NULL)
+        {
+            LOG_E("Failed to allocate dummy buffer for %s.", nu_uspi_arr[i].m_module.name);
+            return -RT_ENOMEM;
+        }
+        rt_memset(nu_uspi_arr[i].dummy, 0, RT_ALIGN_SIZE);
 #if defined(BSP_USING_USPI_PDMA)
         nu_uspi_arr[i].pdma_chanid_tx = -1;
         nu_uspi_arr[i].pdma_chanid_rx = -1;
@@ -659,6 +697,12 @@ static int rt_hw_uspi_init(void)
             }
         }
 #endif
+        ret = nu_uspi_register_bus(&nu_uspi_arr[i], nu_uspi_arr[i].m_module.name);
+        if (ret != RT_EOK)
+        {
+            LOG_E("Failed to register %s (%d).", nu_uspi_arr[i].m_module.name, ret);
+            return ret;
+        }
     }
 
     return 0;

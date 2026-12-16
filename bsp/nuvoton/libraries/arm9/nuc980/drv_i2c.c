@@ -13,8 +13,10 @@
 #define DBG_TAG LOG_TAG
 #include "drv_log.h"
 
-#define DBG_ENABLE
-#define DBG_COLOR
+#if defined(BSP_USING_I2C0) || defined(BSP_USING_I2C1) || \
+    defined(BSP_USING_I2C2) || defined(BSP_USING_I2C3)
+#define NU_I2C_HAS_INSTANCE 1
+#endif
 
 enum
 {
@@ -47,7 +49,8 @@ typedef struct _nu_i2c_bus
 
 /* Private variables ------------------------------------------------------------*/
 
-static nu_i2c_bus_t nu_i2c_arr [ ] =
+#if defined(NU_I2C_HAS_INSTANCE)
+static nu_i2c_bus_t nu_i2c_arr[] =
 {
 #if defined(BSP_USING_I2C0)
     {
@@ -82,9 +85,9 @@ static nu_i2c_bus_t nu_i2c_arr [ ] =
     },
 #endif
 };
+#endif /* NU_I2C_HAS_INSTANCE */
 
 /* Private functions ------------------------------------------------------------*/
-#if defined(BSP_USING_I2C)
 static rt_ssize_t nu_i2c_mst_xfer(struct rt_i2c_bus_device *bus,
                                  struct rt_i2c_msg msgs[],
                                  rt_uint32_t num);
@@ -95,7 +98,7 @@ static rt_err_t nu_i2c_bus_control(struct rt_i2c_bus_device *bus,
 static const struct rt_i2c_bus_device_ops nu_i2c_ops =
 {
     .master_xfer        = nu_i2c_mst_xfer,
-    .slave_xfer         = NULL,
+    .slave_xfer         = RT_NULL,
     .i2c_bus_control    = nu_i2c_bus_control
 };
 
@@ -104,11 +107,15 @@ static rt_err_t nu_i2c_bus_control(struct rt_i2c_bus_device *bus, int cmd, void 
     nu_i2c_bus_t *nu_i2c;
 
     RT_ASSERT(bus != RT_NULL);
-    nu_i2c = (nu_i2c_bus_t *) bus;
+    nu_i2c = (nu_i2c_bus_t *)bus;
 
     switch (cmd)
     {
     case RT_I2C_DEV_CTRL_CLK:
+        if (args == RT_NULL)
+        {
+            return -RT_EINVAL;
+        }
         I2C_SetBusClockFreq(nu_i2c->I2C, *(rt_uint32_t *)args);
         break;
     default:
@@ -232,34 +239,53 @@ static rt_err_t nu_i2c_send_address(nu_i2c_bus_t *nu_i2c,
     return RT_EOK;
 }
 
+static void nu_i2c_stop_with_timeout(nu_i2c_bus_t *nu_i2c)
+{
+    rt_tick_t start = rt_tick_get();
+
+    I2C_SET_CONTROL_REG(nu_i2c->I2C, I2C_CTL_STO_SI);
+    while (nu_i2c->I2C->CTL0 & I2C_CTL0_STO_Msk)
+    {
+        if ((rt_tick_get() - start) > nu_i2c->parent.timeout)
+        {
+            LOG_E("i2c: STOP timeout");
+            break;
+        }
+    }
+}
+
 static rt_ssize_t nu_i2c_mst_xfer(struct rt_i2c_bus_device *bus,
                                  struct rt_i2c_msg msgs[],
                                  rt_uint32_t num)
 {
     struct rt_i2c_msg *msg;
     nu_i2c_bus_t *nu_i2c;
-    rt_size_t i;
+    rt_size_t i = 0;
     rt_uint32_t cnt_data;
     rt_uint16_t ignore_nack;
-    rt_err_t ret;
+    rt_err_t ret = RT_EOK;
 
     RT_ASSERT(bus != RT_NULL);
-    nu_i2c = (nu_i2c_bus_t *) bus;
+    if ((msgs == RT_NULL) || (num == 0U))
+    {
+        return 0;
+    }
 
+    nu_i2c = (nu_i2c_bus_t *)bus;
     nu_i2c->msg = msgs;
 
     nu_i2c->I2C->CTL0 |= I2C_CTL0_STA_Msk | I2C_CTL0_SI_Msk;
     ret = nu_i2c_wait_ready_with_timeout(nu_i2c);
-    if (ret != RT_EOK) /* for timeout condition */
+    if (ret != RT_EOK)
     {
         rt_set_errno(-RT_ETIMEOUT);
-        return 0;
+        goto exit_i2c_xfer;
     }
     if (I2C_GET_STATUS(nu_i2c->I2C) != NU_I2C_MASTER_STATUS_START)
     {
-        i = 0;
         LOG_E("Send START Failed");
-        return i;
+        ret = -RT_EIO;
+        goto exit_i2c_xfer;
     }
 
     for (i = 0; i < num; i++)
@@ -269,37 +295,40 @@ static rt_ssize_t nu_i2c_mst_xfer(struct rt_i2c_bus_device *bus,
 
         if (!(msg->flags & RT_I2C_NO_START))
         {
-            if (i)
+            if (i > 0)
             {
                 I2C_SET_CONTROL_REG(nu_i2c->I2C, I2C_CTL_STA_SI);
                 ret = nu_i2c_wait_ready_with_timeout(nu_i2c);
-                if (ret != RT_EOK) /* for timeout condition */
-                    break;
+                if (ret != RT_EOK)
+                {
+                    goto exit_i2c_xfer;
+                }
 
                 if (I2C_GET_STATUS(nu_i2c->I2C) != NU_I2C_MASTER_STATUS_REPEAT_START)
                 {
-                    i = 0;
                     LOG_E("Send repeat START Fail");
-                    break;
+                    ret = -RT_EIO;
+                    goto exit_i2c_xfer;
                 }
             }
 
-            if ((RT_EOK != nu_i2c_send_address(nu_i2c, msg))
-                    && !ignore_nack)
+            if ((RT_EOK != nu_i2c_send_address(nu_i2c, msg)) && !ignore_nack)
             {
-                i = 0;
                 LOG_E("Send Address Fail");
-                break;
+                ret = -RT_EIO;
+                goto exit_i2c_xfer;
             }
         }
 
-        if (nu_i2c->msg[i].flags & RT_I2C_RD) /* Receive Bytes */
+        if (msg->flags & RT_I2C_RD) /* Receive Bytes */
         {
-            rt_uint32_t do_rd_nack = (i == (num - 1));
-            for (cnt_data = 0 ; cnt_data < (nu_i2c->msg[i].len) ; cnt_data++)
+            rt_bool_t next_is_no_start = ((i + 1U) < num) && ((msgs[i + 1U].flags & RT_I2C_NO_START) != 0);
+
+            for (cnt_data = 0; cnt_data < msg->len; cnt_data++)
             {
-                do_rd_nack += (cnt_data == (nu_i2c->msg[i].len - 1)); /* NACK after last byte  for hardware setting */
-                if (do_rd_nack == 2)
+                rt_bool_t send_nack = (cnt_data == (msg->len - 1U)) && !next_is_no_start;
+
+                if (send_nack)
                 {
                     I2C_SET_CONTROL_REG(nu_i2c->I2C, I2C_CTL_SI);
                 }
@@ -309,68 +338,70 @@ static rt_ssize_t nu_i2c_mst_xfer(struct rt_i2c_bus_device *bus,
                 }
 
                 ret = nu_i2c_wait_ready_with_timeout(nu_i2c);
-                if (ret != RT_EOK) /* for timeout condition */
-                    break;
+                if (ret != RT_EOK)
+                {
+                    goto exit_i2c_xfer;
+                }
 
-                if (nu_i2c->I2C->CTL0 & I2C_CTL_AA)
+                if (!send_nack)
                 {
                     if (I2C_GET_STATUS(nu_i2c->I2C) != NU_I2C_MASTER_STATUS_RECEIVE_DATA_ACK)
                     {
-                        i = 0;
-                        break;
+                        ret = -RT_EIO;
+                        goto exit_i2c_xfer;
                     }
                 }
                 else
                 {
                     if (I2C_GET_STATUS(nu_i2c->I2C) != NU_I2C_MASTER_STATUS_RECEIVE_DATA_NACK)
                     {
-                        i = 0;
-                        break;
+                        ret = -RT_EIO;
+                        goto exit_i2c_xfer;
                     }
                 }
 
-                nu_i2c->msg[i].buf[cnt_data] = nu_i2c->I2C->DAT;
+                msg->buf[cnt_data] = nu_i2c->I2C->DAT;
             }
         }
         else /* Send Bytes */
         {
-            for (cnt_data = 0 ; cnt_data < (nu_i2c->msg[i].len) ; cnt_data++)
+            for (cnt_data = 0; cnt_data < msg->len; cnt_data++)
             {
-                /* Send register number and MSB of data */
-                ret = nu_i2c_send_data(nu_i2c, (uint8_t)(nu_i2c->msg[i].buf[cnt_data]));
-                if (ret != RT_EOK) /* for timeout condition */
-                    break;
-
-                if (I2C_GET_STATUS(nu_i2c->I2C) != NU_I2C_MASTER_STATUS_TRANSMIT_DATA_ACK
-                        && !ignore_nack
-                   ) /* Send aata and get Ack */
+                ret = nu_i2c_send_data(nu_i2c, (uint8_t)(msg->buf[cnt_data]));
+                if (ret != RT_EOK)
                 {
-                    i = 0;
-                    break;
+                    goto exit_i2c_xfer;
+                }
+
+                if ((I2C_GET_STATUS(nu_i2c->I2C) != NU_I2C_MASTER_STATUS_TRANSMIT_DATA_ACK)
+                        && !ignore_nack) /* Send data and get Ack */
+                {
+                    ret = -RT_EIO;
+                    goto exit_i2c_xfer;
                 }
             }
         }
     }
 
-    I2C_STOP(nu_i2c->I2C);
+exit_i2c_xfer:
+    nu_i2c_stop_with_timeout(nu_i2c);
 
-    RT_ASSERT(I2C_GET_STATUS(nu_i2c->I2C) == NU_I2C_MASTER_STATUS_BUS_RELEASED);
-    if (I2C_GET_STATUS(nu_i2c->I2C) != NU_I2C_MASTER_STATUS_BUS_RELEASED)
+    if ((ret != RT_EOK) || (I2C_GET_STATUS(nu_i2c->I2C) != NU_I2C_MASTER_STATUS_BUS_RELEASED))
     {
         i = 0;
     }
 
     nu_i2c->msg = RT_NULL;
-    nu_i2c->I2C->CTL1 = 0; /*clear all sub modes like 10 bit mode*/
-    return i;
+    nu_i2c->I2C->CTL1 = 0; /* Clear all sub modes like 10-bit mode */
+    return (rt_ssize_t)i;
 }
-#endif
 
 /* Public functions -------------------------------------------------------------*/
-int rt_hw_i2c_init(void)
+static int rt_hw_i2c_init(void)
 {
-    int i;
     rt_err_t ret = RT_EOK;
+#if defined(NU_I2C_HAS_INSTANCE)
+    int i;
 
     for (i = (I2C_START + 1); i < I2C_CNT; i++)
     {
@@ -385,9 +416,9 @@ int rt_hw_i2c_init(void)
         ret = rt_i2c_bus_device_register(&nu_i2c_arr[i].parent, nu_i2c_arr[i].device_name);
         RT_ASSERT(RT_EOK == ret);
     }
+#endif /* NU_I2C_HAS_INSTANCE */
 
-    return 0;
+    return (int)ret;
 }
 
 INIT_DEVICE_EXPORT(rt_hw_i2c_init);
-

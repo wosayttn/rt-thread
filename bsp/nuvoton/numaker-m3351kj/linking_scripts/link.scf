@@ -3,7 +3,7 @@
 
 ; Note: If any modification is needed, suggeset to copy this file to local project folder.
 ; Note: Add '-mcmse' to first line if your software model is "Secure Mode".
-;       #! armclang -E --target=arm-arm-none-eabi -mcpu=cortex-m55 -xc -mcmse
+;       #! armclang -E --target=arm-arm-none-eabi -mcpu=cortex-m33 -xc -mcmse
 
 #if defined (__ARM_FEATURE_CMSE) && (__ARM_FEATURE_CMSE == 3U)
     #if __has_include("partition_M3351.h")

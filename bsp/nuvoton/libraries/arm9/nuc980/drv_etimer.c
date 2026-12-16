@@ -12,6 +12,12 @@
 #define DBG_TAG LOG_TAG
 #include "drv_log.h"
 
+#if defined(BSP_USING_TIMER0) || defined(BSP_USING_TIMER1) || \
+    defined(BSP_USING_TIMER2) || defined(BSP_USING_TIMER3) || \
+    defined(BSP_USING_TIMER4)
+#define NU_ETIMER_HAS_INSTANCE 1
+#endif
+
 #define NU_TIMER_DEVICE(etimer) (nu_etimer_t)(etimer)
 
 enum
@@ -40,6 +46,7 @@ enum
 struct nu_etimer
 {
     rt_clock_timer_t  parent;
+    struct rt_clock_timer_info info;
     char         *name;
     uint32_t      idx;
     IRQn_Type     irqn;
@@ -58,7 +65,8 @@ static rt_err_t nu_etimer_control(rt_clock_timer_t *timer, rt_uint32_t cmd, void
 /* Public functions -------------------------------------------------------------*/
 
 /* Private variables ------------------------------------------------------------*/
-static struct nu_etimer nu_etimer_arr [] =
+#if defined(NU_ETIMER_HAS_INSTANCE)
+static struct nu_etimer nu_etimer_arr[] =
 {
 #if defined(BSP_USING_TIMER0)
     {
@@ -107,16 +115,17 @@ static struct nu_etimer nu_etimer_arr [] =
 #endif
     /* BSP_USING_TIMER5 is reserved for Systick usage. */
 };
+#endif /* NU_ETIMER_HAS_INSTANCE */
 
-static struct rt_clock_timer_info nu_etimer_info =
+static const struct rt_clock_timer_info nu_etimer_default_info =
 {
-    12000000,            /* maximum count frequency */
-    46875,               /* minimum count frequency */
-    0xFFFFFF,            /* the maximum counter value */
+    12000000,                /* maximum count frequency */
+    46875,                   /* minimum count frequency */
+    0xFFFFFF,                /* the maximum counter value */
     CLOCK_TIMER_CNTMODE_UP,  /* Increment or Decreasing count mode */
 };
 
-static struct rt_clock_timer_ops nu_etimer_ops =
+static const struct rt_clock_timer_ops nu_etimer_ops =
 {
     nu_etimer_init,
     nu_etimer_start,
@@ -134,14 +143,14 @@ static void nu_etimer_init(rt_clock_timer_t *timer, rt_uint32_t state)
     if (1 == state)
     {
         uint32_t timer_clk;
-        struct rt_clock_timer_info *info = &nu_etimer_info;
 
         timer_clk = ETIMER_GetModuleClock(psNuETmr->idx);
-        info->maxfreq = timer_clk;
-        info->minfreq = timer_clk / 256;
+        psNuETmr->info.maxfreq = timer_clk;
+        psNuETmr->info.minfreq = (timer_clk + 255U) / 256U;
         ETIMER_Open(psNuETmr->idx, ETIMER_ONESHOT_MODE, 1);
-        ETIMER_EnableInt(psNuETmr->idx);
-        rt_hw_interrupt_umask(psNuETmr->irqn);
+        ETIMER_Stop(psNuETmr->idx);
+        ETIMER_ClearCounter(psNuETmr->idx);
+        ETIMER_ClearIntFlag(psNuETmr->idx);
     }
     else
     {
@@ -222,12 +231,39 @@ static rt_err_t nu_etimer_control(rt_clock_timer_t *timer, rt_uint32_t cmd, void
     case CLOCK_TIMER_CTRL_FREQ_SET:
     {
         uint32_t clk;
+        uint32_t req_freq;
+        uint32_t div;
         uint32_t pre;
 
+        if (args == RT_NULL)
+        {
+            return -RT_EINVAL;
+        }
+        req_freq = *((uint32_t *)args);
+        if (req_freq == 0U)
+        {
+            return -RT_EINVAL;
+        }
         clk = ETIMER_GetModuleClock(psNuETmr->idx);
-        pre = clk / *((uint32_t *)args) - 1;
+        if (clk == 0U)
+        {
+            return -RT_ERROR;
+        }
+        div = clk / req_freq;
+        if (div == 0U)
+        {
+            pre = 0U;
+        }
+        else if (div > 256U)
+        {
+            pre = 255U;
+        }
+        else
+        {
+            pre = div - 1U;
+        }
         ETIMER_SET_PRESCALE_VALUE(psNuETmr->idx, pre);
-        *((uint32_t *)args) = clk / (pre + 1) ;
+        *((uint32_t *)args) = clk / (pre + 1U);
     }
     break;
 
@@ -244,11 +280,13 @@ static rt_err_t nu_etimer_control(rt_clock_timer_t *timer, rt_uint32_t cmd, void
 }
 
 /**
- * All UART interrupt service routine
+ * ETIMER interrupt service routine
  */
 static void nu_etimer_isr(int vector, void *param)
 {
     nu_etimer_t psNuETmr = NU_TIMER_DEVICE(param);
+
+    (void)vector;
     RT_ASSERT(psNuETmr != RT_NULL);
 
     if (ETIMER_GetIntFlag(psNuETmr->idx))
@@ -258,8 +296,9 @@ static void nu_etimer_isr(int vector, void *param)
     }
 }
 
-int rt_hw_etimer_init(void)
+static int rt_hw_etimer_init(void)
 {
+#if defined(NU_ETIMER_HAS_INSTANCE)
     int i;
     rt_err_t ret = RT_EOK;
     for (i = (ETIMER_START + 1); i < ETIMER_CNT; i++)
@@ -268,8 +307,9 @@ int rt_hw_etimer_init(void)
 
         nu_sys_ip_reset(nu_etimer_arr[i].rstidx);
 
-        /* Register Etimer information. */
-        nu_etimer_arr[i].parent.info = &nu_etimer_info;
+        /* Register per-instance Etimer information. */
+        nu_etimer_arr[i].info = nu_etimer_default_info;
+        nu_etimer_arr[i].parent.info = &nu_etimer_arr[i].info;
 
         /* Register Etimer operation. */
         nu_etimer_arr[i].parent.ops = &nu_etimer_ops;
@@ -281,6 +321,7 @@ int rt_hw_etimer_init(void)
         ret = rt_clock_timer_register(&nu_etimer_arr[i].parent, nu_etimer_arr[i].name, &nu_etimer_arr[i]);
         RT_ASSERT(ret == RT_EOK);
     }
+#endif /* NU_ETIMER_HAS_INSTANCE */
     return 0;
 }
 INIT_BOARD_EXPORT(rt_hw_etimer_init);

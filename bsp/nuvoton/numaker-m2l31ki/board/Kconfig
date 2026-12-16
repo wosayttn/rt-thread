@@ -96,7 +96,13 @@ menu "Hardware Drivers Config"
                 select RT_USING_FAL
                 select FAL_USING_SFUD_PORT
                 select RT_USING_SFUD
+                select RT_SFUD_USING_QSPI
                 default y
+
+            config BOARD_USING_NUTFT_BUTTON
+                bool "Enable BUTTON(PB.2, PB.3)"
+                select RT_USING_PIN
+                default n
         endif
 
     endmenu

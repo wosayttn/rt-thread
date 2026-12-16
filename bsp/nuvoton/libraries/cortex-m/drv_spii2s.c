@@ -127,7 +127,7 @@ static struct nu_i2s g_nu_spii2s_arr [] =
 };
 
 /* Functions Implementation --------------------------------------------------*/
-static void nu_pdma_spii2s_rx_cb(void *pvUserData, uint32_t u32EventFilter)
+static void nu_pdma_spii2s_rx_cb(void *pvUserData, rt_uint32_t u32EventFilter)
 {
     nu_i2s_t psNuSPII2s = (nu_i2s_t)pvUserData;
     nu_i2s_dai_t psNuSPII2sDai;
@@ -141,12 +141,15 @@ static void nu_pdma_spii2s_rx_cb(void *pvUserData, uint32_t u32EventFilter)
         rt_uint8_t *pbuf_old = &psNuSPII2sDai->fifo[psNuSPII2sDai->fifo_block_idx * NU_I2S_DMA_BUF_BLOCK_SIZE] ;
         psNuSPII2sDai->fifo_block_idx = (psNuSPII2sDai->fifo_block_idx + 1) % NU_I2S_DMA_BUF_BLOCK_NUMBER;
 
+        /* Invalidate D-Cache before upper layer reads DMA RX buffer. */
+        rt_hw_cpu_dcache_ops(RT_HW_CACHE_INVALIDATE, pbuf_old, NU_I2S_DMA_BUF_BLOCK_SIZE);
+
         /* Report upper layer. */
         rt_audio_rx_done(&psNuSPII2s->audio, pbuf_old, NU_I2S_DMA_BUF_BLOCK_SIZE);
     }
 }
 
-static void nu_pdma_spii2s_tx_cb(void *pvUserData, uint32_t u32EventFilter)
+static void nu_pdma_spii2s_tx_cb(void *pvUserData, rt_uint32_t u32EventFilter)
 {
     nu_i2s_t psNuSPII2s = (nu_i2s_t)pvUserData;
     nu_i2s_dai_t psNuSPII2sDai;
@@ -156,7 +159,10 @@ static void nu_pdma_spii2s_tx_cb(void *pvUserData, uint32_t u32EventFilter)
 
     if (u32EventFilter & NU_PDMA_EVENT_TRANSFER_DONE)
     {
+        rt_uint8_t *pbuf_cur = &psNuSPII2sDai->fifo[psNuSPII2sDai->fifo_block_idx * NU_I2S_DMA_BUF_BLOCK_SIZE];
+
         rt_audio_tx_complete(&psNuSPII2s->audio);
+        rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, pbuf_cur, NU_I2S_DMA_BUF_BLOCK_SIZE);
         psNuSPII2sDai->fifo_block_idx = (psNuSPII2sDai->fifo_block_idx + 1) % NU_I2S_DMA_BUF_BLOCK_NUMBER;
     }
 }
@@ -167,7 +173,7 @@ static rt_err_t nu_spii2s_pdma_sc_config(nu_i2s_t psNuSPII2s, E_NU_I2S_DAI dai)
     SPI_T *spii2s_base;
     nu_i2s_dai_t psNuSPII2sDai;
     int i;
-    uint32_t u32Src, u32Dst;
+    rt_uint32_t u32Src, u32Dst;
     nu_pdma_cb_handler_t pfm_pdma_cb;
     struct nu_pdma_chn_cb sChnCB;
 
@@ -181,14 +187,14 @@ static rt_err_t nu_spii2s_pdma_sc_config(nu_i2s_t psNuSPII2s, E_NU_I2S_DAI dai)
     {
     case NU_I2S_DAI_PLAYBACK:
         pfm_pdma_cb = nu_pdma_spii2s_tx_cb;
-        u32Src = (uint32_t)&psNuSPII2sDai->fifo[0];
-        u32Dst = (uint32_t)&spii2s_base->TX;
+        u32Src = (rt_uint32_t)&psNuSPII2sDai->fifo[0];
+        u32Dst = (rt_uint32_t)&spii2s_base->TX;
         break;
 
     case NU_I2S_DAI_CAPTURE:
         pfm_pdma_cb = nu_pdma_spii2s_rx_cb;
-        u32Src = (uint32_t)&spii2s_base->RX;
-        u32Dst = (uint32_t)&psNuSPII2sDai->fifo[0];
+        u32Src = (rt_uint32_t)&spii2s_base->RX;
+        u32Dst = (rt_uint32_t)&psNuSPII2sDai->fifo[0];
         break;
 
     default:
@@ -210,7 +216,7 @@ static rt_err_t nu_spii2s_pdma_sc_config(nu_i2s_t psNuSPII2s, E_NU_I2S_DAI dai)
                                     32, // 32-bits
                                     (dai == NU_I2S_DAI_PLAYBACK) ? u32Src + (i * NU_I2S_DMA_BUF_BLOCK_SIZE) : u32Src, //Memory or RXFIFO
                                     (dai == NU_I2S_DAI_PLAYBACK) ? u32Dst : u32Dst + (i * NU_I2S_DMA_BUF_BLOCK_SIZE), //TXFIFO or Memory
-                                    (int32_t)NU_I2S_DMA_BUF_BLOCK_SIZE / 4,   // Transfer count
+                                    (rt_int32_t)NU_I2S_DMA_BUF_BLOCK_SIZE / 4,   // Transfer count
                                     psNuSPII2sDai->pdma_descs[(i + 1) % NU_I2S_DMA_BUF_BLOCK_NUMBER], // Next descriptor
                                     0);  // Interrupt assert when every SG-table done.
         RT_ASSERT(result == RT_EOK);
@@ -270,17 +276,23 @@ static rt_err_t nu_spii2s_dai_setup(nu_i2s_t psNuSPII2s, struct rt_audio_configu
             goto exit_nu_spii2s_dai_setup;
 
         /* Setup audio codec */
-        if (pNuACodecOps->nu_acodec_init)
-            result = pNuACodecOps->nu_acodec_init();
-
-        if (!pNuACodecOps->nu_acodec_init || result != RT_EOK)
+        if (pNuACodecOps->nu_acodec_init == RT_NULL)
+        {
+            result = -RT_ENOSYS;
+            goto exit_nu_spii2s_dai_setup;
+        }
+        result = pNuACodecOps->nu_acodec_init();
+        if (result != RT_EOK)
             goto exit_nu_spii2s_dai_setup;
 
         /* Setup acodec samplerate/samplebit/channel */
-        if (pNuACodecOps->nu_acodec_dsp_control)
-            result = pNuACodecOps->nu_acodec_dsp_control(pconfig);
-
-        if (!pNuACodecOps->nu_acodec_dsp_control || result != RT_EOK)
+        if (pNuACodecOps->nu_acodec_dsp_control == RT_NULL)
+        {
+            result = -RT_ENOSYS;
+            goto exit_nu_spii2s_dai_setup;
+        }
+        result = pNuACodecOps->nu_acodec_dsp_control(pconfig);
+        if (result != RT_EOK)
             goto exit_nu_spii2s_dai_setup;
 
         SPII2S_Open(spii2s_base,
@@ -401,8 +413,8 @@ static rt_err_t nu_spii2s_configure(struct rt_audio_device *audio, struct rt_aud
     switch (caps->main_type)
     {
     case AUDIO_TYPE_MIXER:
-        if (psNuSPII2s->AcodecOps->nu_acodec_mixer_control)
-            psNuSPII2s->AcodecOps->nu_acodec_mixer_control(caps->sub_type, caps->udata.value);
+        if (pNuACodecOps->nu_acodec_mixer_control)
+            pNuACodecOps->nu_acodec_mixer_control(caps->sub_type, caps->udata.value);
         break;
 
     case AUDIO_TYPE_INPUT:
@@ -424,16 +436,16 @@ static rt_err_t nu_spii2s_configure(struct rt_audio_device *audio, struct rt_aud
             }
             break;
         case AUDIO_DSP_SAMPLEBITS:
-            if (psNuSPII2s->config.samplerate != caps->udata.config.samplebits)
+            if (psNuSPII2s->config.samplebits != caps->udata.config.samplebits)
             {
-                psNuSPII2s->config.samplerate = caps->udata.config.samplebits;
+                psNuSPII2s->config.samplebits = caps->udata.config.samplebits;
                 bNeedReset = RT_TRUE;
             }
             break;
         case AUDIO_DSP_CHANNELS:
             if (psNuSPII2s->config.channels != caps->udata.config.channels)
             {
-                pNuACodecOps->config.channels = caps->udata.config.channels;
+                psNuSPII2s->config.channels = caps->udata.config.channels;
                 bNeedReset = RT_TRUE;
             }
             break;
@@ -495,7 +507,16 @@ static rt_err_t nu_spii2s_start(struct rt_audio_device *audio, int stream)
     {
     case AUDIO_STREAM_REPLAY:
     {
-        nu_spii2s_pdma_sc_config(psNuSPII2s, NU_I2S_DAI_PLAYBACK);
+        rt_err_t ret;
+
+        rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH,
+                             psNuSPII2s->i2s_dais[NU_I2S_DAI_PLAYBACK].fifo,
+                             NU_I2S_DMA_FIFO_SIZE);
+        ret = nu_spii2s_pdma_sc_config(psNuSPII2s, NU_I2S_DAI_PLAYBACK);
+        if (ret != RT_EOK)
+        {
+            return ret;
+        }
 
         /* Start TX DMA */
         SPII2S_ENABLE_TXDMA(spii2s_base);
@@ -509,7 +530,11 @@ static rt_err_t nu_spii2s_start(struct rt_audio_device *audio, int stream)
 
     case AUDIO_STREAM_RECORD:
     {
-        nu_spii2s_pdma_sc_config(psNuSPII2s, NU_I2S_DAI_CAPTURE);
+        rt_err_t ret = nu_spii2s_pdma_sc_config(psNuSPII2s, NU_I2S_DAI_CAPTURE);
+        if (ret != RT_EOK)
+        {
+            return ret;
+        }
 
         /* Start RX DMA */
         SPII2S_ENABLE_RXDMA(spii2s_base);
@@ -618,12 +643,13 @@ static rt_err_t nu_hw_spii2s_pdma_allocate(nu_i2s_dai_t psNuSPII2sDai)
 
 nu_hw_spii2s_pdma_allocate:
 
-    return -(RT_ERROR);
+    return -RT_ERROR;
 }
 
 static int rt_hw_spii2s_init(void)
 {
     int j = 0;
+    rt_err_t ret = RT_EOK;
     nu_i2s_dai_t psNuSPII2sDai;
 
     for (j = (SPII2S_START + 1); j < SPII2S_CNT; j++)
@@ -632,21 +658,40 @@ static int rt_hw_spii2s_init(void)
         SYS_ResetModule(g_nu_spii2s_arr[j].m_module.RstId);
         for (i = 0; i < NU_I2S_DAI_CNT; i++)
         {
-            uint8_t *pu8ptr = rt_malloc(NU_I2S_DMA_FIFO_SIZE);
+            rt_uint8_t *pu8ptr = rt_malloc_align(NU_I2S_DMA_FIFO_SIZE, 32);
+            if (pu8ptr == RT_NULL)
+            {
+                LOG_E("Failed to allocate DMA FIFO for %s.", g_nu_spii2s_arr[j].m_module.name);
+                return -RT_ENOMEM;
+            }
             psNuSPII2sDai = &g_nu_spii2s_arr[j].i2s_dais[i];
             psNuSPII2sDai->fifo = pu8ptr;
             rt_memset(pu8ptr, 0, NU_I2S_DMA_FIFO_SIZE);
-            RT_ASSERT(psNuSPII2sDai->fifo != RT_NULL);
 
             psNuSPII2sDai->pdma_chanid = -1;
             psNuSPII2sDai->fifo_block_idx = 0;
-            RT_ASSERT(nu_hw_spii2s_pdma_allocate(psNuSPII2sDai) == RT_EOK);
-            RT_ASSERT(nu_pdma_sgtbls_allocate(psNuSPII2sDai->pdma_chanid, &psNuSPII2sDai->pdma_descs[0], NU_I2S_DMA_BUF_BLOCK_NUMBER) == RT_EOK);
+            ret = nu_hw_spii2s_pdma_allocate(psNuSPII2sDai);
+            if (ret != RT_EOK)
+            {
+                LOG_E("Failed to allocate PDMA channel for %s (%d).", g_nu_spii2s_arr[j].m_module.name, ret);
+                return ret;
+            }
+            ret = nu_pdma_sgtbls_allocate(psNuSPII2sDai->pdma_chanid, &psNuSPII2sDai->pdma_descs[0], NU_I2S_DMA_BUF_BLOCK_NUMBER);
+            if (ret != RT_EOK)
+            {
+                LOG_E("Failed to allocate PDMA SG table for %s (%d).", g_nu_spii2s_arr[j].m_module.name, ret);
+                return ret;
+            }
         }
         g_nu_spii2s_arr[j].audio.ops  = &nu_spii2s_audio_ops;
 
         /* Register device, RW: it is with replay and record functions. */
-        rt_audio_register(&g_nu_spii2s_arr[j].audio, g_nu_spii2s_arr[j].m_module.name, RT_DEVICE_FLAG_RDWR, &g_nu_spii2s_arr[j]);
+        ret = rt_audio_register(&g_nu_spii2s_arr[j].audio, g_nu_spii2s_arr[j].m_module.name, RT_DEVICE_FLAG_RDWR, &g_nu_spii2s_arr[j]);
+        if (ret != RT_EOK)
+        {
+            LOG_E("Failed to register %s (%d).", g_nu_spii2s_arr[j].m_module.name, ret);
+            return ret;
+        }
     }
 
     return RT_EOK;

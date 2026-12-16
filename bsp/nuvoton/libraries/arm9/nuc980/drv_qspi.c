@@ -4,19 +4,20 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <drv_spi.h>
+#include <drv_qspi.h>
+#include <rthw.h>
+#include <rtdef.h>
+
 /* Defines / Macros ----------------------------------------------------------*/
 #undef LOG_TAG
 #define LOG_TAG "drv.qspi"
 #define DBG_TAG LOG_TAG
 #include "drv_log.h"
 
-#define DBG_ENABLE
-#define DBG_COLOR
-
-#include <rthw.h>
-#include <rtdef.h>
-
-#include <drv_spi.h>
+#if defined(BSP_USING_QSPI0)
+#define NU_QSPI_HAS_INSTANCE 1
+#endif
 
 /* Private define ---------------------------------------------------------------*/
 enum
@@ -38,13 +39,14 @@ static int nu_qspi_register_bus(struct nu_spi *qspi_bus, const char *name);
 /* Public functions -------------------------------------------------------------*/
 
 /* Private variables ------------------------------------------------------------*/
-static struct rt_spi_ops nu_qspi_poll_ops =
+static const struct rt_spi_ops nu_qspi_poll_ops =
 {
     .configure = nu_qspi_bus_configure,
     .xfer      = nu_qspi_bus_xfer,
 };
 
-static struct nu_spi nu_qspi_arr [] =
+#if defined(NU_QSPI_HAS_INSTANCE)
+static struct nu_spi nu_qspi_arr[] =
 {
 #if defined(BSP_USING_QSPI0)
     {
@@ -65,6 +67,7 @@ static struct nu_spi nu_qspi_arr [] =
     },
 #endif
 }; /* qspi nu_qspi */
+#endif /* NU_QSPI_HAS_INSTANCE */
 
 static rt_err_t nu_qspi_bus_configure(struct rt_spi_device *device,
                                       struct rt_spi_configuration *configuration)
@@ -217,6 +220,10 @@ static rt_ssize_t nu_qspi_bus_xfer(struct rt_spi_device *device, struct rt_spi_m
     qspi_configuration = &qspi_bus->configuration;
 
     bytes_per_word = qspi_configuration->parent.data_width / 8;
+    if (bytes_per_word == 0U)
+    {
+        bytes_per_word = 1U;
+    }
 
     if (message->cs_take && !(qspi_configuration->parent.mode & RT_SPI_NO_CS))
     {
@@ -234,11 +241,11 @@ static rt_ssize_t nu_qspi_bus_xfer(struct rt_spi_device *device, struct rt_spi_m
 
     /* Command + Address + Dummy + Data */
     /* Command stage */
-    if (qspi_message->instruction.content != 0)
+    if (qspi_message->instruction.qspi_lines != 0)
     {
-        u8last = nu_qspi_mode_config(qspi_bus, (rt_uint8_t *) &qspi_message->instruction.content, RT_NULL, qspi_message->instruction.qspi_lines);
+        u8last = (rt_uint8_t)nu_qspi_mode_config(qspi_bus, (rt_uint8_t *)&qspi_message->instruction.content, RT_NULL, qspi_message->instruction.qspi_lines);
         nu_spi_transfer((struct nu_spi *)qspi_bus,
-                        (rt_uint8_t *) &qspi_message->instruction.content,
+                        (rt_uint8_t *)&qspi_message->instruction.content,
                         RT_NULL,
                         1,
                         1);
@@ -264,19 +271,19 @@ static rt_ssize_t nu_qspi_bus_xfer(struct rt_spi_device *device, struct rt_spi_m
             nu_set32_be((rt_uint8_t *)&u32ReversedAddr, qspi_message->address.content);
             break;
         default:
-            RT_ASSERT(0);
-            break;
+            LOG_E("Unsupported address size: %d", qspi_message->address.size);
+            goto release_cs;
         }
-        u8last = nu_qspi_mode_config(qspi_bus, (rt_uint8_t *)&u32ReversedAddr, RT_NULL, qspi_message->address.qspi_lines);
+        u8last = (rt_uint8_t)nu_qspi_mode_config(qspi_bus, (rt_uint8_t *)&u32ReversedAddr, RT_NULL, qspi_message->address.qspi_lines);
         nu_spi_transfer((struct nu_spi *)qspi_bus,
-                        (rt_uint8_t *) &u32ReversedAddr,
+                        (rt_uint8_t *)&u32ReversedAddr,
                         RT_NULL,
-                        u32AddrNumOfByte,
+                        (int)u32AddrNumOfByte,
                         1);
     }
 
-    /* alternate_bytes stage */
-    if ((qspi_message->alternate_bytes.size > 0) && (qspi_message->alternate_bytes.size <= 4))
+    /* alternate_bytes stage (size is in bits: 8/16/24/32) */
+    if ((qspi_message->alternate_bytes.size > 0) && (qspi_message->alternate_bytes.size <= 32))
     {
         rt_uint32_t u32AlternateByte = 0;
         rt_uint32_t u32NumOfByte = qspi_message->alternate_bytes.size / 8;
@@ -295,46 +302,51 @@ static rt_ssize_t nu_qspi_bus_xfer(struct rt_spi_device *device, struct rt_spi_m
             nu_set32_be((rt_uint8_t *)&u32AlternateByte, qspi_message->alternate_bytes.content);
             break;
         default:
-            RT_ASSERT(0);
-            break;
+            LOG_E("Unsupported alternate_bytes size: %d", qspi_message->alternate_bytes.size);
+            goto release_cs;
         }
-        u8last = nu_qspi_mode_config(qspi_bus, (rt_uint8_t *)&u32AlternateByte, RT_NULL, qspi_message->alternate_bytes.qspi_lines);
+        u8last = (rt_uint8_t)nu_qspi_mode_config(qspi_bus, (rt_uint8_t *)&u32AlternateByte, RT_NULL, qspi_message->alternate_bytes.qspi_lines);
         nu_spi_transfer((struct nu_spi *)qspi_bus,
-                        (rt_uint8_t *) &u32AlternateByte,
+                        (rt_uint8_t *)&u32AlternateByte,
                         RT_NULL,
-                        u32NumOfByte,
+                        (int)u32NumOfByte,
                         1);
     }
 
     /* Dummy_cycles stage */
     if (qspi_message->dummy_cycles > 0)
     {
-        qspi_bus->dummy[0] = 0x00;
+        rt_uint8_t dummy_buf[16];
+        rt_uint32_t lines = (u8last == 2U || u8last == 4U) ? u8last : 1U;
+        rt_uint32_t dummy_bytes = (qspi_message->dummy_cycles * lines) / 8U;
 
-        u8last = nu_qspi_mode_config(qspi_bus, (rt_uint8_t *) &qspi_bus->dummy[0], RT_NULL, u8last);
-        nu_spi_transfer((struct nu_spi *)qspi_bus,
-                        (rt_uint8_t *) &qspi_bus->dummy[0],
-                        RT_NULL,
-                        qspi_message->dummy_cycles / (8 / u8last),
-                        1);
+        rt_memset(dummy_buf, 0, sizeof(dummy_buf));
+        nu_qspi_mode_config(qspi_bus, dummy_buf, RT_NULL, (int)lines);
+        while (dummy_bytes > 0U)
+        {
+            rt_uint32_t chunk = (dummy_bytes > sizeof(dummy_buf)) ? sizeof(dummy_buf) : dummy_bytes;
+            nu_spi_transfer((struct nu_spi *)qspi_bus, dummy_buf, RT_NULL, (int)chunk, 1);
+            dummy_bytes -= chunk;
+        }
     }
 
     if (message->length > 0)
     {
         /* Data stage */
-        nu_qspi_mode_config(qspi_bus, (rt_uint8_t *) message->send_buf, (rt_uint8_t *) message->recv_buf, qspi_message->qspi_data_lines);
+        nu_qspi_mode_config(qspi_bus, (rt_uint8_t *)message->send_buf, (rt_uint8_t *)message->recv_buf, qspi_message->qspi_data_lines);
         nu_spi_transfer((struct nu_spi *)qspi_bus,
-                        (rt_uint8_t *) message->send_buf,
-                        (rt_uint8_t *) message->recv_buf,
-                        message->length,
+                        (rt_uint8_t *)message->send_buf,
+                        (rt_uint8_t *)message->recv_buf,
+                        (int)message->length,
                         bytes_per_word);
-        u32len = message->length;
+        u32len = (rt_ssize_t)message->length;
     }
     else
     {
         u32len = 1;
     }
 
+release_cs:
     if (message->cs_release && !(qspi_configuration->parent.mode & RT_SPI_NO_CS))
     {
         if (qspi_configuration->parent.mode & RT_SPI_CS_HIGH)
@@ -360,6 +372,7 @@ static int nu_qspi_register_bus(struct nu_spi *qspi_bus, const char *name)
  */
 static int rt_hw_qspi_init(void)
 {
+#if defined(NU_QSPI_HAS_INSTANCE)
     rt_uint8_t i;
 
     for (i = (QSPI_START + 1); i < QSPI_CNT; i++)
@@ -386,12 +399,15 @@ static int rt_hw_qspi_init(void)
 #endif
         nu_qspi_register_bus(&nu_qspi_arr[i], nu_qspi_arr[i].name);
     }
+#endif /* NU_QSPI_HAS_INSTANCE */
 
     return 0;
 }
 INIT_DEVICE_EXPORT(rt_hw_qspi_init);
 
-rt_err_t nu_qspi_bus_attach_device(const char *bus_name, const char *device_name, rt_uint8_t data_line_width, void (*enter_qspi_mode)(), void (*exit_qspi_mode)())
+rt_err_t nu_qspi_bus_attach_device(const char *bus_name, const char *device_name, rt_uint8_t data_line_width,
+                                   void (*enter_qspi_mode)(struct rt_qspi_device *device),
+                                   void (*exit_qspi_mode)(struct rt_qspi_device *device))
 {
     struct rt_qspi_device *qspi_device = RT_NULL;
     rt_err_t result = RT_EOK;
@@ -423,6 +439,5 @@ __exit:
         }
     }
 
-    return  result;
+    return result;
 }
-

@@ -7,11 +7,11 @@
 #ifndef __DRV_SYS_H__
 #define __DRV_SYS_H__
 
+#include "NuMicro.h"
 #include "rthw.h"
 #include "rtthread.h"
 #include "rtdevice.h"
 #include "nu_bitutil.h"
-#include "NuMicro.h"
 
 #if defined(RT_USING_CACHE)
     #include "mmu.h"
@@ -267,10 +267,10 @@ rt_isr_handler_t rt_hw_interrupt_install(int vector, rt_isr_handler_t handler, v
 void rt_hw_systick_init(void);
 void nu_clock_base_init(void);
 
-void nu_systick_udelay(uint32_t delay_us);
 void nu_sys_ip_reset(E_SYS_IPRST eIPRstIdx);
 void nu_sys_ipclk_enable(E_SYS_IPCLK eIPClkIdx);
 void nu_sys_ipclk_disable(E_SYS_IPCLK eIPClkIdx);
 E_SYS_USB0_ID nu_sys_usb0_role(void);
 
-#endif
+#endif /* __DRV_SYS_H__ */
+

@@ -6,10 +6,12 @@
 
 /* Includes ------------------------------------------------------------------*/
 #include "drv_sys.h"
-#if defined(SOC_SERIES_M2354)
-#include "nu_rng.h"
-#else
+#include "drv_trng.h"
+#if defined(__has_include) && __has_include("nu_trng.h")
+#define NU_USE_TRNG_API         1
 #include "nu_trng.h"
+#else
+#include "nu_rng.h"
 #endif
 
 /* Defines / Macros ----------------------------------------------------------*/
@@ -18,38 +20,78 @@
 #define DBG_TAG                 LOG_TAG
 #include "drv_log.h"
 
-#define NU_CRYPTO_TRNG_NAME "nu_TRNG"
+#define NU_CRYPTO_TRNG_NAME     "nu_trng"
 
 /* Types / Structures ---------------------------------------------------------*/
 
 /* Static Function Prototypes ------------------------------------------------*/
 
 /* Static Variables ----------------------------------------------------------*/
+static struct rt_mutex s_trng_mutex;
+static rt_bool_t s_trng_inited = RT_FALSE;
 
 /* Functions Implementation --------------------------------------------------*/
 rt_err_t nu_trng_init(void)
 {
+    rt_err_t ret;
+
     CLK_EnableModuleClock(TRNG_MODULE);
     SYS_ResetModule(TRNG_RST);
 
-#if defined(SOC_SERIES_M2354)
-    RNG_Open();
+#if defined(NU_USE_TRNG_API)
+    if (TRNG_Open() != 0)
+    {
+        LOG_E("TRNG_Open failed");
+        return -RT_ERROR;
+    }
 #else
-    TRNG_Open();
+    if (RNG_Open() != 0)
+    {
+        LOG_E("RNG_Open failed");
+        return -RT_ERROR;
+    }
 #endif
+
+    if (!s_trng_inited)
+    {
+        ret = rt_mutex_init(&s_trng_mutex, NU_CRYPTO_TRNG_NAME, RT_IPC_FLAG_PRIO);
+        if (ret != RT_EOK)
+        {
+            return ret;
+        }
+        s_trng_inited = RT_TRUE;
+    }
 
     return RT_EOK;
 }
 
 rt_uint32_t nu_trng_rand(struct hwcrypto_rng *ctx)
 {
-    uint32_t u32RNGValue = 0;
+    rt_uint32_t u32RNGValue = 0;
 
-#if defined(SOC_SERIES_M2354)
-    RNG_Random(&u32RNGValue, 1);
+    RT_UNUSED(ctx);
+
+    if (s_trng_inited)
+    {
+        rt_mutex_take(&s_trng_mutex, RT_WAITING_FOREVER);
+    }
+
+#if defined(NU_USE_TRNG_API)
+    if (TRNG_GenWord(&u32RNGValue) != 0)
+    {
+        LOG_E("TRNG_GenWord failed");
+    }
 #else
-    TRNG_GenWord(&u32RNGValue);
+    if (RNG_Random(&u32RNGValue, 1) <= 0)
+    {
+        LOG_E("RNG_Random failed");
+    }
 #endif
+
+    if (s_trng_inited)
+    {
+        rt_mutex_release(&s_trng_mutex);
+    }
 
     return u32RNGValue;
 }

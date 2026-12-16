@@ -157,6 +157,9 @@ void nutool_modclkcfg_init_usbh(void)
 {
     CLK_EnableModuleClock(USBH_MODULE);
 
+    /* Select USB clock source as HIRC and USB clock divider as 1 */
+    CLK_SetModuleClock(USBH_MODULE, CLK_CLKSEL0_USBSEL_HIRC, CLK_CLKDIV0_USB(1));
+
     return;
 }
 void nutool_modclkcfg_deinit_usbh(void)
@@ -974,6 +977,13 @@ void nutool_modclkcfg_init_base(void)
     CLK->IOPDCTL = 1;
 #endif
 
+    /* Enable all GPIO clocks before configuring XT1 pins */
+    CLK->AHBCLK0 |= CLK_AHBCLK0_GPACKEN_Msk | CLK_AHBCLK0_GPBCKEN_Msk | CLK_AHBCLK0_GPCCKEN_Msk | CLK_AHBCLK0_GPDCKEN_Msk |
+                    CLK_AHBCLK0_GPECKEN_Msk | CLK_AHBCLK0_GPFCKEN_Msk | CLK_AHBCLK0_GPGCKEN_Msk | CLK_AHBCLK0_GPHCKEN_Msk;
+
+    /* Set XT1_OUT(PF.2) and XT1_IN(PF.3) to input mode before enabling HXT */
+    PF->MODE &= ~(GPIO_MODE_MODE2_Msk | GPIO_MODE_MODE3_Msk);
+
     /* Enable HIRC/HXT/LXT/LIRC clocks */
     CLK_EnableXtalRC(CLK_PWRCTL_HXTEN_Msk | CLK_PWRCTL_LXTEN_Msk | CLK_PWRCTL_LIRCEN_Msk | CLK_PWRCTL_HIRCEN_Msk);
 
@@ -986,13 +996,6 @@ void nutool_modclkcfg_init_base(void)
     /* Set PCLK-related clock */
     CLK_SET_PCLK0DIV(CLK_PCLKDIV_APB0DIV_DIV2);
     CLK_SET_PCLK1DIV(CLK_PCLKDIV_APB1DIV_DIV2);
-
-    /* Enable all GPIO clock */
-    CLK->AHBCLK0 |= CLK_AHBCLK0_GPACKEN_Msk | CLK_AHBCLK0_GPBCKEN_Msk | CLK_AHBCLK0_GPCCKEN_Msk | CLK_AHBCLK0_GPDCKEN_Msk |
-                    CLK_AHBCLK0_GPECKEN_Msk | CLK_AHBCLK0_GPFCKEN_Msk | CLK_AHBCLK0_GPGCKEN_Msk | CLK_AHBCLK0_GPHCKEN_Msk;
-
-    /* Set XT1_OUT(PF.2) and XT1_IN(PF.3) to input mode */
-    PF->MODE &= ~(GPIO_MODE_MODE2_Msk | GPIO_MODE_MODE3_Msk);
 
     SystemCoreClockUpdate();
 

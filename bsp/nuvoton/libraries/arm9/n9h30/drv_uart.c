@@ -13,6 +13,17 @@
 #define DBG_TAG LOG_TAG
 #include "drv_log.h"
 
+#if defined(BSP_USING_UART0) || defined(BSP_USING_UART1) || \
+    defined(BSP_USING_UART2) || defined(BSP_USING_UART3) || \
+    defined(BSP_USING_UART4) || defined(BSP_USING_UART5) || \
+    defined(BSP_USING_UART6) || defined(BSP_USING_UART7) || \
+    defined(BSP_USING_UART8) || defined(BSP_USING_UART9) || \
+    defined(BSP_USING_UART10)
+#define NU_UART_HAS_INSTANCE
+#endif
+
+#if defined(NU_UART_HAS_INSTANCE)
+
 enum
 {
     UART_START = -1,
@@ -61,6 +72,7 @@ struct nu_uart
     IRQn_Type irqn;
     E_SYS_IPRST rstidx;
     E_SYS_IPCLK clkidx;
+    rt_bool_t inited;
 };
 typedef struct nu_uart *nu_uart_t;
 
@@ -233,21 +245,21 @@ void nu_uart_set_rs485aud(struct rt_serial_device *serial, rt_bool_t bRTSActiveL
     /* Get base address of uart register */
     uart_base = ((nu_uart_t)serial)->uart_base;
 
-    /* Set RTS as RS-485 phy direction controlling ping. */
+    /* Set RTS as RS-485 PHY direction control pin. */
     uart_base->FUNCSEL = UART_FUNCSEL_RS485;
 
-    /* Set RS585 configuration */
+    /* Set RS-485 configuration. */
     uart_base->ALTCTL &= ~(UART_ALT_CSR_RS485_NMM_Msk | UART_ALT_CSR_RS485_AAD_Msk | UART_ALT_CSR_RS485_AUD_Msk | UART_ALT_CSR_RS485_ADD_EN_Msk);
     uart_base->ALTCTL |= UART_ALT_CSR_RS485_AUD_Msk;
 
     if (bRTSActiveLowLevel)
     {
-        /* Set direction pin as active-high. */
+        /* Configure RTS pin polarity for active-low level. */
         uart_base->MODEM &= ~UART_MCR_LEV_RTS_Msk;
     }
     else
     {
-        /* Set direction pin as active-low. */
+        /* Configure RTS pin polarity for active-high level. */
         uart_base->MODEM |= UART_MCR_LEV_RTS_Msk;
     }
 
@@ -263,12 +275,17 @@ static rt_err_t nu_uart_configure(struct rt_serial_device *serial, struct serial
     uint32_t uart_word_len = 0;
     uint32_t uart_stop_bit = 0;
     uint32_t uart_parity = 0;
+    uint32_t saved_inten = 0;
+    nu_uart_t psNuUart;
+    UART_T *uart_base;
 
-    /* Get base address of uart register */
-    UART_T *uart_base = ((nu_uart_t)serial)->uart_base;
+    if (serial == RT_NULL || cfg == RT_NULL || cfg->baud_rate == 0)
+    {
+        return -RT_EINVAL;
+    }
 
-    /* Check baudrate */
-    RT_ASSERT(cfg->baud_rate != 0);
+    psNuUart = (nu_uart_t)serial;
+    uart_base = psNuUart->uart_base;
 
     /* Check word len */
     switch (cfg->data_bits)
@@ -333,21 +350,31 @@ static rt_err_t nu_uart_configure(struct rt_serial_device *serial, struct serial
         goto exit_nu_uart_configure;
     }
 
-    nu_sys_ip_reset(((nu_uart_t)serial)->rstidx);
+    if (!psNuUart->inited)
+    {
+        nu_sys_ip_reset(psNuUart->rstidx);
+        psNuUart->inited = RT_TRUE;
+    }
+    else
+    {
+        saved_inten = uart_base->INTEN;
+    }
 
-    /* Open Uart and set UART Baudrate */
+    /* Open UART and set UART baudrate */
     UART_Open(uart_base, cfg->baud_rate);
 
     /* Set line configuration. */
     UART_SetLineConfig(uart_base, 0, uart_word_len, uart_parity, uart_stop_bit);
 
+    if (saved_inten != 0)
+    {
+        uart_base->INTEN = saved_inten;
+    }
+
     /* Enable interrupt. */
-    rt_hw_interrupt_umask(((nu_uart_t)serial)->irqn);
+    rt_hw_interrupt_umask(psNuUart->irqn);
 
 exit_nu_uart_configure:
-
-    if (ret != RT_EOK)
-        UART_Close(uart_base);
 
     return ret;
 }
@@ -375,10 +402,6 @@ static rt_err_t nu_uart_control(struct rt_serial_device *serial, int cmd, void *
             flag = UART_IER_RDA_IEN_Msk | UART_IER_RTO_IEN_Msk | UART_IER_TIME_OUT_EN_Msk;
             UART_DISABLE_INT(uart_base, flag);
         }
-        else if (ctrl_arg == RT_DEVICE_FLAG_DMA_RX) /* Disable DMA-RX */
-        {
-            /* Disable Receive Line interrupt & Stop DMA RX transfer. */
-        }
         break;
 
     case RT_DEVICE_CTRL_SET_INT:
@@ -395,6 +418,7 @@ static rt_err_t nu_uart_control(struct rt_serial_device *serial, int cmd, void *
 
         /* Close UART port */
         UART_Close(uart_base);
+        psNuUart->inited = RT_FALSE;
 
         break;
 
@@ -469,3 +493,12 @@ rt_err_t rt_hw_uart_init(void)
 
     return ret;
 }
+
+#else
+
+rt_err_t rt_hw_uart_init(void)
+{
+    return RT_EOK;
+}
+
+#endif /* defined(NU_UART_HAS_INSTANCE) */

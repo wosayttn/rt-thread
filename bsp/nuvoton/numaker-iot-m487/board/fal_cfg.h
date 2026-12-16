@@ -8,8 +8,10 @@
 #define _FAL_CFG_H_
 
 #include <rtconfig.h>
-#include <fal.h>
+#include "NuMicro.h"
+#if defined(BSP_USING_FMC)
 #include "drv_fmc.h"
+#endif
 
 /* ===================== Flash device Configuration ========================= */
 #if defined(FAL_PART_HAS_TABLE_CFG)
@@ -18,8 +20,8 @@
 #if defined(BSP_USING_FMC)
 #define IFDEF_BOARD_USING_FMC   &g_falFMC_AP, &g_falFMC_LD,
 #define FAL_PART_FMC  \
-            {FAL_PART_MAGIC_WORD, "LDROM",     "FMC_LD",  0x0,    (4*1024),   0},  \
-            {FAL_PART_MAGIC_WORD, "APROM",     "FMC_AP",  0x0,    (512*1024), 0},
+            {FAL_PART_MAGIC_WORD, "LDROM",     "FMC_LD",  0x0,    FMC_LDROM_SIZE, 0},  \
+            {FAL_PART_MAGIC_WORD, "APROM",     "FMC_AP",  0x0,    FMC_APROM_SIZE, 0},
 #else
 #define IFDEF_BOARD_USING_FMC
 #define FAL_PART_FMC

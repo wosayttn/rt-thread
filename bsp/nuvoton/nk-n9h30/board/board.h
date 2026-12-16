@@ -10,12 +10,14 @@
 #include "NuMicro.h"
 #include "drv_sys.h"
 
-#if defined(__CC_ARM)
+#if defined(__ARMCC_VERSION)
     extern int Image$$RW_RAM1$$ZI$$Limit;
-    #define BOARD_HEAP_START    (void*)&Image$$RW_RAM1$$ZI$$Limit
-#else
+    #define BOARD_HEAP_START    (void *)&Image$$RW_RAM1$$ZI$$Limit
+#elif defined(__GNUC__)
     extern int __bss_end;
     #define BOARD_HEAP_START    ((void *)&__bss_end)
+#else
+    #error "Unsupported toolchain"
 #endif
 
 #define BOARD_SDRAM_START   0x0
@@ -34,4 +36,5 @@ extern void nu_clock_deinit(void);
 extern void nu_pin_init(void);
 extern void nu_pin_deinit(void);
 
-#endif /* BOARD_H_ */
+#endif /* __BOARD_H__ */
+

@@ -7,17 +7,6 @@
 
 /* rt_vsnprintf options */
 
-#define RT_KLIBC_USING_VSNPRINTF_LONGLONG
-#define RT_KLIBC_USING_VSNPRINTF_STANDARD
-#define RT_KLIBC_USING_VSNPRINTF_DECIMAL_SPECIFIERS
-#define RT_KLIBC_USING_VSNPRINTF_EXPONENTIAL_SPECIFIERS
-#define RT_KLIBC_USING_VSNPRINTF_WRITEBACK_SPECIFIER
-#define RT_KLIBC_USING_VSNPRINTF_CHECK_NUL_IN_FORMAT_SPECIFIER
-#define RT_KLIBC_USING_VSNPRINTF_INTEGER_BUFFER_SIZE 32
-#define RT_KLIBC_USING_VSNPRINTF_DECIMAL_BUFFER_SIZE 32
-#define RT_KLIBC_USING_VSNPRINTF_FLOAT_PRECISION 6
-#define RT_KLIBC_USING_VSNPRINTF_MAX_INTEGRAL_DIGITS_FOR_DECIMAL 9
-#define RT_KLIBC_USING_VSNPRINTF_LOG10_TAYLOR_TERMS 4
 /* end of rt_vsnprintf options */
 
 /* rt_vsscanf options */
@@ -151,100 +140,17 @@
 
 /* DFS: device virtual file system */
 
-#define RT_USING_DFS
-#define DFS_USING_POSIX
-#define DFS_USING_WORKDIR
-#define RT_USING_DFS_MNTTABLE
-#define DFS_FD_MAX 16
-#define RT_USING_DFS_V1
-#define DFS_FILESYSTEMS_MAX 4
-#define DFS_FILESYSTEM_TYPES_MAX 4
-#define RT_USING_DFS_ELMFAT
-
-/* elm-chan's FatFs, Generic FAT Filesystem Module */
-
-#define RT_DFS_ELM_CODE_PAGE 437
-#define RT_DFS_ELM_WORD_ACCESS
-#define RT_DFS_ELM_USE_LFN_3
-#define RT_DFS_ELM_USE_LFN 3
-#define RT_DFS_ELM_LFN_UNICODE_0
-#define RT_DFS_ELM_LFN_UNICODE 0
-#define RT_DFS_ELM_MAX_LFN 255
-#define RT_DFS_ELM_DRIVES 2
-#define RT_DFS_ELM_MAX_SECTOR_SIZE 4096
-#define RT_DFS_ELM_REENTRANT
-#define RT_DFS_ELM_MUTEX_TIMEOUT 3000
-/* end of elm-chan's FatFs, Generic FAT Filesystem Module */
-#define RT_USING_DFS_DEVFS
-#define RT_USING_DFS_ROMFS
 /* end of DFS: device virtual file system */
 
 /* Device Drivers */
 
 #define RT_USING_DEVICE_IPC
 #define RT_UNAMED_PIPE_NUMBER 64
-#define RT_USING_SYSTEM_WORKQUEUE
-#define RT_SYSTEM_WORKQUEUE_STACKSIZE 2048
-#define RT_SYSTEM_WORKQUEUE_PRIORITY 23
 #define RT_USING_SERIAL
 #define RT_USING_SERIAL_V1
 #define RT_SERIAL_USING_DMA
 #define RT_SERIAL_RB_BUFSZ 1536
-#define RT_USING_I2C
-#define RT_USING_I2C_BITOPS
-#define RT_USING_SDIO
-#define RT_SDIO_STACK_SIZE 2048
-#define RT_SDIO_THREAD_PRIORITY 15
-#define RT_MMCSD_STACK_SIZE 2048
-#define RT_MMCSD_THREAD_PRIORITY 22
-#define RT_MMCSD_MAX_PARTITION 16
-#define RT_USING_SPI
-#define RT_USING_SPI_ISR
-#define RT_USING_QSPI
-#define RT_USING_SFUD
-#define RT_SFUD_USING_SFDP
-#define RT_SFUD_USING_FLASH_INFO_TABLE
-#define RT_SFUD_USING_QSPI
-#define RT_SFUD_SPI_MAX_HZ 50000000
-#define RT_USING_AUDIO
-#define RT_AUDIO_REPLAY_MP_BLOCK_SIZE 4096
-#define RT_AUDIO_REPLAY_MP_BLOCK_COUNT 2
-#define RT_AUDIO_RECORD_PIPE_SIZE 2048
-#define RT_USING_SENSOR
-#define RT_USING_SENSOR_V2
-#define RT_USING_SENSOR_CMD
-#define RT_USING_BLK
-
-/* Partition Types */
-
-#define RT_BLK_PARTITION_DFS
-#define RT_BLK_PARTITION_EFI
-/* end of Partition Types */
 #define RT_USING_PIN
-#define RT_USING_CHERRYUSB
-#define RT_CHERRYUSB_DEVICE
-#define RT_CHERRYUSB_DEVICE_SPEED_FS
-#define RT_CHERRYUSB_DEVICE_CUSTOM
-#define RT_CHERRYUSB_DEVICE_HID
-#define CONFIG_USBDEV_REQUEST_BUFFER_LEN 512
-#define CONFIG_USBDEV_MSC_MAX_BUFSIZE 512
-#define RT_CHERRYUSB_DEVICE_TEMPLATE_HID_MOUSE
-#define RT_CHERRYUSB_HOST
-#define RT_CHERRYUSB_HOST_EHCI_CUSTOM
-#define RT_CHERRYUSB_HOST_HID
-#define RT_CHERRYUSB_HOST_MSC
-#define CONFIG_USBHOST_PSC_PRIO 0
-#define CONFIG_USBHOST_PSC_STACKSIZE 4096
-#define CONFIG_USBHOST_REQUEST_BUFFER_LEN 512
-#define CONFIG_USBHOST_CONTROL_TRANSFER_TIMEOUT 500
-#define CONFIG_USBHOST_SERIAL_RX_SIZE 2048
-#define RT_LWIP_PBUF_POOL_BUFSIZE 1600
-#define CONFIG_USB_DFS_MOUNT_POINT "/"
-
-/* Select USB host template, please select class driver first */
-
-#define RT_TEST_USBH_HID 0
-/* end of Select USB host template, please select class driver first */
 /* end of Device Drivers */
 
 /* C/C++ and POSIX layer */
@@ -274,73 +180,6 @@
 
 /* Network */
 
-#define RT_USING_SAL
-#define SAL_INTERNET_CHECK
-#define SOCKET_TABLE_STEP_LEN 4
-
-/* Docking with protocol stacks */
-
-#define SAL_USING_LWIP
-#define SAL_USING_AT
-/* end of Docking with protocol stacks */
-#define SAL_USING_POSIX
-#define RT_USING_NETDEV
-#define NETDEV_USING_IFCONFIG
-#define NETDEV_USING_PING
-#define NETDEV_USING_NETSTAT
-#define NETDEV_USING_AUTO_DEFAULT
-#define NETDEV_IPV4 1
-#define NETDEV_IPV6 0
-#define RT_USING_LWIP
-#define RT_USING_LWIP221
-#define RT_USING_LWIP_VER_NUM 0x20201
-#define RT_LWIP_MEM_ALIGNMENT 4
-#define RT_LWIP_IGMP
-#define RT_LWIP_ICMP
-#define RT_LWIP_DNS
-#define RT_LWIP_DHCP
-#define IP_SOF_BROADCAST 1
-#define IP_SOF_BROADCAST_RECV 1
-
-/* Static IPv4 Address */
-
-#define RT_LWIP_IPADDR "192.168.1.30"
-#define RT_LWIP_GWADDR "192.168.1.1"
-#define RT_LWIP_MSKADDR "255.255.255.0"
-/* end of Static IPv4 Address */
-#define RT_LWIP_UDP
-#define RT_LWIP_TCP
-#define RT_LWIP_RAW
-#define RT_MEMP_NUM_NETCONN 8
-#define RT_LWIP_PBUF_NUM 16
-#define RT_LWIP_RAW_PCB_NUM 4
-#define RT_LWIP_UDP_PCB_NUM 4
-#define RT_LWIP_TCP_PCB_NUM 4
-#define RT_LWIP_TCP_SEG_NUM 40
-#define RT_LWIP_TCP_SND_BUF 8196
-#define RT_LWIP_TCP_WND 8196
-#define RT_LWIP_TCPTHREAD_PRIORITY 10
-#define RT_LWIP_TCPTHREAD_MBOX_SIZE 8
-#define RT_LWIP_TCPTHREAD_STACKSIZE 1024
-#define RT_LWIP_ETHTHREAD_PRIORITY 12
-#define RT_LWIP_ETHTHREAD_STACKSIZE 1024
-#define RT_LWIP_ETHTHREAD_MBOX_SIZE 8
-#define LWIP_NETIF_STATUS_CALLBACK 1
-#define LWIP_NETIF_LINK_CALLBACK 1
-#define RT_LWIP_NETIF_NAMESIZE 6
-#define SO_REUSE 1
-#define LWIP_SO_RCVTIMEO 1
-#define LWIP_SO_SNDTIMEO 1
-#define LWIP_SO_RCVBUF 1
-#define LWIP_SO_LINGER 0
-#define LWIP_NETIF_LOOPBACK 0
-#define RT_LWIP_USING_PING
-#define RT_USING_AT
-#define AT_USING_CLIENT
-#define AT_CLIENT_NUM_MAX 1
-#define AT_USING_SOCKET
-#define AT_USING_CLI
-#define AT_SW_VERSION_NUM 0x10301
 /* end of Network */
 
 /* Memory protection */
@@ -387,17 +226,6 @@
 
 /* end of CYW43439 WiFi */
 /* end of Wi-Fi */
-#define PKG_USING_AT_DEVICE
-#define AT_DEVICE_USING_ESP8266
-#define AT_DEVICE_ESP8266_INIT_ASYN
-#define AT_DEVICE_ESP8266_SOCKET
-#define AT_DEVICE_ESP8266_SAMPLE
-#define ESP8266_SAMPLE_WIFI_SSID "NT_ZY_BUFFALO"
-#define ESP8266_SAMPLE_WIFI_PASSWORD "12345678"
-#define ESP8266_SAMPLE_CLIENT_NAME "uart1"
-#define ESP8266_SAMPLE_RECV_BUFF_LEN 1536
-#define PKG_USING_AT_DEVICE_LATEST_VERSION
-#define PKG_AT_DEVICE_VER_NUM 0x99999
 
 /* IoT Cloud */
 
@@ -601,61 +429,33 @@
 #define SOC_FAMILY_NUMICRO
 #define EMAC_IS_NUVOTON
 #define SOC_SERIES_M480
-#define BSP_USING_EMAC
-#define BSP_USING_EMAC0
 #define BSP_USING_GPIO
-#define BSP_USING_I2C
-#define BSP_USING_I2C1
-#define BSP_USING_I2C2
-#define BSP_USING_I2S
-#define BSP_USING_I2S0
-#define NU_I2S_DMA_FIFO_SIZE 2048
 #define BSP_USING_PDMA
 #define NU_PDMA_MEMFUN_ACTOR_MAX 2
 #define NU_PDMA_SGTBL_POOL_SIZE 16
-#define BSP_USING_QSPI
-#define BSP_USING_QSPI0
-#define BSP_USING_SDH
-#define BSP_USING_SDH0
-#define BSP_USING_SPI
 #define BSP_USING_UART
 #define BSP_USING_UART0
-#define BSP_USING_UART1
-#define BSP_USING_UART1_TX_DMA
-#define BSP_USING_UART1_RX_DMA
-#define BSP_USING_USB
-#define BSP_USING_USBD
-#define BSP_USING_HSUSBD
-#define BSP_USING_HSUSBH
 /* end of On-chip Peripheral Drivers */
 
 /* On-board Peripheral Drivers */
 
 #define BSP_USING_NULINKME
-#define BOARD_USING_IP101GR
-#define BOARD_USING_ESP8266
-#define BOARD_USING_NAU88L25
-#define BOARD_USING_STORAGE_SDCARD
-#define BOARD_USING_QSPI_FLASH
-#define BOARD_USING_USBD
-#define BOARD_USING_HSUSBD
+#define BOARD_USING_USB_NONE
+#define BOARD_USING_HSUSB_NONE
 /* end of On-board Peripheral Drivers */
 
 /* Board extended module drivers */
 
-#define BOARD_USING_MAX31875
 /* end of Board extended module drivers */
 
 /* Nuvoton Packages Config */
 
 /* Sensors */
 
-#define NU_PKG_USING_MAX31875
 /* end of Sensors */
 
 /* Audio Codecs */
 
-#define NU_PKG_USING_NAU88L25
 /* end of Audio Codecs */
 
 /* Displays */
@@ -668,7 +468,6 @@
 
 /* Storages */
 
-#define NU_PKG_USING_QSPINOR
 /* end of Storages */
 
 /* Others */

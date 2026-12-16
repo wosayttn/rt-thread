@@ -22,18 +22,31 @@
 #define CAN_DISABLE_AUTO_RETRANSMISSION(can) ((can)->CON |= CAN_CON_DAR_Msk)
 #define CAN_ENABLE_AUTO_RETRANSMISSION(can)  ((can)->CON &= ~CAN_CON_DAR_Msk)
 
-/* Default config for serial_configure structure */
+/* Default config for can_configure structure */
+#ifdef RT_CAN_USING_HDR
 #define NU_CAN_CONFIG_DEFAULT                  \
 {                                              \
     CAN1MBaud,           /* 1M bits/s       */ \
-    (10240*5),           /* message box max size */ \
+    64,                  /* message box max size */ \
     RT_CANSND_BOX_NUM,   /* message box number   */ \
     RT_CAN_MODE_NORMAL,  /* Normal mode     */ \
     0,                   /* privmode        */ \
     0,                   /* reserved        */ \
     100,                 /* Timeout Tick    */ \
-    RT_CANMSG_BOX_SZ,   /* Max header number */ \
+    RT_CANMSG_BOX_SZ,    /* Max header number */ \
 }
+#else
+#define NU_CAN_CONFIG_DEFAULT                  \
+{                                              \
+    CAN1MBaud,           /* 1M bits/s       */ \
+    64,                  /* message box max size */ \
+    RT_CANSND_BOX_NUM,   /* message box number   */ \
+    RT_CAN_MODE_NORMAL,  /* Normal mode     */ \
+    0,                   /* privmode        */ \
+    0,                   /* reserved        */ \
+    100,                 /* Timeout Tick    */ \
+}
+#endif
 
 enum
 {
@@ -57,9 +70,6 @@ struct nu_can
     E_SYS_IPRST rstidx;
     E_SYS_IPCLK clkidx;
     uint32_t int_flag;
-
-    uint32_t u32LastReportTime;
-    uint32_t u32LastSendPkg;
 };
 typedef struct nu_can *nu_can_t;
 
@@ -105,55 +115,6 @@ static const struct rt_can_ops nu_can_ops =
 
 static const struct can_configure nu_can_default_config = NU_CAN_CONFIG_DEFAULT;
 
-static const char *szLEC[] =
-{
-    /*
-    0: No Error
-    */
-    "No Error",
-
-    /*
-    1: More than 5 equal bits in a sequence have occurred in a part of a received message where this is not allowed.
-    */
-    "Stuff Error",
-
-    /*
-    2: A fixed format part of a received frame has the wrong format.
-    */
-    "Form Error",
-
-    /*
-    3: The message this CAN Core transmitted was not acknowledged by another node.
-    */
-    "Ack Error",
-
-    /*
-    4: During the transmission of a message (with the exception of the arbitration field), the device wanted to send a recessive level
-       (bit of logical value ????, but the monitored bus value was dominant
-    */
-    "Bit1 Error",
-
-    /*
-    5: During the transmission of a message (or acknowledge bit, or active error flag, or overload flag),
-       though the device wanted to send a dominant level (data or identifier bit logical value ????, but the monitored Bus
-       value was recessive. During bus-off recovery, this status is set each time a sequence of 11 recessive bits has been
-       monitored. This enables the CPU to monitor the proceedings of the bus-off recovery sequence (indicating the bus is not
-       stuck at dominant or continuously disturbed).
-    */
-    "Bit0 Error",
-
-    /*
-    6: The CRC check sum was incorrect in the message received, the CRC received for an
-       incoming message does not match with the calculated CRC for the received data.
-    */
-    "CRC Error",
-
-    /*
-    7: When the LEC shows the value ???? no CAN bus event was detected since the CPU wrote this value to the LEC.
-    */
-    "Unused"
-};
-
 static void nu_can_ie(nu_can_t psNuCAN)
 {
     uint32_t u32CanIE = CAN_CON_IE_Msk;
@@ -185,7 +146,7 @@ static void nu_can_ie(nu_can_t psNuCAN)
     }
     else
     {
-        u32CanIE |= (CAN_CON_IE_Msk | CAN_CON_SIE_Msk);
+        u32CanIE |= (CAN_CON_IE_Msk | CAN_CON_SIE_Msk | CAN_CON_EIE_Msk);
         CAN_DisableInt(psNuCAN->base, u32CanIE);
 
         /* Disable interrupt. */
@@ -197,67 +158,32 @@ static void nu_can_busoff_recovery(CAN_T *can)
 {
     uint32_t regCon, regTest;
 
-    rt_tick_t bBegin;
-
     regCon = can->CON;
     regTest = can->TEST;
 
-    /* To release busoff pin */
+    /* Release bus-off state by toggling INIT mode without blocking timer context. */
     CAN_EnterInitMode(can, regCon & ~(CAN_CON_IE_Msk | CAN_CON_SIE_Msk | CAN_CON_EIE_Msk));
 
     if (regCon & CAN_CON_TEST_Msk)
+    {
         CAN_EnterTestMode(can, regTest);
+    }
 
     CAN_LeaveInitMode(can);
-
-#define DEF_BUSOFF_RECOVERY_TIMEOUT     2
-    bBegin = rt_tick_get();
-    while ((bBegin + DEF_BUSOFF_RECOVERY_TIMEOUT) > rt_tick_get())
-    {
-        if (can->ERR == 0)
-        {
-            CAN_EnableInt(can, regCon & (CAN_CON_IE_Msk | CAN_CON_SIE_Msk | CAN_CON_EIE_Msk));
-            break;
-        }
-    }
+    CAN_EnableInt(can, regCon & (CAN_CON_IE_Msk | CAN_CON_SIE_Msk | CAN_CON_EIE_Msk));
 }
 
-rt_err_t nu_can_status_cb(struct rt_can_device *can, void *user_data)
+static rt_err_t nu_can_status_cb(struct rt_can_device *can, void *user_data)
 {
-#define DEF_TIMEOUT_COUNTER  5       // 10 * can->config.ticks
     nu_can_t psNuCAN = (nu_can_t)can;
     uint32_t u32Status = CAN_GET_INT_STATUS(psNuCAN->base);
 
     /* Catch bus-off exception */
     if (u32Status & CAN_STATUS_BOFF_Msk)
     {
-        LOG_E("Catch busoff, recovery....");
-
         /* Do bus-off recovery */
         nu_can_busoff_recovery(psNuCAN->base);
     }
-
-#if 0
-    /* Anti-zombie */
-    if ((psNuCAN->u32LastSendPkg == can->status.sndpkg) && (can->status.sndchange == 1))
-    {
-        LOG_D("%s %d %d %d", __func__, psNuCAN->u32LastSendPkg, can->status.sndpkg, can->status.sndchange);
-
-        psNuCAN->u32LastReportTime++;
-
-        if (psNuCAN->u32LastReportTime >= DEF_TIMEOUT_COUNTER)
-        {
-            LOG_D("Catch %s", szLEC[u32Status & CAN_STATUS_LEC_Msk]);
-
-            can->status.sndchange = 0;
-            psNuCAN->u32LastReportTime = 0;
-
-            rt_hw_can_isr(can, RT_CAN_EVENT_TX_FAIL);
-        }
-    }
-
-    psNuCAN->u32LastSendPkg = can->status.sndpkg;
-#endif
 
     return RT_EOK;
 }
@@ -313,61 +239,53 @@ static void nu_can_isr(int vector, void *param)
             uint32_t u32LEC = u32Status & CAN_STATUS_LEC_Msk;
             switch (u32LEC)
             {
-            case RT_CAN_BUS_NO_ERR: //No Error
-                return;
+            case RT_CAN_BUS_NO_ERR: /* No Error */
+                break;
 
             /* For transmitting exceptions */
-            case RT_CAN_BUS_ACK_ERR: //ACK ERROR
+            case RT_CAN_BUS_ACK_ERR: /* ACK ERROR */
                 psCANStatus->ackerrcnt++;
                 /* To avoid stuck in ISR by enabling Disable Auto-Retransmission(DAR). */
                 CAN_DISABLE_AUTO_RETRANSMISSION(base);
                 break;
 
-            case RT_CAN_BUS_IMPLICIT_BIT_ERR: //Bit1
-            case RT_CAN_BUS_EXPLICIT_BIT_ERR: //Bit0
+            case RT_CAN_BUS_IMPLICIT_BIT_ERR: /* Bit1 */
+            case RT_CAN_BUS_EXPLICIT_BIT_ERR: /* Bit0 */
                 psCANStatus->biterrcnt++;
                 break;
 
             /* For receiving exceptions */
-            case RT_CAN_BUS_BIT_PAD_ERR: //Stuff Error
+            case RT_CAN_BUS_BIT_PAD_ERR: /* Stuff Error */
                 psCANStatus->bitpaderrcnt++;
                 break;
 
-            case RT_CAN_BUS_FORMAT_ERR: //Form Error
+            case RT_CAN_BUS_FORMAT_ERR: /* Form Error */
                 psCANStatus->formaterrcnt++;
                 break;
 
-            case RT_CAN_BUS_CRC_ERR: //CRC Error
+            case RT_CAN_BUS_CRC_ERR: /* CRC Error */
                 psCANStatus->crcerrcnt++;
                 break;
 
             default:
                 break;
             }
-            LOG_W("[%s]EWARN INT(LEC:%s)", psNuCAN->name, szLEC[u32LEC]);
         }
-
-        if (u32Status & CAN_STATUS_BOFF_Msk)
-        {
-            LOG_W("[%s]Got Bus-off", psNuCAN->name);
-        }
-
     }
 #ifdef RT_CAN_USING_HDR
-    /*IntId: 0x0001-0x0020, Number of Message Object which caused the interrupt.*/
+    /* IntId: 0x0001-0x0020, Number of Message Object which caused the interrupt. */
     else
     {
-        // Polling all msgbox
-        while (u32IIDRstatus > 0 && u32IIDRstatus <= 32)
+        int max_iter = 32;
+
+        while (u32IIDRstatus > 0 && u32IIDRstatus <= 32 && max_iter-- > 0)
         {
-            u32IIDRstatus--; // Get index.
+            u32IIDRstatus--; /* Get zero-based index. */
 
             if ((psNuCAN->int_flag & RT_DEVICE_FLAG_INT_RX) && (u32IIDRstatus < TX_MSG_ID_INDEX))
             {
                 int i32MsgBoxId;
 
-                /* Message RAM RX_MSG_ID_INDEX~(RT_CANSND_BOX_NUM-1) for CAN Tx using */
-                /* switch to polling mode, To fetch Msg from other msgbox in order. */
                 for (i32MsgBoxId = u32IIDRstatus; i32MsgBoxId < TX_MSG_ID_INDEX; i32MsgBoxId++)
                 {
                     if (CAN_IsNewDataReceived(base, i32MsgBoxId))
@@ -376,18 +294,20 @@ static void nu_can_isr(int vector, void *param)
                     }
                     else
                     {
-                        break; // No more new data in these msgboxs.
+                        break;
                     }
                 }
+                CAN_CLR_INT_PENDING_BIT(base, u32IIDRstatus);
             }
             else if ((psNuCAN->int_flag & RT_DEVICE_FLAG_INT_TX) &&
                      (u32IIDRstatus >= TX_MSG_ID_INDEX))
             {
-                /* Message RAM TX_MSG_ID_INDEX ~ (TX_MSG_ID_INDEX+RT_CANSND_BOX_NUM) for CAN Tx using */
-                //rt_kprintf("Sent TX Msgbox[%d].\n", u32IIDRstatus);
-
                 rt_hw_can_isr(&psNuCAN->dev, RT_CAN_EVENT_TX_DONE | ((u32IIDRstatus - TX_MSG_ID_INDEX) << 8));
-                CAN_CLR_INT_PENDING_BIT(base, u32IIDRstatus);     /* Clear Interrupt Pending */
+                CAN_CLR_INT_PENDING_BIT(base, u32IIDRstatus);
+            }
+            else
+            {
+                CAN_CLR_INT_PENDING_BIT(base, u32IIDRstatus);
             }
 
             u32IIDRstatus = CAN_GET_INT_PENDING_STATUS(base) & CAN_IIDR_INTID_Msk;
@@ -400,6 +320,8 @@ static rt_err_t nu_can_configure(struct rt_can_device *can, struct can_configure
 {
     nu_can_t psNuCAN  = (nu_can_t)can;
     uint32_t u32CANMode;
+    uint32_t u32ActualBaud;
+    uint32_t u32Diff;
 
     RT_ASSERT(can);
     RT_ASSERT(cfg);
@@ -412,9 +334,17 @@ static rt_err_t nu_can_configure(struct rt_can_device *can, struct can_configure
 
     u32CANMode = (cfg->mode == RT_CAN_MODE_NORMAL) ? CAN_NORMAL_MODE : CAN_BASIC_MODE;
 
-    /*Set the CAN Bit Rate and Operating mode*/
-    if (CAN_Open(base, cfg->baud_rate, u32CANMode) != cfg->baud_rate)
+    /* Set the CAN Bit Rate and Operating mode (allow <= 1% clock divider rounding tolerance). */
+    u32ActualBaud = CAN_Open(base, cfg->baud_rate, u32CANMode);
+    if (u32ActualBaud == 0 || cfg->baud_rate == 0)
+    {
         goto exit_nu_can_configure;
+    }
+    u32Diff = (u32ActualBaud > cfg->baud_rate) ? (u32ActualBaud - cfg->baud_rate) : (cfg->baud_rate - u32ActualBaud);
+    if ((u32Diff * 100U) > cfg->baud_rate)
+    {
+        goto exit_nu_can_configure;
+    }
 
     switch (cfg->mode)
     {
@@ -451,7 +381,7 @@ exit_nu_can_configure:
 
     CAN_Close(base);
 
-    return -(RT_ERROR);
+    return -RT_ERROR;
 }
 
 static int CAN_DumpRxMsgObj(CAN_T *tCAN, uint8_t u8MsgObj)
@@ -479,16 +409,12 @@ static int CAN_DumpRxMsgObj(CAN_T *tCAN, uint8_t u8MsgObj)
     return ret;
 }
 
-/* Configure C_CAN message objects for Tx and Rx purposes:
- * C_CAN provides a total of 32 message objects that can be configured
- * either for Tx or Rx purposes.
- */
-static void CAN_InitialAllMsgObjs(CAN_T *tCAN)
+/* Invalidate RX message objects only (preserve TX objects at TX_MSG_ID_INDEX..31). */
+static void CAN_InitialRxMsgObjs(CAN_T *tCAN)
 {
     int i;
 
-    /* first invalidate all message objects */
-    for (i = RX_MSG_ID_INDEX; i < 32; i++)
+    for (i = RX_MSG_ID_INDEX; i < TX_MSG_ID_INDEX; i++)
     {
         CAN_InitialMsgObj(tCAN, i);
     }
@@ -517,18 +443,28 @@ static rt_err_t nu_can_control(struct rt_can_device *can, int cmd, void *arg)
     {
         struct rt_can_filter_config *filter_cfg = (struct rt_can_filter_config *)arg;
 
-        rt_kprintf("\n");
-        CAN_InitialAllMsgObjs(psNuCAN->base);
-
-        for (int i = 0; i < filter_cfg->count; i++)
+        if (filter_cfg == RT_NULL || (filter_cfg->count > 0 && filter_cfg->items == RT_NULL))
         {
-            if (filter_cfg->items[i].hdr_bank < 0 || filter_cfg->items[i].hdr_bank >= RT_CANMSG_BOX_SZ)
+            return -RT_EINVAL;
+        }
+
+        CAN_InitialRxMsgObjs(psNuCAN->base);
+
+        for (int i = 0; i < (int)filter_cfg->count; i++)
+        {
+            int hdr_bank = filter_cfg->items[i].hdr_bank;
+
+            if (hdr_bank == -1)
             {
-                LOG_E("Invalid header bank %d for item %d", filter_cfg->items[i].hdr_bank, i);
-                continue;
+                hdr_bank = i;
+            }
+            if (hdr_bank < 0 || hdr_bank >= RT_CANMSG_BOX_SZ)
+            {
+                LOG_E("Invalid header bank %d for item %d", hdr_bank, i);
+                return -RT_EINVAL;
             }
 
-            int MsgBoxID = MSG(filter_cfg->items[i].hdr_bank);
+            int MsgBoxID = MSG(hdr_bank);
             LOG_D("[%d](MsgBoxID:%d) id: 0x%08x, ide:%d, mask:0x%08x, Element: %s",
                        i,
                        MsgBoxID,
@@ -546,14 +482,12 @@ static rt_err_t nu_can_control(struct rt_can_device *can, int cmd, void *arg)
                                       (filter_cfg->items[i].mode == 1) ? TRUE : FALSE) == FALSE)
             {
                 LOG_E("Failed to set filter item %d", i);
-                return -(RT_ERROR);
+                return -RT_ERROR;
             }
 
             CAN_DumpRxMsgObj(psNuCAN->base, MsgBoxID);
-
-        } // for (int i = 0; i < filter_cfg->count; i++)
-
-    } // case RT_CAN_CMD_SET_FILTER:
+        }
+    }
     break;
 
     case RT_CAN_CMD_SET_MODE:
@@ -570,7 +504,7 @@ static rt_err_t nu_can_control(struct rt_can_device *can, int cmd, void *arg)
         }
         else
         {
-            return -(RT_ERROR);
+            return -RT_ERROR;
         }
         break;
 
@@ -594,7 +528,7 @@ static rt_err_t nu_can_control(struct rt_can_device *can, int cmd, void *arg)
         }
         else
         {
-            return -(RT_ERROR);
+            return -RT_ERROR;
         }
     }
     break;
@@ -603,7 +537,7 @@ static rt_err_t nu_can_control(struct rt_can_device *can, int cmd, void *arg)
         if (argval != RT_CAN_MODE_PRIV &&
                 argval != RT_CAN_MODE_NOPRIV)
         {
-            return -(RT_ERROR);
+            return -RT_ERROR;
         }
         if (argval != can->config.privmode)
         {
@@ -615,32 +549,35 @@ static rt_err_t nu_can_control(struct rt_can_device *can, int cmd, void *arg)
     case RT_CAN_CMD_GET_STATUS:
     {
         rt_uint32_t errtype, status;
-        RT_ASSERT(arg);
+        if (arg == RT_NULL)
+        {
+            return -RT_EINVAL;
+        }
 
         errtype = psNuCAN->base->ERR;
         status = CAN_GET_INT_STATUS(psNuCAN->base);
 
-        /*Receive Error Counter, return value is with Receive Error Passive.*/
-        can->status.rcverrcnt = (errtype >> 8);
+        /* Receive Error Counter (bits [14:8], bit 15 is RP flag). */
+        can->status.rcverrcnt = (errtype >> 8) & 0x7FU;
 
-        /*Transmit Error Counter*/
-        can->status.snderrcnt = (errtype & 0xFF);
+        /* Transmit Error Counter */
+        can->status.snderrcnt = (errtype & 0xFFU);
 
-        /*Last Error Type*/
+        /* Last Error Type */
         can->status.lasterrtype = status & CAN_STATUS_LEC_Msk;
 
-        /*Status error code*/
-        can->status.errcode = (status & CAN_STATUS_BOFF_Msk) ? 4 :   // 4~7
-                              (status & CAN_STATUS_EWARN_Msk) ? 1 :  // 1
-                              (status & CAN_STATUS_EPASS_Msk) ? 2 :  // 2~3
-                              0;                                     // 0
+        /* Status error code */
+        can->status.errcode = (status & CAN_STATUS_BOFF_Msk)  ? 4 :
+                              (status & CAN_STATUS_EPASS_Msk) ? 2 :
+                              (status & CAN_STATUS_EWARN_Msk) ? 1 :
+                              0;
 
         rt_memcpy(arg, &can->status, sizeof(struct rt_can_status));
     }
     break;
 
     default:
-        return -(RT_EINVAL);
+        return -RT_EINVAL;
 
     }
 
@@ -700,7 +637,7 @@ static rt_ssize_t nu_can_sendmsg(struct rt_can_device *can, const void *buf, rt_
         goto exit_nu_can_sendmsg;
     }
 
-    if ((pmsg->rtr == RT_CAN_DTR) & (pmsg->len > 0))
+    if ((pmsg->rtr == RT_CAN_DTR) && (pmsg->len > 0))
     {
         rt_memcpy(&tMsg.Data[0], &pmsg->data[0], pmsg->len);
     }
@@ -723,7 +660,7 @@ static rt_ssize_t nu_can_sendmsg(struct rt_can_device *can, const void *buf, rt_
 
 exit_nu_can_sendmsg:
 
-    return -(RT_ERROR);
+    return -RT_ERROR;
 }
 
 static rt_ssize_t nu_can_recvmsg(struct rt_can_device *can, void *buf, rt_uint32_t boxno)
@@ -741,7 +678,7 @@ static rt_ssize_t nu_can_recvmsg(struct rt_can_device *can, void *buf, rt_uint32
     if (CAN_Receive(psNuCAN->base, boxno, &tMsg) == FALSE)
     {
         LOG_D("No available RX Msg in %d box.", boxno);
-        return -(RT_ERROR);
+        return -RT_ERROR;
     }
 
 #ifdef RT_CAN_USING_HDR

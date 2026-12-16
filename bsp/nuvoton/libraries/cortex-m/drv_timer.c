@@ -13,28 +13,20 @@
 #define DBG_TAG LOG_TAG
 #include "drv_log.h"
 
-#if defined(SOC_SERIES_M3351) || defined(SOC_SERIES_M5531)
-#define NU_TIMER_IRQN(_idx)         TIMER##_idx##_IRQn
-#define NU_TIMER_IRQ_HANDLER(_idx)  TIMER##_idx##_IRQHandler
-#else
-#define NU_TIMER_IRQN(_idx)         TMR##_idx##_IRQn
-#define NU_TIMER_IRQ_HANDLER(_idx)  TMR##_idx##_IRQHandler
-#endif
-
 #define NU_TIMER_DEVICE(timer) (nu_timer_t)(timer)
 #define DEFINE_NU_TIMER(_idx)                   \
     {                                           \
         .m_module = {                           \
             .name = "timer" #_idx,             \
             .base = TIMER##_idx,                \
-            .eIRQn = NU_TIMER_IRQN(_idx),       \
+            .eIRQn = TMR##_idx##_IRQn,          \
             .RstId = TMR##_idx##_RST,           \
             .ModId = TMR##_idx##_MODULE         \
         }                                       \
     }
 
 #define DEFINE_TIMER_IRQ_HANDLER(_idx)            \
-void NU_TIMER_IRQ_HANDLER(_idx)(void)             \
+void TMR##_idx##_IRQHandler(void)                 \
 {                                                 \
     rt_interrupt_enter();                         \
                                                   \
@@ -73,6 +65,7 @@ struct nu_timer
 {
     rt_clock_timer_t  parent;
     const struct nu_module m_module;
+    struct rt_clock_timer_info info;
 };
 typedef struct nu_timer *nu_timer_t;
 
@@ -106,7 +99,7 @@ static struct nu_timer nu_timer_arr [] =
 #endif
 };
 
-static struct rt_clock_timer_info nu_timer_info =
+static const struct rt_clock_timer_info nu_timer_info_default =
 {
     12000000,            /* maximum count frequency */
     46875,               /* minimum count frequency */
@@ -131,8 +124,8 @@ static void nu_timer_init(rt_clock_timer_t *timer, rt_uint32_t state)
 
     if (1 == state)
     {
-        uint32_t timer_clk;
-        struct rt_clock_timer_info *info = &nu_timer_info;
+        rt_uint32_t timer_clk;
+        struct rt_clock_timer_info *info = &psNuTmr->info;
 
         timer_clk = TIMER_GetModuleClock((TIMER_T *)psNuTmr->m_module.base);
         info->maxfreq = timer_clk;
@@ -219,13 +212,31 @@ static rt_err_t nu_timer_control(rt_clock_timer_t *timer, rt_uint32_t cmd, void 
     {
     case CLOCK_TIMER_CTRL_FREQ_SET:
     {
-        uint32_t clk;
-        uint32_t pre;
+        rt_uint32_t clk;
+        rt_uint32_t freq;
+        rt_uint32_t pre;
 
+        if (args == RT_NULL)
+        {
+            ret = -RT_EINVAL;
+            break;
+        }
+
+        freq = *((rt_uint32_t *)args);
         clk = TIMER_GetModuleClock((TIMER_T *)psNuTmr->m_module.base);
-        pre = clk / *((uint32_t *)args) - 1;
+        if (freq == 0U || clk == 0U)
+        {
+            ret = -RT_EINVAL;
+            break;
+        }
+
+        pre = (freq >= clk) ? 0U : ((clk / freq) - 1U);
+        if (pre > 255U)
+        {
+            pre = 255U;
+        }
         TIMER_SET_PRESCALE_VALUE((TIMER_T *)psNuTmr->m_module.base, pre);
-        *((uint32_t *)args) = clk / (pre + 1) ;
+        *((rt_uint32_t *)args) = clk / (pre + 1U);
     }
     break;
 
@@ -266,7 +277,8 @@ static int rt_hw_timer_init(void)
         SYS_ResetModule(nu_timer_arr[i].m_module.RstId);
 
         /* Register Timer information. */
-        nu_timer_arr[i].parent.info = &nu_timer_info;
+        nu_timer_arr[i].info = nu_timer_info_default;
+        nu_timer_arr[i].parent.info = &nu_timer_arr[i].info;
 
         /* Register Timer operation. */
         nu_timer_arr[i].parent.ops = &nu_timer_ops;

@@ -44,6 +44,7 @@
         select RT_USING_FAL
         select FAL_USING_SFUD_PORT
         select RT_USING_SFUD
+        select RT_SFUD_USING_QSPI
         default y
 
     config BOARD_USING_NUTFT_BUTTON

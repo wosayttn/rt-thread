@@ -1,14 +1,8 @@
-/**************************************************************************//**
-*
-* @copyright (C) 2019 Nuvoton Technology Corp. All rights reserved.
-*
-* SPDX-License-Identifier: Apache-2.0
-*
-* Change Logs:
-* Date            Author       Notes
-* 2020-12-12      Wayne        First version
-*
-******************************************************************************/
+/*
+ * @copyright (C) 2026 Nuvoton Technology Corp. All rights reserved.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 
 #include <rtconfig.h>
 #include <rtdevice.h>
@@ -55,14 +49,16 @@ static rt_err_t SpiFlash_WriteStatusReg(struct rt_qspi_device *qspi_device, uint
 {
     rt_uint8_t w25x_txCMD1;
     rt_uint8_t au8Val[2];
-    rt_err_t result;
+    rt_err_t result = RT_EOK;
     struct rt_qspi_message qspi_message = {0};
 
     /* Enable WE */
     w25x_txCMD1 = W25X_REG_WRITEENABLE;
-    result = rt_qspi_send(qspi_device, &w25x_txCMD1, sizeof(w25x_txCMD1));
-    if (result != sizeof(w25x_txCMD1))
+    if (rt_qspi_send(qspi_device, &w25x_txCMD1, sizeof(w25x_txCMD1)) != sizeof(w25x_txCMD1))
+    {
+        result = -RT_ERROR;
         goto exit_SpiFlash_WriteStatusReg;
+    }
 
     /* Prepare status-1, 2 data */
     au8Val[0] = u8Value1;
@@ -84,8 +80,6 @@ static rt_err_t SpiFlash_WriteStatusReg(struct rt_qspi_device *qspi_device, uint
         result = -RT_ERROR;
     }
 
-    result  = RT_EOK;
-
 exit_SpiFlash_WriteStatusReg:
 
     return result;
@@ -93,14 +87,19 @@ exit_SpiFlash_WriteStatusReg:
 
 static void SpiFlash_WaitReady(struct rt_qspi_device *qspi_device)
 {
-    volatile uint8_t u8ReturnValue;
+    rt_tick_t start = rt_tick_get();
+    rt_uint8_t status;
 
     do
     {
-        u8ReturnValue = SpiFlash_ReadStatusReg(qspi_device);
-        u8ReturnValue = u8ReturnValue & 1;
+        status = SpiFlash_ReadStatusReg(qspi_device) & 0x01U;
+        if ((rt_tick_get() - start) > rt_tick_from_millisecond(5000))
+        {
+            rt_kprintf("SpiFlash_WaitReady timeout!\n");
+            break;
+        }
     }
-    while (u8ReturnValue != 0);   // check the BUSY bit
+    while (status != 0U); /* check the BUSY bit */
 }
 
 static void SpiFlash_EnterQspiMode(struct rt_qspi_device *qspi_device)
@@ -132,18 +131,22 @@ static void SpiFlash_ExitQspiMode(struct rt_qspi_device *qspi_device)
     SpiFlash_WaitReady(qspi_device);
 }
 
+#ifndef FAL_USING_NOR_FLASH_DEV_NAME
+    #define FAL_USING_NOR_FLASH_DEV_NAME "norflash0"
+#endif
+
 static int rt_hw_spiflash_init(void)
 {
     if (nu_qspi_bus_attach_device("qspi0", "qspi01", 4, SpiFlash_EnterQspiMode, SpiFlash_ExitQspiMode) != RT_EOK)
-        return -1;
+        return -RT_ERROR;
 
 #if defined(RT_USING_SFUD)
     if (rt_sfud_flash_probe(FAL_USING_NOR_FLASH_DEV_NAME, "qspi01") == RT_NULL)
     {
-        return -(RT_ERROR);
+        return -RT_ERROR;
     }
 #endif
-    return 0;
+    return RT_EOK;
 }
 INIT_COMPONENT_EXPORT(rt_hw_spiflash_init);
 #endif
@@ -201,12 +204,13 @@ S_CALIBRATION_MATRIX g_sCalMat = { 43, -5839, 21672848, 4193, -11, -747882, 6553
 
 #if defined(BOARD_USING_LCD_ILI9341) && defined(NU_PKG_USING_ILI9341_SPI)
 #include <lcd_ili9341.h>
-int rt_hw_ili9341_port(void)
+static int rt_hw_ili9341_port(void)
 {
     if (rt_hw_lcd_ili9341_spi_init("spi0", RT_NULL) != RT_EOK)
         return -1;
 
-    rt_hw_lcd_ili9341_init();
+    if (rt_hw_lcd_ili9341_init() != RT_EOK)
+        return -1;
 
     return 0;
 }
@@ -224,12 +228,11 @@ INIT_COMPONENT_EXPORT(rt_hw_ili9341_port);
 
 static struct at_device_esp8266 esp0 =
 {
-    "esp0",          /* esp8266 device name */
-    "uart1",         /* esp8266 serial device name, EX: uart1, uuart1 */
-
-    "NT_ZY_BUFFALO", /* Wi-Fi SSID */
-    "12345678",      /* Wi-Fi PASSWORD */
-    2048             /* Receive buffer length */
+    "esp0",           /* esp8266 device name */
+    "uart1",          /* esp8266 serial device name */
+    "<WIFI_SSID>",    /* Wi-Fi SSID (configure for your network) */
+    "<WIFI_PASS>",    /* Wi-Fi PASSWORD */
+    2048              /* Receive buffer length */
 };
 
 static int rt_hw_esp8266_port(void)
@@ -240,26 +243,23 @@ static int rt_hw_esp8266_port(void)
                               esp8266->device_name,
                               esp8266->client_name,
                               AT_DEVICE_CLASS_ESP8266,
-                              (void *) esp8266);
+                              (void *)esp8266);
 }
 INIT_APP_EXPORT(rt_hw_esp8266_port);
-#endif /* BOARD_USING_ESP8266  */
+#endif /* BOARD_USING_ESP8266 */
 
 
 #if defined(BOARD_USING_NAU8822) && defined(NU_PKG_USING_NAU8822)
 #include <acodec_nau8822.h>
-S_NU_NAU8822_CONFIG sCodecConfig =
+static S_NU_NAU8822_CONFIG sCodecConfig =
 {
     .i2c_bus_name = "i2c0",
-
     .i2s_bus_name = "sound0",
-
     .pin_phonejack_en = 0,
-
     .pin_phonejack_det = 0,
 };
 
-int rt_hw_nau8822_port(void)
+static int rt_hw_nau8822_port(void)
 {
     if (nu_hw_nau8822_init(&sCodecConfig) != RT_EOK)
         return -1;
@@ -268,3 +268,18 @@ int rt_hw_nau8822_port(void)
 }
 INIT_COMPONENT_EXPORT(rt_hw_nau8822_port);
 #endif /* BOARD_USING_NAU8822 */
+
+#if defined(BOARD_USING_MAX31875) && defined(NU_PKG_USING_MAX31875)
+#include <sensor_max31875.h>
+static int rt_hw_max31875_port(void)
+{
+    struct rt_sensor_config cfg = {0};
+
+    cfg.intf.dev_name = "i2c1";
+    cfg.intf.arg = (void *)0x48;
+
+    return rt_hw_max31875_init("max31875", &cfg);
+}
+INIT_COMPONENT_EXPORT(rt_hw_max31875_port);
+#endif /* BOARD_USING_MAX31875 */
+

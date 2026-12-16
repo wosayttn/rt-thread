@@ -42,7 +42,6 @@ static rt_err_t nu_i2s_start(struct rt_audio_device *audio, int stream);
 static rt_err_t nu_i2s_stop(struct rt_audio_device *audio, int stream);
 static void nu_i2s_buffer_info(struct rt_audio_device *audio, struct rt_audio_buf_info *info);
 /* Public functions -------------------------------------------------------------*/
-rt_err_t nu_i2s_acodec_register(nu_acodec_ops_t);
 
 /* Private variables ------------------------------------------------------------*/
 static struct nu_i2s g_nu_i2s_dev =
@@ -61,18 +60,17 @@ static void nu_i2s_isr(int vector, void *param)
     if (u32RegAudCtl & I2S_GLBCON_P_DMA_IRQ_Msk)
     {
         volatile uint32_t u32RegPlayStatus = inpw(REG_ACTL_PSR);
-        outpw(REG_ACTL_CON, u32RegAudCtl | I2S_GLBCON_P_DMA_IRQ_Msk);  //Clear TX INT
+        /* Clear TX INT only (preserve RX INT W1C bit). */
+        outpw(REG_ACTL_CON, (u32RegAudCtl & ~I2S_GLBCON_R_DMA_IRQ_Msk) | I2S_GLBCON_P_DMA_IRQ_Msk);
 
         if (u32RegPlayStatus & I2S_PSP_DMA_CNTER_IRQ_Msk)
         {
             outpw(REG_ACTL_PSR, I2S_PSP_DMA_CNTER_IRQ_Msk);
-            LOG_D("DMA_COUNTER_IRQ occur");
         }
 
         if (u32RegPlayStatus & I2S_PSP_DMA_DATA_ZERO_IRQ_Msk)
         {
             outpw(REG_ACTL_PSR, I2S_PSP_DMA_DATA_ZERO_IRQ_Msk);
-            LOG_D("DMA_DATA_ZERO_IRQ occur");
         }
 
         if (u32RegPlayStatus & I2S_PSP_P_DMA_RIA_I_Msk)
@@ -87,23 +85,19 @@ static void nu_i2s_isr(int vector, void *param)
     {
         volatile uint32_t u32RegRecordStatus = inpw(REG_ACTL_RSR);
 
-        outpw(REG_ACTL_CON, u32RegAudCtl | I2S_GLBCON_R_DMA_IRQ_Msk);  //Clear RX INT
+        /* Clear RX INT only (preserve TX INT W1C bit). */
+        outpw(REG_ACTL_CON, (u32RegAudCtl & ~I2S_GLBCON_P_DMA_IRQ_Msk) | I2S_GLBCON_R_DMA_IRQ_Msk);
 
-        /* Record DMA Reach Indicative Address Interrupt Request Bit */
-        /* 0 = Record DMA address does not reach the indicative address by R_DMA_IRQ_SEL */
-        /* 1 = Record DMA address does reach the indicative address by R_DMA_IRQ_SEL */
-        /* Note: This bit is readable, and can only be cleared by writing '1' to it. */
         if (u32RegRecordStatus & I2S_RSR_R_DMA_RIA_IRQ_Msk)
         {
             nu_i2s_dai_t psNuI2sDai = &psNuI2s->i2s_dais[NU_I2S_DAI_CAPTURE];
 
             /*
-            Record DMA Reach Indicative Address Section Number Bit (Read Only)
-            R_DMA_IRQ_SEL (I2S_GLBCON[15:14]) = 01, R_DMA_RIA_SN[2:0]= 1, 0.
-            R_DMA_IRQ_SEL (I2S_GLBCON[15:14]) = 10, R_DMA_RIA_SN[2:0]= 1, 2, 3, 0.
-            R_DMA_IRQ_SEL (I2S_GLBCON[15:14]) = 11, R_DMA_RIA_SN[2:0]= 1, 2, 3, 4, 5, 6, 7, 0.
-            */
-            uint8_t u8FifoBlockIdx = (u32RegRecordStatus & I2S_RSR_R_DMA_RIA_SN_Msk) >> I2S_RSR_R_DMA_RIA_SN_Pos;
+             * R_DMA_RIA_SN indicates the next section DMA is moving into (1, 0 for HALF;
+             * 1..N-1, 0 for N sections), so the just-completed section is (sn - 1) mod N.
+             */
+            uint8_t u8NextBlockIdx = (u32RegRecordStatus & I2S_RSR_R_DMA_RIA_SN_Msk) >> I2S_RSR_R_DMA_RIA_SN_Pos;
+            uint8_t u8FifoBlockIdx = (u8NextBlockIdx + NU_I2S_DMA_BUF_BLOCK_NUMBER - 1U) % NU_I2S_DMA_BUF_BLOCK_NUMBER;
 
             rt_uint8_t *pbuf = (uint8_t *)((uint32_t)&psNuI2sDai->fifo[u8FifoBlockIdx * NU_I2S_DMA_BUF_BLOCK_SIZE] | NONCACHEABLE);
 
@@ -138,6 +132,11 @@ static rt_bool_t nu_i2s_capacity_check(struct rt_audio_configure *pconfig)
         goto exit_nu_i2s_capacity_check;
     }
 
+    if (pconfig->samplerate == 0)
+    {
+        goto exit_nu_i2s_capacity_check;
+    }
+
     return RT_TRUE;
 
 exit_nu_i2s_capacity_check:
@@ -163,22 +162,31 @@ static rt_err_t nu_i2s_dai_setup(nu_i2s_t psNuI2s, struct rt_audio_configure *pc
             goto exit_nu_i2s_dai_setup;
 
         /* Setup audio codec */
-        if (pNuACodecOps->nu_acodec_init)
-            result = pNuACodecOps->nu_acodec_init();
-
-        if (!pNuACodecOps->nu_acodec_init || result != RT_EOK)
+        if (!pNuACodecOps->nu_acodec_init)
+        {
+            result = -RT_ERROR;
+            goto exit_nu_i2s_dai_setup;
+        }
+        result = pNuACodecOps->nu_acodec_init();
+        if (result != RT_EOK)
             goto exit_nu_i2s_dai_setup;
 
         /* Setup acodec samplerate/samplebit/channel */
-        if (pNuACodecOps->nu_acodec_dsp_control)
-            result = pNuACodecOps->nu_acodec_dsp_control(pconfig);
-
-        if (!pNuACodecOps->nu_acodec_dsp_control || result != RT_EOK)
+        if (!pNuACodecOps->nu_acodec_dsp_control)
+        {
+            result = -RT_ERROR;
+            goto exit_nu_i2s_dai_setup;
+        }
+        result = pNuACodecOps->nu_acodec_dsp_control(pconfig);
+        if (result != RT_EOK)
             goto exit_nu_i2s_dai_setup;
 
         /* Open I2S */
         if (i2sOpen() != 0)
+        {
+            result = -RT_EBUSY;
             goto exit_nu_i2s_dai_setup;
+        }
 
         /* Select I2S function */
         i2sIoctl(I2S_SELECT_BLOCK, I2S_BLOCK_I2S, 0);
@@ -237,43 +245,28 @@ static rt_err_t nu_i2s_dai_setup(nu_i2s_t psNuI2s, struct rt_audio_configure *pc
         }
         else
         {
+            rt_base_t level;
             if (pconfig->samplerate % 11025)
             {
-                // 12.288MHz ==> APLL=98.4MHz / 8 = 12.3MHz
-                // APLL is 98.4MHz
-                /*
-                     FB_DV  = 0x28 ->  N=FB_DV+1 -> N=41
-                     IN_DV  = 0    ->  M=IN_DV+1 -> M=1
-                     OUT_DV = 4    ->  P=4+1     -> P=5
-                     Fpllout = 12MHz * N / (M*P) -> Fpllout = 12MHz * 41 / (5*1) = 98.4 MHz
-                */
+                /* APLL = 98.4MHz / 8 = 12.3MHz */
+                level = rt_hw_interrupt_disable();
                 outpw(REG_CLK_APLLCON, 0xC0008028);
+                outpw(REG_CLK_DIVCTL1, (inpw(REG_CLK_DIVCTL1) & ~0xFF1F0000UL) | (0x2UL << 19) | (0x7UL << 24));
+                rt_hw_interrupt_enable(level);
 
-                // Select APLL as I2S source and divider is (7+1)
-                outpw(REG_CLK_DIVCTL1, (inpw(REG_CLK_DIVCTL1) & ~0x001f0000) | (0x2 << 19) | (0x7 << 24));
-
-                // Set sampleing rate, data width, channel
                 i2sSetSampleRate(12300000, pconfig->samplerate, pconfig->samplebits, pconfig->channels);
             }
             else
             {
-                // 11.2896MHz ==> APLL=90MHz / 8 = 11.25MHz
-                // APLL is 90MHz
-                /*
-                     FB_DV  = 0x2D ->  N=FB_DV+1 -> N=45
-                     IN_DV  = 0    ->  M=IN_DV+1 -> M=1
-                     OUT_DV = 5    ->  P=5+1     -> P=6
-                     Fpllout = 12MHz * N / (M*P) -> Fpllout = 12MHz * 45 / (6*1) = 90 MHz
-                */
+                /* APLL = 90MHz / 8 = 11.25MHz */
+                level = rt_hw_interrupt_disable();
                 outpw(REG_CLK_APLLCON, 0xC000A02D);
+                outpw(REG_CLK_DIVCTL1, (inpw(REG_CLK_DIVCTL1) & ~0xFF1F0000UL) | (0x2UL << 19) | (0x7UL << 24));
+                rt_hw_interrupt_enable(level);
 
-                // Select APLL as I2S source and divider is (7+1)
-                outpw(REG_CLK_DIVCTL1, (inpw(REG_CLK_DIVCTL1) & ~0x001f0000) | (0x2 << 19) | (0x7 << 24));
-
-                // Set sampleing rate, data width, channel
                 i2sSetSampleRate(11250000, pconfig->samplerate, pconfig->samplebits, pconfig->channels);
             }
-            // Set as master
+            /* Set as master */
             i2sIoctl(I2S_SET_MODE, I2S_MODE_MASTER, 0);
         }
 
@@ -413,16 +406,16 @@ static rt_err_t nu_i2s_configure(struct rt_audio_device *audio, struct rt_audio_
             }
             break;
         case AUDIO_DSP_SAMPLEBITS:
-            if (psNuI2s->config.samplerate != caps->udata.config.samplebits)
+            if (psNuI2s->config.samplebits != caps->udata.config.samplebits)
             {
-                psNuI2s->config.samplerate = caps->udata.config.samplebits;
+                psNuI2s->config.samplebits = caps->udata.config.samplebits;
                 bNeedReset = RT_TRUE;
             }
             break;
         case AUDIO_DSP_CHANNELS:
             if (psNuI2s->config.channels != caps->udata.config.channels)
             {
-                pNuACodecOps->config.channels = caps->udata.config.channels;
+                psNuI2s->config.channels = caps->udata.config.channels;
                 bNeedReset = RT_TRUE;
             }
             break;
@@ -549,8 +542,8 @@ static rt_err_t nu_i2s_stop(struct rt_audio_device *audio, int stream)
         LOG_I("Close I2S.");
     }
 
-    /* Silence */
-    rt_memset((void *)psNuI2sDai->fifo, 0, NU_I2S_DMA_FIFO_SIZE);
+    /* Silence via non-cacheable alias */
+    rt_memset((void *)((uint32_t)psNuI2sDai->fifo | NONCACHEABLE), 0, NU_I2S_DMA_FIFO_SIZE);
 
     return RT_EOK;
 }
@@ -573,7 +566,7 @@ static void nu_i2s_buffer_info(struct rt_audio_device *audio, struct rt_audio_bu
     return;
 }
 
-static struct rt_audio_ops nu_i2s_audio_ops =
+static const struct rt_audio_ops nu_i2s_audio_ops =
 {
     .getcaps     = nu_i2s_getcaps,
     .configure   = nu_i2s_configure,
@@ -585,9 +578,10 @@ static struct rt_audio_ops nu_i2s_audio_ops =
     .buffer_info = nu_i2s_buffer_info
 };
 
-int rt_hw_i2s_init(void)
+static int rt_hw_i2s_init(void)
 {
     int i = 0;
+    rt_err_t ret;
     nu_i2s_dai_t psNuI2sDai;
 
     for (i = 0; i < NU_I2S_DAI_CNT; i++)
@@ -598,18 +592,24 @@ int rt_hw_i2s_init(void)
         psNuI2sDai->fifo = (uint8_t *)rt_malloc_align(NU_I2S_DMA_FIFO_SIZE, 32);
         RT_ASSERT(psNuI2sDai->fifo != RT_NULL);
 
-        rt_memset(psNuI2sDai->fifo, 0, NU_I2S_DMA_FIFO_SIZE);
+#if defined(RT_USING_CACHE)
+        /* Flush & invalidate cached alias before accessing via NONCACHEABLE alias. */
+        rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH | RT_HW_CACHE_INVALIDATE,
+                             (void *)psNuI2sDai->fifo, NU_I2S_DMA_FIFO_SIZE);
+#endif
+        rt_memset((void *)((uint32_t)psNuI2sDai->fifo | NONCACHEABLE), 0, NU_I2S_DMA_FIFO_SIZE);
     }
 
     /* Register ops of audio device */
-    g_nu_i2s_dev.audio.ops  = &nu_i2s_audio_ops;
+    g_nu_i2s_dev.audio.ops  = (struct rt_audio_ops *)&nu_i2s_audio_ops;
 
     /* Register device, RW: it is with replay and record functions. */
-    rt_audio_register(&g_nu_i2s_dev.audio, g_nu_i2s_dev.name, RT_DEVICE_FLAG_RDWR, &g_nu_i2s_dev);
+    ret = rt_audio_register(&g_nu_i2s_dev.audio, g_nu_i2s_dev.name, RT_DEVICE_FLAG_RDWR, &g_nu_i2s_dev);
+    RT_ASSERT(ret == RT_EOK);
 
     /* Register I2S ISR */
     rt_hw_interrupt_install(g_nu_i2s_dev.irqn, nu_i2s_isr, &g_nu_i2s_dev, g_nu_i2s_dev.name);
 
-    return RT_EOK;
+    return (int)ret;
 }
 INIT_DEVICE_EXPORT(rt_hw_i2s_init);

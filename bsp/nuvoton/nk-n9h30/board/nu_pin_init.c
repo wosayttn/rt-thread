@@ -115,22 +115,24 @@ static void nu_pin_vpost_init(void)
 #endif
 }
 
+#if defined(BSP_USING_FMINAND)
 static void nu_pin_fmi_init(void)
 {
     /* select NAND function pins */
-    if (inpw(REG_SYS_PWRON) & 0x08000000)
+    if (inpw(REG_SYS_PWRON) & 0x08000000UL)
     {
         /* NAND: PI[0, 14] */
-        outpw(REG_SYS_GPI_MFPL, 0x55555550);
-        outpw(REG_SYS_GPI_MFPH, 0x55555555);
+        outpw(REG_SYS_GPI_MFPL, (inpw(REG_SYS_GPI_MFPL) & 0x0000000FUL) | 0x55555550UL);
+        outpw(REG_SYS_GPI_MFPH, 0x55555555UL);
     }
     else
     {
-        /* NAND: PC[0, 14] */
-        outpw(REG_SYS_GPC_MFPL, 0x55555555);
-        outpw(REG_SYS_GPC_MFPH, 0x05555555);
+        /* NAND: PC[0, 14], preserve PC15 */
+        outpw(REG_SYS_GPC_MFPL, 0x55555555UL);
+        outpw(REG_SYS_GPC_MFPH, (inpw(REG_SYS_GPC_MFPH) & 0xF0000000UL) | 0x05555555UL);
     }
 }
+#endif
 
 static void nu_pin_usbh_init(void)
 {
@@ -148,7 +150,9 @@ void nu_pin_init(void)
     nu_pin_i2s_init();
     nu_pin_can_init();
     nu_pin_vpost_init();
+#if defined(BSP_USING_FMINAND)
     nu_pin_fmi_init();
+#endif
     nu_pin_usbd_init();
     nu_pin_usbh_init();
 }

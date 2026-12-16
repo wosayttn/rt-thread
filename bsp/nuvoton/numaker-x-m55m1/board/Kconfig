@@ -35,7 +35,7 @@ menu "Hardware Drivers Config"
             default n
 
         config BOARD_USING_NAU8822
-            bool "NAU8822 Audio Codec supporting(over i2s0, i2c2)"
+            bool "NAU8822 Audio Codec supporting(over i2s0, i2c3)"
             select NU_PKG_USING_NAU8822
             select BSP_USING_I2C
             select BSP_USING_I2C3

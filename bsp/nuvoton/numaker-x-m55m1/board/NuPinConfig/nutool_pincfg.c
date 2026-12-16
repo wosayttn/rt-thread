@@ -143,8 +143,8 @@ void nutool_pincfg_deinit_ebi(void)
 {
     SET_GPIO_PA4();
     SET_GPIO_PA5();
-    SET_GPIO_PC1();
-    SET_GPIO_PC0();
+    SET_GPIO_PC2();
+    SET_GPIO_PC3();
     SET_GPIO_PC5();
     SET_GPIO_PC4();
     SET_GPIO_PD9();
@@ -762,7 +762,9 @@ void nutool_pincfg_init(void)
     nutool_pincfg_init_canfd0();
     nutool_pincfg_init_ccap();
     nutool_pincfg_init_dmic0();
+#if defined(BSP_USING_EADC0) && !defined(BOARD_USING_FT5446) && !defined(BOARD_USING_ST1663I)
     nutool_pincfg_init_eadc0();
+#endif
     nutool_pincfg_init_ebi();
     nutool_pincfg_init_emac0();
     nutool_pincfg_init_epwm1();

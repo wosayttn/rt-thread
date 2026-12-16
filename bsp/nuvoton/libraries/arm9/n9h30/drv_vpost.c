@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <stdlib.h>
 #include "drv_sys.h"
 
 /* Defines / Macros ----------------------------------------------------------*/
@@ -159,7 +160,10 @@ static rt_err_t vpost_layer_control(rt_device_t dev, int cmd, void *args)
     case RTGRAPHIC_CTRL_GET_INFO:
     {
         struct rt_device_graphic_info *info = (struct rt_device_graphic_info *) args;
-        RT_ASSERT(info != RT_NULL);
+        if (info == RT_NULL)
+        {
+            return -RT_EINVAL;
+        }
         rt_memcpy(args, (void *)&psVpost->info, sizeof(struct rt_device_graphic_info));
     }
     break;
@@ -191,25 +195,36 @@ static rt_err_t vpost_layer_control(rt_device_t dev, int cmd, void *args)
 
         }
         else
-            return -RT_ERROR;
+            return -RT_EINVAL;
     }
     break;
 
     case RTGRAPHIC_CTRL_WAIT_VSYNC:
     {
-        if (args != RT_NULL)
-            psVpost->last_commit = s_u32VSyncBlank + 1;
+        rt_base_t level;
+        rt_bool_t need_wait;
+        rt_tick_t wait_ticks = (RT_TICK_PER_SECOND / 30U > 0U) ? (RT_TICK_PER_SECOND / 30U) : 2U;
 
-        if (psVpost->last_commit >= s_u32VSyncBlank)
+        level = rt_hw_interrupt_disable();
+        if (args != RT_NULL)
+            psVpost->last_commit = s_u32VSyncBlank + 1U;
+
+        need_wait = ((rt_int32_t)(psVpost->last_commit - s_u32VSyncBlank) >= 0) ? RT_TRUE : RT_FALSE;
+        if (need_wait)
         {
             rt_completion_init(&vsync_wq);
-            rt_completion_wait(&vsync_wq, RT_TICK_PER_SECOND / 60);
+        }
+        rt_hw_interrupt_enable(level);
+
+        if (need_wait)
+        {
+            rt_completion_wait(&vsync_wq, wait_ticks);
         }
     }
     break;
 
     default:
-        return -RT_ERROR;
+        return -RT_EINVAL;
     }
 
     return RT_EOK;
@@ -230,59 +245,47 @@ static rt_err_t vpost_layer_init(rt_device_t dev)
     return RT_EOK;
 }
 
-static void nu_vpost_calculate_fps(void)
+#ifdef RT_USING_DEVICE_OPS
+static const struct rt_device_ops vpost_layer_ops =
 {
-#define DEF_PERIOD_SEC  10
-    static uint32_t u32LastTick = 0;
-    static uint32_t u32VSyncBlank = 0;
-    static uint32_t u32UnderRun = 0;
-    uint32_t u32CurrTick = rt_tick_get();
-
-    if ((u32CurrTick - u32LastTick) > (DEF_PERIOD_SEC * RT_TICK_PER_SECOND))
-    {
-        LOG_D("VPOST: %d FPS, URPS: %d",
-                   (s_u32VSyncBlank - u32VSyncBlank) / DEF_PERIOD_SEC,
-                   (s_u32UnderRun - u32UnderRun) / DEF_PERIOD_SEC);
-        u32LastTick = u32CurrTick;
-        u32VSyncBlank = s_u32VSyncBlank;
-        u32UnderRun = s_u32UnderRun;
-    }
-}
+    .init    = vpost_layer_init,
+    .open    = vpost_layer_open,
+    .close   = vpost_layer_close,
+    .control = vpost_layer_control,
+};
+#endif
 
 static void nu_vpost_isr(int vector, void *param)
 {
-    /*
-    #define VPOSTB_DISP_F_INT           ((UINT32)1<<31)
-    #define VPOSTB_DISP_F_STATUS        (1<<30)
-    #define VPOSTB_UNDERRUN_INT         (1<<29)
-    #define VPOSTB_BUS_ERROR_INT        (1<<28)
-    #define VPOSTB_FLY_ERR              (1<<27)
-    #define VPOSTB_UNDERRUN_EN          (1<<1)
-    #define VPOSTB_DISP_F_EN            (1)
-    */
-
     uint32_t u32VpostIRQStatus = inpw(REG_LCM_INT_CS);
+    uint32_t u32EnableBits = u32VpostIRQStatus & (VPOSTB_UNDERRUN_EN | VPOSTB_DISP_F_EN);
+    uint32_t u32ClrBits = 0;
+
     if (u32VpostIRQStatus & VPOSTB_DISP_F_STATUS)
     {
-        outpw(REG_LCM_INT_CS, inpw(REG_LCM_INT_CS) | VPOSTB_DISP_F_STATUS);
-
+        u32ClrBits |= VPOSTB_DISP_F_STATUS;
         s_u32VSyncBlank++;
         rt_completion_done(&vsync_wq);
     }
-    else if (u32VpostIRQStatus & VPOSTB_UNDERRUN_INT)
+
+    if (u32VpostIRQStatus & VPOSTB_UNDERRUN_INT)
     {
+        u32ClrBits |= VPOSTB_UNDERRUN_INT;
         s_u32UnderRun++;
-        outpw(REG_LCM_INT_CS, inpw(REG_LCM_INT_CS) | VPOSTB_UNDERRUN_INT);
-    }
-    else if (u32VpostIRQStatus & VPOSTB_BUS_ERROR_INT)
-    {
-        outpw(REG_LCM_INT_CS, inpw(REG_LCM_INT_CS) | VPOSTB_BUS_ERROR_INT);
     }
 
-    nu_vpost_calculate_fps();
+    if (u32VpostIRQStatus & VPOSTB_BUS_ERROR_INT)
+    {
+        u32ClrBits |= VPOSTB_BUS_ERROR_INT;
+    }
+
+    if (u32ClrBits != 0U)
+    {
+        outpw(REG_LCM_INT_CS, u32EnableBits | u32ClrBits);
+    }
 }
 
-int rt_hw_vpost_init(void)
+static int rt_hw_vpost_init(void)
 {
     int i = -1;
     rt_err_t ret;
@@ -360,15 +363,24 @@ int rt_hw_vpost_init(void)
         {
             uint32_t u32FBSize = psVpost->info.pitch * psVpostLcmInst->u32DevHeight;
             psVpost->info.smem_len = u32FBSize * DEF_VPOST_BUFFER_NUMBER;
-            rt_memset(psVpost->info.framebuffer, 0, u32FBSize);
+#if defined(RT_USING_CACHE)
+            rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH | RT_HW_CACHE_INVALIDATE,
+                                 (void *)((uint32_t)psVpost->info.framebuffer & ~NONCACHEABLE),
+                                 (int)psVpost->info.smem_len);
+#endif
+            rt_memset(psVpost->info.framebuffer, 0, psVpost->info.smem_len);
         }
 
         /* Register member functions of lcd device */
         psVpost->dev.type = RT_Device_Class_Graphic;
+#ifdef RT_USING_DEVICE_OPS
+        psVpost->dev.ops  = &vpost_layer_ops;
+#else
         psVpost->dev.init = vpost_layer_init;
         psVpost->dev.open = vpost_layer_open;
         psVpost->dev.close = vpost_layer_close;
         psVpost->dev.control = vpost_layer_control;
+#endif
 
         /* Register graphic device driver */
         ret = rt_device_register(&psVpost->dev, psVpost->name, RT_DEVICE_FLAG_RDWR);
@@ -390,6 +402,7 @@ int rt_hw_vpost_init(void)
 }
 INIT_DEVICE_EXPORT(rt_hw_vpost_init);
 
+#if defined(BSP_USING_VPOST_OSD)
 /* Support "vpost_set_osd_colkey" command line in msh mode */
 static rt_err_t vpost_set_osd_colkey(int argc, char **argv)
 {
@@ -412,6 +425,7 @@ static rt_err_t vpost_set_osd_colkey(int argc, char **argv)
     return 0;
 }
 MSH_CMD_EXPORT(vpost_set_osd_colkey, e.g: vpost_set_osd_colkey R G B);
+#endif
 
 /* Support "vpost_show_layer" command line in msh mode */
 static rt_err_t vpost_show_layer(int argc, char **argv)
@@ -425,6 +439,10 @@ static rt_err_t vpost_show_layer(int argc, char **argv)
     for (index = 0; index < (len - 1); index ++)
     {
         arg[index] = atol(argv[index + 1]);
+    }
+    if (arg[0] >= eVpost_Cnt)
+    {
+        return -RT_EINVAL;
     }
     psVpostLayer = &nu_fbdev[arg[0]];
 
@@ -445,6 +463,10 @@ static rt_err_t vpost_hide_layer(int argc, char **argv)
     {
         arg[index] = atol(argv[index + 1]);
     }
+    if (arg[0] >= eVpost_Cnt)
+    {
+        return -RT_EINVAL;
+    }
     psVpostLayer = &nu_fbdev[arg[0]];
 
     return rt_device_close(&psVpostLayer->dev);
@@ -464,18 +486,35 @@ static rt_err_t vpost_fill_color(int argc, char **argv)
     {
         arg[index] = atol(argv[index + 1]);
     }
+    if (arg[0] >= eVpost_Cnt)
+    {
+        return -RT_EINVAL;
+    }
 
     psVpostLayer = &nu_fbdev[arg[0]];
 
     if (psVpostLayer->info.framebuffer != RT_NULL)
     {
-        int i;
-        uint32_t fill_num = psVpostLayer->info.height * psVpostLayer->info.width;
-        uint32_t *fbmem_start = (uint32_t *)psVpostLayer->info.framebuffer;
-        uint32_t color = (arg[1] << 16) | (arg[2] << 8) | arg[3] ;
-        for (i = 0; i < fill_num; i++)
+        uint32_t i;
+        uint32_t fill_num = (uint32_t)psVpostLayer->info.height * (uint32_t)psVpostLayer->info.width;
+
+        if (psVpostLayer->info.bits_per_pixel == 32)
         {
-            rt_memcpy((void *)&fbmem_start[i], &color, (psVpostLayer->info.bits_per_pixel / 8));
+            uint32_t *fb32 = (uint32_t *)psVpostLayer->info.framebuffer;
+            uint32_t color = ((arg[1] & 0xFFU) << 16) | ((arg[2] & 0xFFU) << 8) | (arg[3] & 0xFFU);
+            for (i = 0; i < fill_num; i++)
+            {
+                fb32[i] = color;
+            }
+        }
+        else if (psVpostLayer->info.bits_per_pixel == 16)
+        {
+            uint16_t *fb16 = (uint16_t *)psVpostLayer->info.framebuffer;
+            uint16_t color = (uint16_t)((((arg[1] & 0xF8U) << 8)) | (((arg[2] & 0xFCU) << 3)) | ((arg[3] & 0xF8U) >> 3));
+            for (i = 0; i < fill_num; i++)
+            {
+                fb16[i] = color;
+            }
         }
     }
     return 0;

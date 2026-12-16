@@ -30,20 +30,22 @@
 
 static void nu_systick_isr(int vector, void *param)
 {
-    rt_tick_increase();
+    RT_UNUSED(vector);
+    RT_UNUSED(param);
+
     TIMER_ClearIntFlag(USE_TIMER);
+    rt_tick_increase();
 }
 
 void rt_hw_systick_init(void)
 {
     nu_sys_ipclk_enable(SYSTICK_CLKEN);
-
     nu_sys_ip_reset(SYSTICK_RST);
 
-    // Set timer frequency
+    /* Set timer frequency */
     TIMER_Open(USE_TIMER, TIMER_PERIODIC_MODE, RT_TICK_PER_SECOND);
 
-    // Enable timer interrupt
+    /* Enable timer interrupt */
     TIMER_EnableInt(USE_TIMER);
 
     rt_hw_interrupt_install(SYSTICK_IRQ, nu_systick_isr, RT_NULL, "systick");
@@ -51,7 +53,7 @@ void rt_hw_systick_init(void)
     rt_hw_interrupt_umask(SYSTICK_IRQ);
 
     TIMER_Start(USE_TIMER);
-} /* rt_hw_systick_init */
+}
 
 void rt_hw_us_delay(rt_uint32_t us)
 {
@@ -59,32 +61,33 @@ void rt_hw_us_delay(rt_uint32_t us)
     rt_uint32_t told, tnow, tcnt = 0;
     rt_uint32_t cmp = TIMER_GetCompareData(USE_TIMER);
 
-    ticks = us * cmp / (1000000 / RT_TICK_PER_SECOND);
-    told = TIMER_GetCounter(USE_TIMER);
-    while (1)
+    if ((us == 0U) || (cmp == 0U))
     {
-        /* Timer counter is increment. */
+        return;
+    }
+
+    ticks = (rt_uint32_t)(((rt_uint64_t)us * cmp * RT_TICK_PER_SECOND) / 1000000ULL);
+    if (ticks == 0U)
+    {
+        return;
+    }
+
+    told = TIMER_GetCounter(USE_TIMER);
+    while (tcnt < ticks)
+    {
+        /* Timer counter increments upwards */
         tnow = TIMER_GetCounter(USE_TIMER);
         if (tnow != told)
         {
-            /* 0 -- old === now -------- cmp */
             if (tnow > told)
             {
                 tcnt += tnow - told;
             }
             else
             {
-                /* 0 == now --- old ======== cmp */
                 tcnt += cmp - told + tnow;
             }
             told = tnow;
-
-            /* Timeout */
-            if (tcnt >= ticks)
-            {
-                break;
-            }
         }
     }
-
-} /* rt_hw_us_delay  */
+}

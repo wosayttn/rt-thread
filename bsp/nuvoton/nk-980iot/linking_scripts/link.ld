@@ -12,10 +12,11 @@ SECTIONS
     . = 0x0;
 
     . = ALIGN(4);
-    .text : 
+    .text :
     {
         *(.vectors)
         *(.text)
+        *(.text.*)
         *(.gnu.linkonce.t*)
         
         /* section information for finsh shell */
@@ -87,11 +88,16 @@ SECTIONS
     . = ALIGN(4);
     __bss_start__ = .;
     __bss_start = .;
-    .bss : { *(.bss)}
-    . = ALIGN(4);
+    .bss :
+    {
+        *(.bss)
+        *(.bss.*)
+        *(COMMON)
+    }
+    . = ALIGN(32);
     __bss_end = .;
     __bss_end__ = .;
-    . = ALIGN(4);
+    _end = .;
 
     /* stabs debugging sections. */
     .stab 0 : { *(.stab) }
@@ -106,6 +112,5 @@ SECTIONS
     .debug_line 0 : { *(.debug_line) }
     .debug_pubnames 0 : { *(.debug_pubnames) }
     .debug_aranges 0 : { *(.debug_aranges) }
-
-    _end = .;
 }
+

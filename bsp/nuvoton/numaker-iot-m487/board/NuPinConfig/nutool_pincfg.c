@@ -48,6 +48,9 @@ void nutool_pincfg_deinit_eadc0(void)
     SYS->GPB_MFPH &= ~(SYS_GPB_MFPH_PB14MFP_Msk | SYS_GPB_MFPH_PB9MFP_Msk | SYS_GPB_MFPH_PB8MFP_Msk);
     SYS->GPB_MFPL &= ~(SYS_GPB_MFPL_PB7MFP_Msk | SYS_GPB_MFPL_PB6MFP_Msk | SYS_GPB_MFPL_PB1MFP_Msk | SYS_GPB_MFPL_PB0MFP_Msk);
 
+    /* Re-enable digital path on these EADC pins */
+    GPIO_ENABLE_DIGITAL_PATH(PB, BIT0 | BIT1 | BIT6 | BIT7 | BIT8 | BIT9 | BIT14);
+
     return;
 }
 
@@ -545,7 +548,7 @@ void nutool_pincfg_deinit(void)
 #if defined(BSP_USING_I2C2)
     nutool_pincfg_deinit_i2c2();
 #endif
-#if defined(BSP_USING_I2S0)
+#if defined(BSP_USING_I2S0) || defined(BSP_USING_I2S)
     nutool_pincfg_deinit_i2s0();
 #endif
     nutool_pincfg_deinit_ice();

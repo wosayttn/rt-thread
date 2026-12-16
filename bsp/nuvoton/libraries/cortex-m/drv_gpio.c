@@ -6,8 +6,6 @@
 
 /* Includes ------------------------------------------------------------------*/
 #include "drv_sys.h"
-#include "drv_gpio.h"
-#include "rthw.h"
 
 /* Defines / Macros ----------------------------------------------------------*/
 #undef LOG_TAG
@@ -24,9 +22,9 @@ void GP##_port##_IRQHandler(void)             \
     GPIO_T *port = (GPIO_T *)(GPIOA_BASE + (NU_P##_port * PORT_OFFSET)); \
     rt_uint32_t int_status;                   \
     rt_interrupt_enter();                     \
-    int_status = port->INTSRC;                \
+    int_status = GPIO_GET_INT_FLAG(port, 0xFFFFUL); \
     pin_irq_hdr(int_status, NU_P##_port);     \
-    port->INTSRC = int_status;                \
+    GPIO_CLR_INT_FLAG(port, int_status);      \
     rt_interrupt_leave();                     \
 }
 
@@ -130,10 +128,10 @@ DEFINE_GPIO_IRQ_HANDLER(N)
 
 static rt_err_t nu_port_check(rt_int32_t pin)
 {
-    if (NU_GET_PORT(pin) >= NU_PORT_CNT)
+    if ((pin < 0) || (pin >= (NU_PORT_CNT * GPIO_PIN_MAX)))
     {
-        LOG_E("Invalid pin %d, port index %d is out of range.", pin, NU_GET_PORT(pin));
-        return -(RT_ERROR);
+        LOG_E("Invalid pin %d, out of range.", pin);
+        return -RT_EINVAL;
     }
 
     return RT_EOK;
@@ -330,6 +328,10 @@ static rt_err_t nu_gpio_detach_irq(struct rt_device *device, rt_base_t pin)
     {
         if (pin_irq_hdr_tab[irqindex].pin == pin)
         {
+            GPIO_T *PORT = (GPIO_T *)(GPIOA_BASE + (NU_GET_PORT(pin) * PORT_OFFSET));
+            GPIO_DisableInt(PORT, NU_GET_PINS(pin));
+            GPIO_CLR_INT_FLAG(PORT, NU_GET_PIN_MASK(NU_GET_PINS(pin)));
+
             pin_irq_hdr_tab[irqindex].pin = PIN_IRQ_PIN_NONE;
             pin_irq_hdr_tab[irqindex].hdr = RT_NULL;
             pin_irq_hdr_tab[irqindex].mode = PIN_IRQ_MODE_RISING;
@@ -348,7 +350,7 @@ static rt_err_t nu_gpio_irq_enable(struct rt_device *device, rt_base_t pin, rt_u
 {
     GPIO_T *PORT;
     rt_base_t level;
-    uint32_t u32IntAttribs;
+    rt_uint32_t u32IntAttribs;
     rt_int32_t irqindex;
     rt_err_t ret = RT_EOK;
 

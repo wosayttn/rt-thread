@@ -12,26 +12,49 @@
 #define DBG_TAG LOG_TAG
 #include "drv_log.h"
 
-/* Pick a suitable wdt timeout interval, it is a trade-off between the
-   consideration of timeout accuracy and the system performance. The MIN_CYCLES
-   parameter is a numerical value of the toutsel setting, and it must be set to
-   a correct one which matches to the literal meaning of MIN_TOUTSEL. */
-#define MIN_TOUTSEL                 (WDT_TIMEOUT_2POW10)
-#define MIN_CYCLES                  (1024)
+/*
+ * Pick a suitable hardware WDT timeout interval based on clock source so the
+ * ISR rate stays reasonable even when clocked from 12 MHz XIN.
+ */
+static uint32_t wdt_pick_toutsel(uint32_t hz, uint32_t *cycles_out)
+{
+    if (hz >= 1000000U)
+    {
+        *cycles_out = 262144U;
+        return WDT_TIMEOUT_2POW18;
+    }
+    *cycles_out = 1024U;
+    return WDT_TIMEOUT_2POW10;
+}
 
-/* Macros to convert the value between the timeout interval and the soft time iterations. */
-#define ROUND_TO_INTEGER(value)         ((int)(((value) * 10 + 5) / 10))
-#define CONV_SEC_TO_IT(hz, secs)        (ROUND_TO_INTEGER((float)((secs) * (hz)) / (float)(MIN_CYCLES)))
-#define CONV_IT_TO_SEC(hz, iterations)  (ROUND_TO_INTEGER((float)((iterations) * (MIN_CYCLES)) / (float)(hz)))
+static uint32_t conv_sec_to_it(uint32_t hz, uint32_t secs, uint32_t cycles)
+{
+    if (hz == 0U || cycles == 0U)
+    {
+        return 0U;
+    }
+    return (uint32_t)((((rt_uint64_t)secs * (rt_uint64_t)hz) + (cycles / 2U)) / cycles);
+}
+
+static uint32_t conv_it_to_sec(uint32_t hz, uint32_t iterations, uint32_t cycles)
+{
+    if (hz == 0U)
+    {
+        return 0U;
+    }
+    return (uint32_t)((((rt_uint64_t)iterations * (rt_uint64_t)cycles) + (hz / 2U)) / hz);
+}
 
 /* Private typedef --------------------------------------------------------------*/
 struct soft_time_handle
 {
-    int clock_hz;
-    int wanted_sec;
-    int report_sec;
-    int left_iterations;
-    int full_iterations;
+    uint32_t clock_hz;
+    uint32_t toutsel;
+    uint32_t cycles;
+    uint32_t wanted_sec;
+    uint32_t report_sec;
+    uint32_t left_iterations;
+    uint32_t full_iterations;
     rt_bool_t expired;
     rt_bool_t feed_dog;
 };
@@ -50,9 +73,9 @@ static void nu_wdt_isr(int vector, void *param);
 /* Public functions -------------------------------------------------------------*/
 
 /* Private variables ------------------------------------------------------------*/
-static struct soft_time_handle soft_time;
+static soft_time_handle_t soft_time;
 static struct rt_watchdog_device device_wdt;
-static struct rt_watchdog_ops ops_wdt =
+static const struct rt_watchdog_ops ops_wdt =
 {
     .init = wdt_init,
     .control = wdt_control,
@@ -67,7 +90,7 @@ static void hw_wdt_init(void)
 }
 
 /* wdt device driver initialize. */
-int rt_hw_wdt_init(void)
+static int rt_hw_wdt_init(void)
 {
     rt_err_t ret;
 
@@ -121,22 +144,38 @@ static void soft_time_init(soft_time_handle_t *const soft_time)
 
 static void soft_time_setup(uint32_t wanted_sec, uint32_t hz, soft_time_handle_t *const soft_time)
 {
-    rt_base_t level = rt_hw_interrupt_disable();
+    uint32_t cycles = 1024U;
+    uint32_t toutsel = wdt_pick_toutsel(hz, &cycles);
+    uint32_t full_it = conv_sec_to_it(hz, wanted_sec, cycles);
+    rt_base_t level;
 
+    if (full_it == 0U)
+    {
+        full_it = 1U;
+    }
+
+    level = rt_hw_interrupt_disable();
     soft_time->expired = RT_FALSE;
     soft_time->feed_dog = RT_FALSE;
+    soft_time->toutsel = toutsel;
+    soft_time->cycles = cycles;
     soft_time->wanted_sec = wanted_sec;
-    soft_time->full_iterations = CONV_SEC_TO_IT(hz, wanted_sec);
-    soft_time->left_iterations = soft_time->full_iterations;
-    soft_time->report_sec = CONV_IT_TO_SEC(hz, soft_time->full_iterations);
+    soft_time->full_iterations = full_it;
+    soft_time->left_iterations = full_it;
+    soft_time->report_sec = conv_it_to_sec(hz, full_it, cycles);
     soft_time->clock_hz = hz;
-
     rt_hw_interrupt_enable(level);
 }
 
 static void soft_time_feed_dog(soft_time_handle_t *const soft_time)
 {
-    soft_time->feed_dog = RT_TRUE;
+    rt_base_t level = rt_hw_interrupt_disable();
+    if (!soft_time->expired)
+    {
+        soft_time->feed_dog = RT_TRUE;
+        soft_time->left_iterations = soft_time->full_iterations;
+    }
+    rt_hw_interrupt_enable(level);
 }
 
 /* Register rt-thread device.control() entry. */
@@ -147,7 +186,7 @@ static rt_err_t wdt_control(rt_watchdog_t *dev, int cmd, void *args)
     rt_err_t ret = RT_EOK;
 
     if (dev == NULL)
-        return -(RT_EINVAL);
+        return -RT_EINVAL;
 
     hz = wdt_get_working_hz();
 
@@ -166,6 +205,12 @@ static rt_err_t wdt_control(rt_watchdog_t *dev, int cmd, void *args)
         break;
 
     case RT_DEVICE_CTRL_WDT_SET_TIMEOUT:
+
+        if (args == RT_NULL || hz == 0U)
+        {
+            ret = -RT_EINVAL;
+            break;
+        }
 
         wanted_sec = *((uint32_t *)args);
 
@@ -187,19 +232,25 @@ static rt_err_t wdt_control(rt_watchdog_t *dev, int cmd, void *args)
         }
 
         buf = (uint32_t *)args;
-        *buf = CONV_IT_TO_SEC(hz, soft_time.left_iterations);
+        *buf = conv_it_to_sec(hz, soft_time.left_iterations, soft_time.cycles);
         break;
 
     case RT_DEVICE_CTRL_WDT_KEEPALIVE:
 
-        /* Make a mark that the application has fed the watchdog. */
+        /* Reload soft watchdog countdown. */
         soft_time_feed_dog(&soft_time);
         break;
 
     case RT_DEVICE_CTRL_WDT_START:
 
+        if (soft_time.full_iterations == 0U)
+        {
+            ret = -RT_EINVAL;
+            break;
+        }
+
         WDT_RESET_COUNTER();
-        WDT_Open(MIN_TOUTSEL, WDT_RESET_DELAY_1026CLK, TRUE, TRUE);
+        WDT_Open(soft_time.toutsel, WDT_RESET_DELAY_1026CLK, TRUE, TRUE);
         WDT_EnableInt();
         break;
 
@@ -209,7 +260,7 @@ static rt_err_t wdt_control(rt_watchdog_t *dev, int cmd, void *args)
         break;
 
     default:
-        ret = -RT_ERROR;
+        ret = -RT_EINVAL;
     }
 
     return ret;
@@ -225,25 +276,25 @@ static void nu_wdt_isr(int vector, void *param)
     }
 
     /* The soft time has not reached the configured timeout yet. Clear the wdt counter
-       any way to prevent the system from hardware wdt reset. */
-    if (soft_time.left_iterations-- > 0)
+       anyway to prevent the system from hardware wdt reset. */
+    if (soft_time.left_iterations > 0U)
     {
+        soft_time.left_iterations--;
         WDT_RESET_COUNTER();
     }
-
-    /* The soft time reaches the configured timeout boundary. Clear the wdt
-       counter if he application has fed the dog at least once until now. */
+    /* The soft time reached the configured timeout boundary. Clear the wdt
+       counter if the application has fed the dog at least once until now. */
     else
     {
         if ((soft_time.feed_dog) && (!soft_time.expired))
         {
             WDT_RESET_COUNTER();
-            soft_time.feed_dog =  RT_FALSE;
+            soft_time.feed_dog = RT_FALSE;
             soft_time.left_iterations = soft_time.full_iterations;
         }
         else
         {
-            /* Application does not feed the dog in time. */
+            /* Application did not feed the dog in time. */
             soft_time.expired = RT_TRUE;
         }
     }

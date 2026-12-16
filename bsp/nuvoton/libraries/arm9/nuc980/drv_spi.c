@@ -4,20 +4,20 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include "drv_spi.h"
+#include <rthw.h>
+#include <rtdevice.h>
+#include <rtdef.h>
+
 /* Defines / Macros ----------------------------------------------------------*/
 #undef LOG_TAG
 #define LOG_TAG "drv.spi"
 #define DBG_TAG LOG_TAG
 #include "drv_log.h"
 
-#define DBG_ENABLE
-#define DBG_COLOR
-
-#include <rthw.h>
-#include <rtdevice.h>
-#include <rtdef.h>
-
-#include "drv_spi.h"
+#if defined(BSP_USING_SPI) && defined(RT_USING_SPI) && (defined(BSP_USING_SPI0) || defined(BSP_USING_SPI1))
+#define NU_SPI_HAS_INSTANCE 1
+#endif
 
 /* Private define ---------------------------------------------------------------*/
 
@@ -43,9 +43,11 @@ struct nu_spi_cs
 /* Private functions ------------------------------------------------------------*/
 static void nu_spi_transmission_with_poll(struct nu_spi *spi_bus,
         uint8_t *send_addr, uint8_t *recv_addr, int length, uint8_t bytes_per_word);
+#if defined(NU_SPI_HAS_INSTANCE)
 static int nu_spi_register_bus(struct nu_spi *spi_bus, const char *name);
 static rt_ssize_t nu_spi_bus_xfer(struct rt_spi_device *device, struct rt_spi_message *message);
 static rt_err_t nu_spi_bus_configure(struct rt_spi_device *device, struct rt_spi_configuration *configuration);
+#endif
 
 #if defined(BSP_USING_SPI_PDMA)
     static void nu_pdma_spi_rx_cb_event(void *pvUserData, uint32_t u32EventFilter);
@@ -58,13 +60,14 @@ void nu_spi_transfer(struct nu_spi *spi_bus, uint8_t *tx, uint8_t *rx, int lengt
 void nu_spi_drain_rxfifo(SPI_T *spi_base);
 
 /* Private variables ------------------------------------------------------------*/
-static struct rt_spi_ops nu_spi_poll_ops =
+#if defined(NU_SPI_HAS_INSTANCE)
+static const struct rt_spi_ops nu_spi_poll_ops =
 {
     .configure = nu_spi_bus_configure,
     .xfer      = nu_spi_bus_xfer,
 };
 
-static struct nu_spi nu_spi_arr [] =
+static struct nu_spi nu_spi_arr[] =
 {
 #if defined(BSP_USING_SPI0)
     {
@@ -208,6 +211,7 @@ exit_nu_spi_bus_configure:
 
     return ret;
 }
+#endif /* NU_SPI_HAS_INSTANCE */
 
 #if defined(BSP_USING_SPI_PDMA)
 static void nu_pdma_spi_rx_cb_event(void *pvUserData, uint32_t u32EventFilter)
@@ -241,16 +245,16 @@ static void nu_pdma_spi_rx_cb_disable(void *pvUserData, uint32_t u32UserData)
 
 static rt_err_t nu_pdma_spi_rx_config(struct nu_spi *spi_bus, uint8_t *pu8Buf, int32_t i32RcvLen, uint8_t bytes_per_word)
 {
-    struct nu_pdma_chn_cb sChnCB;
+    struct nu_pdma_chn_cb sChnCB = {0};
 
     rt_err_t result;
-    rt_uint8_t *dst_addr = NULL;
+    rt_uint8_t *dst_addr = RT_NULL;
     nu_pdma_memctrl_t memctrl = eMemCtl_Undefined;
 
     /* Get base address of spi register */
     SPI_T *spi_base = spi_bus->spi_base;
 
-    rt_uint8_t spi_pdma_rx_chid = spi_bus->pdma_chanid_rx;
+    int32_t spi_pdma_rx_chid = spi_bus->pdma_chanid_rx;
 
     nu_pdma_filtering_set(spi_pdma_rx_chid, NU_PDMA_EVENT_TRANSFER_DONE);
 
@@ -266,6 +270,7 @@ static rt_err_t nu_pdma_spi_rx_config(struct nu_spi *spi_bus, uint8_t *pu8Buf, i
     }
 
     /* Register Disable engine dma trigger callback function */
+    rt_memset(&sChnCB, 0, sizeof(sChnCB));
     sChnCB.m_eCBType = eCBType_Disable;
     sChnCB.m_pfnCBHandler = nu_pdma_spi_rx_cb_disable;
     sChnCB.m_pvUserData = (void *)spi_base;
@@ -278,7 +283,7 @@ static rt_err_t nu_pdma_spi_rx_config(struct nu_spi *spi_bus, uint8_t *pu8Buf, i
     if (pu8Buf == RT_NULL)
     {
         memctrl  = eMemCtl_SrcFix_DstFix;
-        dst_addr = (rt_uint8_t *) &spi_bus->dummy[0];
+        dst_addr = (rt_uint8_t *)&spi_bus->dummy[0];
     }
     else
     {
@@ -296,7 +301,7 @@ static rt_err_t nu_pdma_spi_rx_config(struct nu_spi *spi_bus, uint8_t *pu8Buf, i
                               bytes_per_word * 8,
                               (uint32_t)&spi_base->RX,
                               (uint32_t)dst_addr,
-                              i32RcvLen / bytes_per_word,
+                              (uint32_t)(i32RcvLen / bytes_per_word),
                               0);
 
 exit_nu_pdma_spi_rx_config:
@@ -306,20 +311,23 @@ exit_nu_pdma_spi_rx_config:
 
 static rt_err_t nu_pdma_spi_tx_config(struct nu_spi *spi_bus, const uint8_t *pu8Buf, int32_t i32SndLen, uint8_t bytes_per_word)
 {
-    struct nu_pdma_chn_cb sChnCB;
+    struct nu_pdma_chn_cb sChnCB = {0};
 
     rt_err_t result;
-    rt_uint8_t *src_addr = NULL;
+    rt_uint8_t *src_addr = RT_NULL;
     nu_pdma_memctrl_t memctrl = eMemCtl_Undefined;
 
     /* Get base address of spi register */
     SPI_T *spi_base = spi_bus->spi_base;
 
-    rt_uint8_t spi_pdma_tx_chid = spi_bus->pdma_chanid_tx;
+    int32_t spi_pdma_tx_chid = spi_bus->pdma_chanid_tx;
 
     if (pu8Buf == RT_NULL)
     {
         spi_bus->dummy[0] = 0;
+#if defined(RT_USING_CACHE)
+        rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, (void *)&spi_bus->dummy[0], (int)sizeof(spi_bus->dummy[0]));
+#endif
         memctrl = eMemCtl_SrcFix_DstFix;
         src_addr = (rt_uint8_t *)&spi_bus->dummy[0];
     }
@@ -329,7 +337,7 @@ static rt_err_t nu_pdma_spi_tx_config(struct nu_spi *spi_bus, const uint8_t *pu8
         src_addr = (rt_uint8_t *)pu8Buf;
     }
 
-    /* Register Disable engine dma trigger callback function */
+    /* Register Trigger engine dma callback function */
     sChnCB.m_eCBType = eCBType_Trigger;
     sChnCB.m_pfnCBHandler = nu_pdma_spi_tx_cb_trigger;
     sChnCB.m_pvUserData = (void *)spi_base;
@@ -349,7 +357,7 @@ static rt_err_t nu_pdma_spi_tx_config(struct nu_spi *spi_bus, const uint8_t *pu8
                               bytes_per_word * 8,
                               (uint32_t)src_addr,
                               (uint32_t)&spi_base->TX,
-                              i32SndLen / bytes_per_word,
+                              (uint32_t)(i32SndLen / bytes_per_word),
                               0);
 exit_nu_pdma_spi_tx_config:
 
@@ -364,14 +372,28 @@ static rt_ssize_t nu_spi_pdma_transmit(struct nu_spi *spi_bus, const uint8_t *se
     rt_err_t result = RT_EOK;
 
     result = nu_pdma_spi_rx_config(spi_bus, recv_addr, length, bytes_per_word);
-    RT_ASSERT(result == RT_EOK);
+    if (result != RT_EOK)
+    {
+        return 0;
+    }
 
     result = nu_pdma_spi_tx_config(spi_bus, send_addr, length, bytes_per_word);
-    RT_ASSERT(result == RT_EOK);
+    if (result != RT_EOK)
+    {
+        nu_pdma_channel_terminate(spi_bus->pdma_chanid_rx);
+        return 0;
+    }
 
     /* Wait RX-PDMA transfer done */
     result = rt_sem_take(spi_bus->m_psSemBus, RT_WAITING_FOREVER);
     RT_ASSERT(result == RT_EOK);
+
+#if defined(RT_USING_CACHE)
+    if (recv_addr != RT_NULL)
+    {
+        rt_hw_cpu_dcache_ops(RT_HW_CACHE_INVALIDATE, (void *)recv_addr, length);
+    }
+#endif
 
     return length;
 }
@@ -387,17 +409,25 @@ rt_err_t nu_hw_spi_pdma_allocate(struct nu_spi *spi_bus)
     else if ((spi_bus->pdma_chanid_rx = nu_pdma_channel_allocate(spi_bus->pdma_perp_rx)) < 0)
     {
         nu_pdma_channel_free(spi_bus->pdma_chanid_tx);
+        spi_bus->pdma_chanid_tx = NU_PDMA_UNUSED;
         goto exit_nu_hw_spi_pdma_allocate;
     }
 
     spi_bus->m_psSemBus = rt_sem_create("spibus_sem", 0, RT_IPC_FLAG_FIFO);
-    RT_ASSERT(spi_bus->m_psSemBus != RT_NULL);
+    if (spi_bus->m_psSemBus == RT_NULL)
+    {
+        nu_pdma_channel_free(spi_bus->pdma_chanid_tx);
+        nu_pdma_channel_free(spi_bus->pdma_chanid_rx);
+        spi_bus->pdma_chanid_tx = NU_PDMA_UNUSED;
+        spi_bus->pdma_chanid_rx = NU_PDMA_UNUSED;
+        goto exit_nu_hw_spi_pdma_allocate;
+    }
 
     return RT_EOK;
 
 exit_nu_hw_spi_pdma_allocate:
 
-    return -(RT_ERROR);
+    return -RT_ERROR;
 }
 #endif /* #if defined(BSP_USING_SPI_PDMA) */
 
@@ -486,8 +516,22 @@ static void nu_spi_transmission_with_poll(struct nu_spi *spi_bus,
         uint8_t *send_addr, uint8_t *recv_addr, int length, uint8_t bytes_per_word)
 {
     SPI_T *spi_base = spi_bus->spi_base;
+    uint32_t local_dummy = 0U;
+    uint32_t *dummy_ptr = (spi_bus->dummy != RT_NULL) ? spi_bus->dummy : &local_dummy;
 
-    // Write-only
+    /* Dual-NULL: clock dummy words without touching memory */
+    if ((send_addr == RT_NULL) && (recv_addr == RT_NULL))
+    {
+        *dummy_ptr = 0U;
+        while (length > 0)
+        {
+            length -= nu_spi_write(spi_base, (const uint8_t *)dummy_ptr, bytes_per_word);
+        }
+        nu_spi_drain_rxfifo(spi_base);
+        return;
+    }
+
+    /* Write-only */
     if ((send_addr != RT_NULL) && (recv_addr == RT_NULL))
     {
         while (length > 0)
@@ -495,21 +539,21 @@ static void nu_spi_transmission_with_poll(struct nu_spi *spi_bus,
             send_addr += nu_spi_write(spi_base, send_addr, bytes_per_word);
             length -= bytes_per_word;
         }
-    } // if (send_addr != RT_NULL && recv_addr == RT_NULL)
-    // Read-only
+    }
+    /* Read-only */
     else if ((send_addr == RT_NULL) && (recv_addr != RT_NULL))
     {
-        spi_bus->dummy[0] = 0;
+        *dummy_ptr = 0U;
         while (length > 0)
         {
             /* Input data to SPI TX FIFO */
-            length -= nu_spi_write(spi_base, (const uint8_t *)&spi_bus->dummy[0], bytes_per_word);
+            length -= nu_spi_write(spi_base, (const uint8_t *)dummy_ptr, bytes_per_word);
 
             /* Read data from RX FIFO */
             recv_addr += nu_spi_read(spi_base, recv_addr, bytes_per_word);
         }
-    } // else if (send_addr == RT_NULL && recv_addr != RT_NULL)
-    // Read&Write
+    }
+    /* Read&Write */
     else
     {
         while (length > 0)
@@ -521,12 +565,12 @@ static void nu_spi_transmission_with_poll(struct nu_spi *spi_bus,
             /* Read data from RX FIFO */
             recv_addr += nu_spi_read(spi_base, recv_addr, bytes_per_word);
         }
-    } // else
+    }
 
     /* Wait RX or drain RX-FIFO */
     if (recv_addr)
     {
-        // Wait SPI transmission done
+        /* Wait SPI transmission done */
         while (SPI_IS_BUSY(spi_base))
         {
             while (!SPI_GET_RX_FIFO_EMPTY_FLAG(spi_base))
@@ -551,9 +595,16 @@ void nu_spi_transfer(struct nu_spi *spi_bus, uint8_t *tx, uint8_t *rx, int lengt
 {
     RT_ASSERT(spi_bus != RT_NULL);
 
+    if ((length <= 0) || (bytes_per_word == 0U))
+    {
+        return;
+    }
+
 #if defined(BSP_USING_SPI_PDMA)
     /* Slave role, always use PDMA to get higher performance. */
-    if ((spi_bus->pdma_chanid_rx >= 0) &&
+    if ((spi_bus->pdma_chanid_tx >= 0) &&
+            (spi_bus->pdma_chanid_rx >= 0) &&
+            (spi_bus->dummy != RT_NULL) &&
             !((uint32_t)tx % bytes_per_word) &&
             !((uint32_t)rx % bytes_per_word) &&
             (bytes_per_word != 3) &&
@@ -565,8 +616,7 @@ void nu_spi_transfer(struct nu_spi *spi_bus, uint8_t *tx, uint8_t *rx, int lengt
     {
         if (spi_bus->spi_base->CTL & SPI_CTL_SLAVE_Msk)
         {
-            /* Slave role */
-            /* please use PDMA to get higher performance. */
+            /* Slave role: please use PDMA to get higher performance. */
             RT_ASSERT(0);
         }
 
@@ -574,6 +624,7 @@ void nu_spi_transfer(struct nu_spi *spi_bus, uint8_t *tx, uint8_t *rx, int lengt
     }
 }
 
+#if defined(NU_SPI_HAS_INSTANCE)
 static rt_ssize_t nu_spi_bus_xfer(struct rt_spi_device *device, struct rt_spi_message *message)
 {
     struct nu_spi *spi_bus;
@@ -590,9 +641,8 @@ static rt_ssize_t nu_spi_bus_xfer(struct rt_spi_device *device, struct rt_spi_me
     bytes_per_word = configuration->data_width / 8;
     pvUserData = device->parent.user_data;
 
-    if ((message->length % bytes_per_word) != 0)
+    if ((bytes_per_word == 0U) || ((message->length % bytes_per_word) != 0))
     {
-        /* Say bye. */
         LOG_E("%s: error payload length(%d%%%d != 0).\n", spi_bus->name, message->length, bytes_per_word);
         return 0;
     }
@@ -681,6 +731,10 @@ static int rt_hw_spi_init(void)
 
         nu_sys_ip_reset(nu_spi_arr[i].rstidx);
 
+        /* Always allocate dummy buffer even when PDMA is disabled (used in polling mode) */
+        nu_spi_arr[i].dummy = rt_malloc_align(RT_ALIGN_SIZE, RT_ALIGN_SIZE);
+        RT_ASSERT(nu_spi_arr[i].dummy);
+
 #if defined(BSP_USING_SPI_PDMA)
         nu_spi_arr[i].pdma_chanid_tx = -1;
         nu_spi_arr[i].pdma_chanid_rx = -1;
@@ -692,9 +746,6 @@ static int rt_hw_spi_init(void)
                 LOG_I("Failed to allocate DMA channels for %s. We will use poll-mode for this bus.\n", nu_spi_arr[i].name);
             }
         }
-
-        nu_spi_arr[i].dummy = rt_malloc_align(RT_ALIGN_SIZE, RT_ALIGN_SIZE);
-        RT_ASSERT(nu_spi_arr[i].dummy);
 #endif
         nu_spi_register_bus(&nu_spi_arr[i], nu_spi_arr[i].name);
     }
@@ -703,4 +754,4 @@ static int rt_hw_spi_init(void)
 }
 
 INIT_DEVICE_EXPORT(rt_hw_spi_init);
-
+#endif /* NU_SPI_HAS_INSTANCE */

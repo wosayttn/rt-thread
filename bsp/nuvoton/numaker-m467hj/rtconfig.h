@@ -161,8 +161,6 @@
 #define RT_USING_SERIAL_V1
 #define RT_SERIAL_USING_DMA
 #define RT_SERIAL_RB_BUFSZ 64
-#define RT_USING_I2C
-#define RT_USING_I2C_BITOPS
 #define RT_USING_SENSOR
 #define RT_USING_SENSOR_V2
 #define RT_USING_SENSOR_CMD
@@ -204,10 +202,6 @@
 
 /* Utilities */
 
-#define RT_USING_UTEST
-#define UTEST_THR_STACK_SIZE 4096
-#define UTEST_THR_PRIORITY 20
-#define RT_UTEST_MAX_OPTIONS 64
 /* end of Utilities */
 
 /* Using USB legacy version */
@@ -472,7 +466,6 @@
 
 /* Sensors */
 
-#define NU_PKG_USING_NCT7717U
 /* end of Sensors */
 
 /* Audio Codecs */
@@ -501,7 +494,5 @@
 /* end of Demo */
 /* end of Nuvoton Packages Config */
 /* end of Hardware Drivers Config */
-#define UTEST_CMD_PREFIX "numicro.bsp.utest."
-#define BOARD_USE_UTEST
 
 #endif

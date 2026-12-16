@@ -89,56 +89,65 @@ static rt_err_t nu_bpwm_enable(struct rt_device_pwm *device, struct rt_pwm_confi
 
 static rt_err_t nu_bpwm_set(struct rt_device_pwm *device, struct rt_pwm_configuration *configuration)
 {
-    if ((((struct rt_pwm_configuration *)configuration)->period) <= 0)
-        return -(RT_ERROR);
-
     rt_uint32_t pwm_freq, pwm_dutycycle;
     BPWM_T *pwm_base = (BPWM_T *)((nu_bpwm_t)device)->m_module.base;
-    rt_uint8_t pwm_channel = ((struct rt_pwm_configuration *)configuration)->channel;
-    rt_uint32_t pwm_period = ((struct rt_pwm_configuration *)configuration)->period;
-    rt_uint32_t pwm_pulse = ((struct rt_pwm_configuration *)configuration)->pulse;
+    rt_uint8_t pwm_channel = (rt_uint8_t)configuration->channel;
+    rt_uint32_t pwm_period = configuration->period;
+    rt_uint32_t pwm_pulse = configuration->pulse;
 
-    pwm_dutycycle = (pwm_pulse * 100) / pwm_period;
-
-    if (BPWM_GET_CNR(pwm_base, pwm_channel) != 0)
+    if (pwm_period == 0U || pwm_period > 1000000000U || pwm_pulse > pwm_period)
     {
-        pwm_period = ((nu_bpwm_t)device)->pwm_period_time;
+        return -RT_EINVAL;
+    }
+
+    pwm_dutycycle = (rt_uint32_t)(((rt_uint64_t)pwm_pulse * 100ULL) / pwm_period);
+
+    if (BPWM_GET_CNR(pwm_base, pwm_channel) != 0 && ((nu_bpwm_t)device)->pwm_period_time > 0)
+    {
+        pwm_period = (rt_uint32_t)((nu_bpwm_t)device)->pwm_period_time;
         LOG_I("%s output frequency is determined, user can only change the duty", ((nu_bpwm_t)device)->m_module.name);
     }
     else
     {
-        ((nu_bpwm_t)device)->pwm_period_time = pwm_period;
+        ((nu_bpwm_t)device)->pwm_period_time = (rt_int32_t)pwm_period;
     }
 
-    pwm_freq = 1000000000 / pwm_period;
+    pwm_freq = 1000000000U / pwm_period;
 
-    BPWM_ConfigOutputChannel(pwm_base, pwm_channel, pwm_freq, pwm_dutycycle) ;
+    BPWM_ConfigOutputChannel(pwm_base, pwm_channel, pwm_freq, pwm_dutycycle);
 
     return RT_EOK;
 }
 
 static rt_uint32_t nu_bpwm_clksr(struct rt_device_pwm *device)
 {
-    return CLK_GetPCLK0Freq(); //Both PCLK0 && PCLK1 are the same.
+#if defined(BPWM1)
+    if ((BPWM_T *)((nu_bpwm_t)device)->m_module.base == BPWM1)
+    {
+        return CLK_GetPCLK1Freq();
+    }
+#endif
+    return CLK_GetPCLK0Freq();
 }
 
 static rt_err_t nu_bpwm_get(struct rt_device_pwm *device, struct rt_pwm_configuration *configuration)
 {
-    rt_uint32_t pwm_real_period, pwm_real_duty, time_tick, u32BPWMClockSrc ;
+    rt_uint32_t u32BPWMClockSrc;
 
     BPWM_T *pwm_base = (BPWM_T *)((nu_bpwm_t)device)->m_module.base;
-    rt_uint32_t pwm_channel = ((struct rt_pwm_configuration *)configuration)->channel;
+    rt_uint32_t pwm_channel = configuration->channel;
     rt_uint32_t pwm_prescale = pwm_base->CLKPSC;
     rt_uint32_t pwm_period = BPWM_GET_CNR(pwm_base, pwm_channel);
     rt_uint32_t pwm_pulse = BPWM_GET_CMR(pwm_base, pwm_channel);
 
     u32BPWMClockSrc = nu_bpwm_clksr(device);
-    time_tick = (uint64_t)1000000000000 / u32BPWMClockSrc;
+    if (u32BPWMClockSrc == 0U)
+    {
+        return -RT_ERROR;
+    }
 
-    pwm_real_period = (((pwm_prescale + 1) * (pwm_period + 1)) * time_tick) / 1000;
-    pwm_real_duty = (((pwm_prescale + 1) * pwm_pulse * time_tick)) / 1000;
-    ((struct rt_pwm_configuration *)configuration)->period = pwm_real_period;
-    ((struct rt_pwm_configuration *)configuration)->pulse = pwm_real_duty;
+    configuration->period = (rt_uint32_t)(((rt_uint64_t)(pwm_prescale + 1U) * (rt_uint64_t)(pwm_period + 1U) * 1000000000ULL) / u32BPWMClockSrc);
+    configuration->pulse = (rt_uint32_t)(((rt_uint64_t)(pwm_prescale + 1U) * (rt_uint64_t)pwm_pulse * 1000000000ULL) / u32BPWMClockSrc);
 
     LOG_I("%s %d %d %d", ((nu_bpwm_t)device)->m_module.name, configuration->channel, configuration->period, configuration->pulse);
 
@@ -152,8 +161,8 @@ static rt_err_t nu_bpwm_control(struct rt_device_pwm *device, int cmd, void *arg
     RT_ASSERT(device);
     RT_ASSERT(configuration);
 
-    if (((((struct rt_pwm_configuration *)configuration)->channel) + 1) > BPWM_CHANNEL_NUM)
-        return -(RT_ERROR);
+    if ((rt_uint32_t)configuration->channel >= BPWM_CHANNEL_NUM)
+        return -RT_EINVAL;
 
     switch (cmd)
     {

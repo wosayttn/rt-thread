@@ -1,14 +1,8 @@
-/**************************************************************************//**
-*
-* @copyright (C) 2019 Nuvoton Technology Corp. All rights reserved.
-*
-* SPDX-License-Identifier: Apache-2.0
-*
-* Change Logs:
-* Date            Author       Notes
-* 2020-1-16       Wayne        First version
-*
-******************************************************************************/
+/*
+ * @copyright (C) 2026 Nuvoton Technology Corp. All rights reserved.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 
 #ifndef __BOARD_H__
 #define __BOARD_H__
@@ -16,17 +10,19 @@
 #include "NuMicro.h"
 #include "drv_sys.h"
 
-#if defined(__CC_ARM)
+#if defined(__ARMCC_VERSION)
     extern int Image$$RW_RAM1$$ZI$$Limit;
-    #define BOARD_HEAP_START    (void*)&Image$$RW_RAM1$$ZI$$Limit
-#else
+    #define BOARD_HEAP_START    (void *)&Image$$RW_RAM1$$ZI$$Limit
+#elif defined(__GNUC__)
     extern int __bss_end;
     #define BOARD_HEAP_START    ((void *)&__bss_end)
+#else
+    #error "Unsupported toolchain"
 #endif
 
 #define BOARD_SDRAM_START   0x0
 #define BOARD_SDRAM_SIZE    0x04000000
-#define BOARD_HEAP_END      ((void*)BOARD_SDRAM_SIZE)
+#define BOARD_HEAP_END      ((void *)BOARD_SDRAM_SIZE)
 
 #if defined(RT_USING_MTD_NAND)
     #include <drivers/mtd_nand.h>
@@ -40,4 +36,5 @@ extern void nu_clock_deinit(void);
 extern void nu_pin_init(void);
 extern void nu_pin_deinit(void);
 
-#endif /* BOARD_H_ */
+#endif /* __BOARD_H__ */
+

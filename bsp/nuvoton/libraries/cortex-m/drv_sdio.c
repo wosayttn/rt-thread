@@ -6,7 +6,6 @@
 
 /* Includes ------------------------------------------------------------------*/
 #include "drv_sys.h"
-#include "rthw.h"
 
 /* Defines / Macros ----------------------------------------------------------*/
 #undef LOG_TAG
@@ -37,7 +36,7 @@
             .RstId = SDH##_idx##_RST,   \
             .ModId = SDH##_idx##_MODULE,\
         },                              \
-        .cachebuf = (uint8_t *)(_cachebuf), \
+        .cachebuf = (rt_uint8_t *)(_cachebuf), \
     }
 
 #define DEFINE_SDH_IRQ_HANDLER(_idx) \
@@ -67,24 +66,24 @@ struct nu_sdh
     struct rt_mmcsd_host  *host;
     const struct nu_module m_module;
 
-    uint8_t         *cachebuf;
-    uint32_t         u32CmdResp0;
-    uint32_t         u32CmdResp1;
-    uint32_t         u32CurClk;
+    rt_uint8_t         *cachebuf;
+    rt_uint32_t         u32CmdResp0;
+    rt_uint32_t         u32CmdResp1;
+    rt_uint32_t         u32CurClk;
     rt_tick_t        LastNotice;
 };
 typedef struct nu_sdh *nu_sdh_t;
 
 /* Static Function Prototypes ------------------------------------------------*/
-static int SDH_SetBusWidth(SDH_T *sdh, uint32_t bw);
-static int SDH_GetBusStatus(SDH_T *sdh, uint32_t mask);
+static int SDH_SetBusWidth(SDH_T *sdh, rt_uint32_t bw);
+static int SDH_GetBusStatus(SDH_T *sdh, rt_uint32_t mask);
 
 /* Static Variables ----------------------------------------------------------*/
 #if defined(BSP_USING_SDH0)
-    rt_align(SDH_ALIGN_LEN) static uint32_t g_au32CacheBuf_SDH0[SDH_BUFF_SIZE / 4];
+    rt_align(SDH_ALIGN_LEN) static rt_uint32_t g_au32CacheBuf_SDH0[SDH_BUFF_SIZE / 4];
 #endif
 #if defined(BSP_USING_SDH1)
-    rt_align(SDH_ALIGN_LEN) static uint32_t g_au32CacheBuf_SDH1[SDH_BUFF_SIZE / 4];
+    rt_align(SDH_ALIGN_LEN) static rt_uint32_t g_au32CacheBuf_SDH1[SDH_BUFF_SIZE / 4];
 #endif
 
 static struct nu_sdh nu_sdh_arr [] =
@@ -98,7 +97,7 @@ static struct nu_sdh nu_sdh_arr [] =
 }; /* struct nu_sdh nu_sdh_arr [] */
 
 /* Functions Implementation --------------------------------------------------*/
-static int SDH_SetBusWidth(SDH_T *sdh, uint32_t bw)
+static int SDH_SetBusWidth(SDH_T *sdh, rt_uint32_t bw)
 {
     if (bw == 4)
     {
@@ -121,19 +120,24 @@ exit_SDH_SetBusWidth:
 
 }
 
-static int SDH_GetBusStatus(SDH_T *sdh, uint32_t mask)
+static int SDH_GetBusStatus(SDH_T *sdh, rt_uint32_t mask)
 {
     int cnt = 0x100000;
+    rt_uint32_t check_mask = (mask != 0) ? mask : SDH_INTSTS_DAT0STS_Msk;
+
     while (cnt-- > 0)
     {
+        int clk_tout = 0x10000;
         sdh->CTL |= SDH_CTL_CLK8OEN_Msk;
-        while (sdh->CTL & SDH_CTL_CLK8OEN_Msk)
+        while ((sdh->CTL & SDH_CTL_CLK8OEN_Msk) && (clk_tout-- > 0))
         { }
+        if (clk_tout < 0)
+            return -RT_ETIMEOUT;
 
-        if (SDH_GET_INT_FLAG(sdh, SDH_INTSTS_DAT0STS_Msk))
-            break;
+        if (SDH_GET_INT_FLAG(sdh, check_mask))
+            return RT_EOK;
     }
-    return (cnt == 0) ? -1 : 0 ;
+    return -RT_ETIMEOUT;
 }
 
 static int SDH_GetCD(SDH_T *sdh)
@@ -147,7 +151,7 @@ static int SDH_GetCD(SDH_T *sdh)
         }
         else   /* Card detect pin from DAT3 mode */
         {
-            __IO uint32_t i;
+            __IO rt_uint32_t i;
 
             sdh->CTL |= SDH_CTL_CLKKEEP_Msk;
             for (i = 0ul; i < 5000ul; i++) { }
@@ -159,26 +163,32 @@ static int SDH_GetCD(SDH_T *sdh)
     return i32CD;
 }
 
+#define NU_SDH_POLL_TIMEOUT    (0x100000UL)
+
 static void SDH_Enable(SDH_T *sdh)
 {
+    rt_uint32_t timeout;
+
     /* Reset sdh and its DMA engine at first. */
     sdh->DMACTL |= SDH_DMACTL_DMARST_Msk | SDH_DMACTL_DMAEN_Msk;
-    while ((sdh->DMACTL & SDH_DMACTL_DMARST_Msk) == SDH_DMACTL_DMARST_Msk) { }
+    timeout = NU_SDH_POLL_TIMEOUT;
+    while (((sdh->DMACTL & SDH_DMACTL_DMARST_Msk) == SDH_DMACTL_DMARST_Msk) && (timeout-- > 0U)) { }
     sdh->DMACTL = SDH_DMACTL_DMAEN_Msk;
-    sdh->DMAINTSTS = SDH_DMAINTSTS_ABORTIF_Msk | SDH_DMAINTSTS_WEOTIF_Msk;  // clear all interrupt flag
+    sdh->DMAINTSTS = SDH_DMAINTSTS_ABORTIF_Msk | SDH_DMAINTSTS_WEOTIF_Msk;
 
     sdh->GCTL = SDH_GCTL_GCTLRST_Msk;
-    while ((sdh->GCTL & SDH_GCTL_GCTLRST_Msk) == SDH_GCTL_GCTLRST_Msk) { }
+    timeout = NU_SDH_POLL_TIMEOUT;
+    while (((sdh->GCTL & SDH_GCTL_GCTLRST_Msk) == SDH_GCTL_GCTLRST_Msk) && (timeout-- > 0U)) { }
     sdh->GINTSTS = SDH_GINTSTS_DTAIF_Msk;
     sdh->GCTL = SDH_GCTL_SDEN_Msk;
 
     sdh->CTL |= SDH_CTL_CTLRST_Msk;
-    while ((sdh->CTL & SDH_CTL_CTLRST_Msk) == SDH_CTL_CTLRST_Msk) { }
+    timeout = NU_SDH_POLL_TIMEOUT;
+    while (((sdh->CTL & SDH_CTL_CTLRST_Msk) == SDH_CTL_CTLRST_Msk) && (timeout-- > 0U)) { }
 
-    sdh->INTSTS = 0xFFFFFFFF;                  // clear all interrupt flag
+    SDH_CLR_INT_FLAG(sdh, 0xFFFFFFFFUL);
 
-    sdh->INTEN  |= SDH_INTEN_CDSRC_Msk;
-    sdh->INTEN  |= SDH_INTEN_CDIEN_Msk;
+    sdh->INTEN |= SDH_INTEN_CDSRC_Msk | SDH_INTEN_CDIEN_Msk;
 }
 
 /**
@@ -191,7 +201,7 @@ static void nu_sdh_sendcmd_done(SDH_T *sdh, struct rt_mmcsd_cmd *cmd)
 {
     if (resp_type(cmd) == RESP_R2)
     {
-        volatile uint8_t *c = (volatile uint8_t *)&sdh->FB[0];
+        volatile rt_uint8_t *c = (volatile rt_uint8_t *)&sdh->FB[0];
         int i, j, tmp[5];
 
         for (i = 0, j = 0; j < 5; i += 4, j++)
@@ -219,20 +229,97 @@ static void nu_sdh_sendcmd_done(SDH_T *sdh, struct rt_mmcsd_cmd *cmd)
   */
 static int nu_sdh_xfer_data(SDH_T *sdh, struct rt_mmcsd_data *data)
 {
-    while (!SDH_GET_INT_FLAG(sdh, SDH_INTSTS_BLKDIF_Msk)) { }
+    rt_tick_t start_tick = rt_tick_get();
+
+    while (!SDH_GET_INT_FLAG(sdh, SDH_INTSTS_BLKDIF_Msk))
+    {
+        if (SDH_GET_INT_FLAG(sdh, SDH_INTSTS_DITOIF_Msk) ||
+            (sdh->DMAINTSTS & SDH_DMAINTSTS_ABORTIF_Msk))
+        {
+            return -RT_EIO;
+        }
+        if ((rt_tick_get() - start_tick) > rt_tick_from_millisecond(5000))
+        {
+            return -RT_ETIMEOUT;
+        }
+    }
 
     SDH_CLR_INT_FLAG(sdh, SDH_INTSTS_BLKDIF_Msk);
 
     if (data->flags & DATA_DIR_WRITE)
     {
+        start_tick = rt_tick_get();
         sdh->CTL |= SDH_CTL_CLKKEEP_Msk;
 
-        while (!SDH_GET_INT_FLAG(sdh, SDH_INTSTS_DAT0STS_Msk)) { }
+        while (!SDH_GET_INT_FLAG(sdh, SDH_INTSTS_DAT0STS_Msk))
+        {
+            if ((rt_tick_get() - start_tick) > rt_tick_from_millisecond(5000))
+            {
+                sdh->CTL &= ~SDH_CTL_CLKKEEP_Msk;
+                return -RT_ETIMEOUT;
+            }
+        }
 
         sdh->CTL &= ~SDH_CTL_CLKKEEP_Msk;
     }
 
-    return 0;
+    return RT_EOK;
+}
+
+static int nu_sdh_wait_response(nu_sdh_t NuSdh, SDH_T *sdh, struct rt_mmcsd_cmd *cmd)
+{
+    rt_uint32_t wait_msk = (resp_type(cmd) == RESP_R2) ? SDH_CTL_R2EN_Msk : SDH_CTL_RIEN_Msk;
+    rt_uint32_t timeout = NU_SDH_POLL_TIMEOUT;
+
+    while (sdh->CTL & wait_msk)
+    {
+        if (SDH_GET_INT_FLAG(sdh, SDH_INTSTS_RTOIF_Msk) || (timeout-- == 0U))
+        {
+            return -RT_ETIMEOUT;
+        }
+    }
+
+    if (resp_type(cmd) != RESP_R2)
+    {
+        if ((cmd->cmd_code == 5) &&
+            (NuSdh->u32CmdResp0 == sdh->RESP0) &&
+            (NuSdh->u32CmdResp1 == sdh->RESP1))
+        {
+            return -RT_EIO;
+        }
+        NuSdh->u32CmdResp0 = sdh->RESP0;
+        NuSdh->u32CmdResp1 = sdh->RESP1;
+    }
+
+    nu_sdh_sendcmd_done(sdh, cmd);
+    return RT_EOK;
+}
+
+static int nu_sdh_check_crc(SDH_T *sdh, struct rt_mmcsd_cmd *cmd)
+{
+    rt_uint32_t u32INTSTS;
+
+    if (!SDH_GET_INT_FLAG(sdh, SDH_INTSTS_CRCIF_Msk))
+    {
+        return RT_EOK;
+    }
+
+    u32INTSTS = sdh->INTSTS;
+    SDH_CLR_INT_FLAG(sdh, SDH_INTSTS_CRCIF_Msk);
+
+    if ((resp_type(cmd) != RESP_R3) && ((u32INTSTS & SDH_INTSTS_CRC7_Msk) == 0U))
+    {
+        LOG_E("CRC7 error! (resp_type=%d)", resp_type(cmd));
+        return -RT_EIO;
+    }
+
+    if ((u32INTSTS & SDH_INTSTS_CRC16_Msk) == 0U)
+    {
+        LOG_E("CRC16 error! (resp_type=%d)", resp_type(cmd));
+        return -RT_EIO;
+    }
+
+    return RT_EOK;
 }
 
 /**
@@ -247,171 +334,112 @@ static int nu_sdh_sendcmd(struct rt_mmcsd_host *host, struct rt_mmcsd_cmd *cmd, 
     int ret;
     nu_sdh_t NuSdh = (nu_sdh_t)host->private_data;
     SDH_T *sdh = (SDH_T *)NuSdh->m_module.base;
+    rt_uint32_t timeout;
+    rt_uint32_t ctl = 0, tout = 0;
 
-    volatile uint32_t ctl = 0, tout = 0;
-
-    switch (host->io_cfg.bus_width)
+    if (host->io_cfg.bus_width == MMCSD_BUS_WIDTH_4)
     {
-    case MMCSD_BUS_WIDTH_1:
-        ctl &= ~SDH_CTL_DBW_Msk;
-        break;
-
-    case MMCSD_BUS_WIDTH_4:
         ctl |= SDH_CTL_DBW_Msk;
-        break;
-
-    case MMCSD_BUS_WIDTH_8:
-    default:
-        return -1;
     }
+    else if (host->io_cfg.bus_width != MMCSD_BUS_WIDTH_1)
+    {
+        return -RT_EINVAL;
+    }
+
     sdh->DMACTL |= SDH_DMACTL_DMARST_Msk | SDH_DMACTL_DMAEN_Msk;
-    while ((sdh->DMACTL & SDH_DMACTL_DMARST_Msk) == SDH_DMACTL_DMARST_Msk) { }
+    timeout = NU_SDH_POLL_TIMEOUT;
+    while (((sdh->DMACTL & SDH_DMACTL_DMARST_Msk) == SDH_DMACTL_DMARST_Msk) && (timeout-- > 0U)) { }
 
     sdh->DMACTL = SDH_DMACTL_DMAEN_Msk;
-    sdh->DMAINTSTS = SDH_DMAINTSTS_ABORTIF_Msk | SDH_DMAINTSTS_WEOTIF_Msk;  // clear all interrupt flag
+    sdh->DMAINTSTS = SDH_DMAINTSTS_ABORTIF_Msk | SDH_DMAINTSTS_WEOTIF_Msk;
 
     if (resp_type(cmd) != RESP_NONE)
     {
-        if (resp_type(cmd) == RESP_R2)
-        {
-            ctl |= SDH_CTL_R2EN_Msk;
-        }
-        else
-        {
-            ctl |= SDH_CTL_RIEN_Msk;
-        }
-        tout = 0xFFFF;
+        ctl |= (resp_type(cmd) == RESP_R2) ? SDH_CTL_R2EN_Msk : SDH_CTL_RIEN_Msk;
+        tout = 0xFFFFU;
     }
-    ctl |= ((9 << SDH_CTL_SDNWR_Pos) | (1 << SDH_CTL_BLKCNT_Pos));
+    ctl |= ((9U << SDH_CTL_SDNWR_Pos) | (1U << SDH_CTL_BLKCNT_Pos));
     ctl |= ((cmd->cmd_code << SDH_CTL_CMDCODE_Pos) | SDH_CTL_COEN_Msk);
 
-    /* Set Transfer mode regarding to data flag */
     if (data != RT_NULL)
     {
-        sdh->BLEN = data->blksize - 1;
-
-        if (data->blksize <= 0x200)
+        if ((data->blksize == 0) || (data->blksize > 0x200) || (data->blks == 0) || (data->blks >= 256))
         {
-            if (data->blks < 256)
-            {
-                ctl = (ctl & ~SDH_CTL_BLKCNT_Msk) | (data->blks << SDH_CTL_BLKCNT_Pos);
-            }
-            else
-            {
-                LOG_E("SD Max block transfer is 255!!");
-            }
+            LOG_E("SD invalid block transfer: blksize=%u, blks=%u", data->blksize, data->blks);
+            return -RT_EINVAL;
         }
 
+        sdh->BLEN = data->blksize - 1;
+        ctl = (ctl & ~SDH_CTL_BLKCNT_Msk) | (data->blks << SDH_CTL_BLKCNT_Pos);
         if (data->flags & DATA_DIR_READ)
         {
-            tout = 0xFFFFFF;
-            ctl |= SDH_CTL_DIEN_Msk; // Data-in
-            sdh->DMASA = (uint32_t)data->buf; // Read from dest
+            tout = 0xFFFFFFU;
+            ctl |= SDH_CTL_DIEN_Msk;
+            sdh->DMASA = (rt_uint32_t)data->buf;
         }
         else if (data->flags & DATA_DIR_WRITE)
         {
-            ctl |= SDH_CTL_DOEN_Msk; // Data-out
-            sdh->DMASA = (uint32_t)data->buf; // Write to dest
+            ctl |= SDH_CTL_DOEN_Msk;
+            sdh->DMASA = (rt_uint32_t)data->buf;
         }
     }
-    else if (resp_type(cmd) == RESP_R1B)
-    {
-    }
+
     SDH_CLR_INT_FLAG(sdh, SDH_INTSTS_RTOIF_Msk);
     sdh->TOUT   = tout;
-
-    /* Set argument and start a transaction. */
     sdh->CMDARG = cmd->arg;
     sdh->CTL    = ctl;
 
-    /* Wait a command done. */
-    while ((sdh->CTL & (SDH_CTL_COEN_Msk)) == SDH_CTL_COEN_Msk) { }
+    timeout = NU_SDH_POLL_TIMEOUT;
+    while (((sdh->CTL & SDH_CTL_COEN_Msk) == SDH_CTL_COEN_Msk) && (timeout-- > 0U)) { }
+    if (timeout == 0U)
+    {
+        ret = -RT_ETIMEOUT;
+        goto exit_nu_sdh_sendcmd;
+    }
 
     if (resp_type(cmd) != RESP_NONE)
     {
-        if (resp_type(cmd) == RESP_R2)
+        ret = nu_sdh_wait_response(NuSdh, sdh, cmd);
+        if (ret != RT_EOK)
         {
-            /* Wait to receive a response R2 from SD card and store the response data into DMC's Flash buffer (exclude CRC7). */
-            while (sdh->CTL & SDH_CTL_R2EN_Msk)
-            {
-                /* When get a Response timeout, break the polling. */
-                if (SDH_GET_INT_FLAG(sdh, SDH_INTSTS_RTOIF_Msk))
-                {
-                    ret = __LINE__;
-                    goto exit_nu_sdh_sendcmd;
-                }
-            }
+            goto exit_nu_sdh_sendcmd;
         }
-        else
-        {
-            /* Wait to receive a response from SD card. */
-            while ((sdh->CTL & SDH_CTL_RIEN_Msk))
-            {
-                /* When get a Response timeout, break the polling. */
-                if (SDH_GET_INT_FLAG(sdh, SDH_INTSTS_RTOIF_Msk))
-                {
-                    ret = __LINE__;
-                    goto exit_nu_sdh_sendcmd;
-                }
-            }
-            if (cmd->cmd_code == 5)
-            {
-                if ((NuSdh->u32CmdResp0 == sdh->RESP0) && (NuSdh->u32CmdResp1 == sdh->RESP1))
-                {
-                    //LOG_W("False CMD5-RESP issue occured.");
-                    ret = __LINE__;
-                    goto exit_nu_sdh_sendcmd;
-                }
-            }
-            NuSdh->u32CmdResp0 = sdh->RESP0;
-            NuSdh->u32CmdResp1 = sdh->RESP1;
-        }
-        nu_sdh_sendcmd_done(sdh, cmd);
     }
 
     if (data != RT_NULL)
     {
-        /* Wait data processing done */
-        nu_sdh_xfer_data(sdh, data);
+        ret = nu_sdh_xfer_data(sdh, data);
+        if (ret != RT_EOK)
+        {
+            goto exit_nu_sdh_sendcmd;
+        }
 
         ret = SDH_GetBusStatus(sdh, 0);
-        if (ret)
+        if (ret != RT_EOK)
         {
             LOG_E("ERROR: Busy %d", ret);
-            ret = __LINE__;
+            ret = -RT_EBUSY;
             goto exit_nu_sdh_sendcmd;
         }
     }
-    if (SDH_GET_INT_FLAG(sdh, SDH_INTSTS_CRCIF_Msk))   // Fault
+
+    ret = nu_sdh_check_crc(sdh, cmd);
+    if (ret != RT_EOK)
     {
-        uint32_t u32INTSTS = sdh->INTSTS;
-        SDH_CLR_INT_FLAG(sdh, SDH_INTSTS_CRCIF_Msk);
-        ret = __LINE__;
-
-        if ((resp_type(cmd) != RESP_R3) && (u32INTSTS & SDH_INTSTS_CRC7_Msk) == 0)      //CRC7, Ignore R3
-        {
-            LOG_E("CRC7 error! (resp_type=%d)", resp_type(cmd));
-            goto exit_nu_sdh_sendcmd;
-        }
-
-        if ((u32INTSTS & SDH_INTSTS_CRC16_Msk) == 0)   //CRC16
-        {
-            LOG_E("CRC16 error! (resp_type=%d)", resp_type(cmd));
-            goto exit_nu_sdh_sendcmd;
-        }
+        goto exit_nu_sdh_sendcmd;
     }
 
-    return 0;
+    return RT_EOK;
 
 exit_nu_sdh_sendcmd:
 
-    LOG_D("[%s %d] cmdid=%d error line=%d", __func__, __LINE__, cmd->cmd_code, ret);
+    LOG_D("[%s %d] cmdid=%d err=%d", __func__, __LINE__, cmd->cmd_code, ret);
 
     cmd->resp[0] = cmd->resp[1] = cmd->resp[2] = cmd->resp[3] = 0;
     sdh->TOUT = 0;
     SDH_Enable(sdh);
 
-    return -ret;
+    return ret;
 }
 
 /**
@@ -472,7 +500,11 @@ static void nu_sdh_request(struct rt_mmcsd_host *host, struct rt_mmcsd_req *req)
                             ((size & (SDH_ALIGN_LEN - 1)) != 0)) ? 1 : 0;
             if (IsNonaligned)
             {
-                RT_ASSERT(size <= SDH_BUFF_SIZE);
+                if (size > SDH_BUFF_SIZE)
+                {
+                    cmd->err = -RT_EINVAL;
+                    goto exit_nu_sdh_request;
+                }
                 data->buf = (rt_uint32_t *)NuSdh->cachebuf;
                 if (data->flags & DATA_DIR_WRITE)
                 {
@@ -515,7 +547,7 @@ static void nu_sdh_request(struct rt_mmcsd_host *host, struct rt_mmcsd_req *req)
         }
         else
         {
-            cmd->err = nu_sdh_sendcmd(host, cmd, NULL);
+            cmd->err = nu_sdh_sendcmd(host, cmd, RT_NULL);
         }
 
         if (resp_type(cmd) != RESP_NONE)
@@ -526,7 +558,7 @@ static void nu_sdh_request(struct rt_mmcsd_host *host, struct rt_mmcsd_req *req)
     {
         struct rt_mmcsd_cmd *stop = req->stop;
 
-        stop->err = nu_sdh_sendcmd(host, stop, NULL);
+        stop->err = nu_sdh_sendcmd(host, stop, RT_NULL);
 
         if (resp_type(stop) != RESP_NONE)
             LOG_HEX("stop->resp", 16, (void *)&stop->resp[0], 16);
@@ -588,10 +620,13 @@ static void nu_sdh_iocfg(struct rt_mmcsd_host *host, struct rt_mmcsd_io_cfg *io_
         if (clk <= 400000)
         {
             /* power ON 74 clock */
-            sdh->CTL |= SDH_CTL_CLK74OEN_Msk;
-
-            while ((sdh->CTL & SDH_CTL_CLK74OEN_Msk) == SDH_CTL_CLK74OEN_Msk)
             {
+                rt_uint32_t timeout = NU_SDH_POLL_TIMEOUT;
+
+                sdh->CTL |= SDH_CTL_CLK74OEN_Msk;
+                while (((sdh->CTL & SDH_CTL_CLK74OEN_Msk) == SDH_CTL_CLK74OEN_Msk) && (timeout-- > 0U))
+                {
+                }
             }
         }
         break;
@@ -642,8 +677,7 @@ static rt_int32_t nu_sdh_card_detect(struct rt_mmcsd_host *host)
 static void nu_sdh_isr(nu_sdh_t NuSdh)
 {
     SDH_T *sdh = (SDH_T *)NuSdh->m_module.base;
-    uint32_t isr = sdh->INTSTS;
-    rt_bool_t card_present;
+    rt_uint32_t isr = sdh->INTSTS;
 
     /* card detected */
     if (isr & SDH_INTSTS_CDIF_Msk)
@@ -661,8 +695,7 @@ static void nu_sdh_isr(nu_sdh_t NuSdh)
         {
             NuSdh->LastNotice = cur_tick;
 
-            card_present = (SDH_GetCD(sdh) ? RT_TRUE : RT_FALSE);
-            if (card_present || (NuSdh->host && NuSdh->host->card))
+            if (NuSdh->host != RT_NULL)
             {
                 mmcsd_change(NuSdh->host);
             }
@@ -693,12 +726,12 @@ void nu_sdh_irq_update(struct rt_mmcsd_host *host, rt_int32_t enable)
     if (enable)
     {
         LOG_D("Enable %s irq", NuSdh->m_module.name);
-        SDH_ENABLE_INT(sdh, SDH_INTSTS_CDIF_Msk);
+        SDH_ENABLE_INT(sdh, SDH_INTEN_CDIEN_Msk);
     }
     else
     {
         LOG_D("Disable %s irq", NuSdh->m_module.name);
-        SDH_DISABLE_INT(sdh, SDH_INTSTS_CDIF_Msk);
+        SDH_DISABLE_INT(sdh, SDH_INTEN_CDIEN_Msk);
     }
 }
 

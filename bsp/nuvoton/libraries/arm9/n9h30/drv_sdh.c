@@ -5,20 +5,20 @@
  */
 
 #include "drv_sys.h"
+#if defined(NU_SDH_HOTPLUG)
 #include <dfs_fs.h>
 #include <dfs_file.h>
 #include <unistd.h>
 #include <stdio.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
+#endif
 
 /* Defines / Macros ----------------------------------------------------------*/
 #undef LOG_TAG
 #define LOG_TAG "drv.sdh"
 #define DBG_TAG LOG_TAG
 #include "drv_log.h"
-
-#define DBG_ENABLE
 
 /* Private define ---------------------------------------------------------------*/
 
@@ -29,11 +29,11 @@
     #endif
 
     #if !defined(NU_SDH_MOUNTPOINT_SDH0)
-        #define NU_SDH_MOUNTPOINT_SDH0  NU_SDH_MOUNTPOINT_SDH0"/sd0"
+        #define NU_SDH_MOUNTPOINT_SDH0  "/sd0"
     #endif
 
     #if !defined(NU_SDH_MOUNTPOINT_SDH1)
-        #define NU_SDH_MOUNTPOINT_SDH1  NU_SDH_MOUNTPOINT_SDH0"/sd1"
+        #define NU_SDH_MOUNTPOINT_SDH1  "/sd1"
     #endif
 
 #else
@@ -87,7 +87,7 @@ enum
 #define SDH_BLOCK_SIZE   512ul
 
 #if defined(NU_SDH_HOTPLUG)
-    #define NU_SDH_TID_STACK_SIZE  1024
+    #define NU_SDH_TID_STACK_SIZE  4096
 #endif
 
 #if defined(NU_SDH_HOTPLUG)
@@ -135,8 +135,21 @@ static rt_err_t nu_sdh_init(rt_device_t dev);
 static rt_err_t nu_sdh_open(rt_device_t dev, rt_uint16_t oflag);
 static rt_err_t nu_sdh_close(rt_device_t dev);
 static rt_ssize_t nu_sdh_read(rt_device_t dev, rt_off_t pos, void *buffer, rt_size_t blk_nb);
+static rt_ssize_t nu_sdh_write(rt_device_t dev, rt_off_t pos, const void *buffer, rt_size_t blk_nb);
 static rt_err_t nu_sdh_control(rt_device_t dev, int cmd, void *args);
 static int rt_hw_sdh_init(void);
+
+#ifdef RT_USING_DEVICE_OPS
+static const struct rt_device_ops nu_sdh_ops =
+{
+    .init    = nu_sdh_init,
+    .open    = nu_sdh_open,
+    .close   = nu_sdh_close,
+    .read    = nu_sdh_read,
+    .write   = nu_sdh_write,
+    .control = nu_sdh_control,
+};
+#endif
 
 #if defined(NU_SDH_HOTPLUG)
     static rt_bool_t nu_sdh_hotplug_is_mounted(const char *mounting_path);
@@ -171,6 +184,7 @@ static struct nu_sdh nu_sdh_arr [] =
         .name = "emmc",
 #if defined(NU_SDH_HOTPLUG)
         .mounted_point = NU_SDH_MOUNTPOINT_EMMC,
+        .card_detected_event = NU_SDH_CARD_DETECTED_EMMC,
 #endif
         .irqn = IRQ_FMI,
         .base = SDH0,
@@ -178,7 +192,6 @@ static struct nu_sdh nu_sdh_arr [] =
         .rstidx = FMIRST,
         .clkidx = EMMCCKEN,
         .info = &EMMC,
-        .card_detected_event = NU_SDH_CARD_DETECTED_EMMC,
     },
 #endif
 
@@ -187,6 +200,7 @@ static struct nu_sdh nu_sdh_arr [] =
         .name = "sdh0",
 #if defined(NU_SDH_HOTPLUG)
         .mounted_point = NU_SDH_MOUNTPOINT_SDH0,
+        .card_detected_event = NU_SDH_CARD_DETECTED_SD0,
 #endif
         .irqn = IRQ_SDH,
         .base = SDH1,
@@ -194,7 +208,6 @@ static struct nu_sdh nu_sdh_arr [] =
         .rstidx = SDIORST,
         .clkidx = SDHCKEN,
         .info = &SD0,
-        .card_detected_event = NU_SDH_CARD_DETECTED_SD0,
     },
 #endif
 
@@ -203,6 +216,7 @@ static struct nu_sdh nu_sdh_arr [] =
         .name = "sdh1",
 #if defined(NU_SDH_HOTPLUG)
         .mounted_point = NU_SDH_MOUNTPOINT_SDH1,
+        .card_detected_event = NU_SDH_CARD_DETECTED_SD1,
 #endif
         .base = SDH1,
         .card_num = SD_PORT1,
@@ -216,11 +230,12 @@ static struct nu_sdh nu_sdh_arr [] =
         .clkidx = SDHCKEN,
 #endif
         .info = &SD1,
-        .card_detected_event = NU_SDH_CARD_DETECTED_SD1,
     },
 #endif
 }; /* struct nu_sdh nu_sdh_arr [] */
+#if defined(NU_SDH_HOTPLUG)
 static struct rt_event sdh_event;
+#endif
 
 static void SDH_IRQHandler(int vector, void *param)
 {
@@ -234,10 +249,12 @@ static void SDH_IRQHandler(int vector, void *param)
         pSD = &SD1;
 #endif
 
-    // FMI data abort interrupt
+    /* FMI data abort interrupt */
     if (sdh_base->GINTSTS & SDH_GINTSTS_DTAIF_Msk)
     {
-        /* ResetAllEngine() */
+        /* Clear DMA abort status and reset controller. */
+        sdh_base->DMAINTSTS = SDH_DMAINTSTS_ABORTIF_Msk;
+        sdh_base->DMACTL |= SDH_DMACTL_DMARST_Msk;
         sdh_base->GCTL |= SDH_GCTL_GCTLRST_Msk;
     }
 
@@ -293,13 +310,13 @@ static void SDH_IRQHandler(int vector, void *param)
     /* Data-in timeout */
     if (isr & SDH_INTSTS_DITOIF_Msk)
     {
-        sdh_base->INTSTS |= SDH_INTSTS_DITOIF_Msk;
+        SDH_CLR_INT_FLAG(sdh_base, SDH_INTSTS_DITOIF_Msk);
     }
 
     /* Response-in timeout interrupt */
     if (isr & SDH_INTSTS_RTOIF_Msk)
     {
-        sdh_base->INTSTS |= SDH_INTSTS_RTOIF_Msk;
+        SDH_CLR_INT_FLAG(sdh_base, SDH_INTSTS_RTOIF_Msk);
     }
 }
 
@@ -321,8 +338,8 @@ static rt_err_t nu_sdh_open(rt_device_t dev, rt_uint16_t oflag)
     {
         result = rt_mutex_take(&g_shared_lock, RT_WAITING_FOREVER);
         RT_ASSERT(result == RT_EOK);
+        SDH_CardSelect(sdh->base, sdh->info, sdh->card_num);
     }
-    SDH_CardSelect(sdh->base, sdh->info, sdh->card_num);
 #endif
 
     if (SDH_Probe(sdh->base, sdh->info, sdh->card_num) == 0)
@@ -351,27 +368,32 @@ static rt_err_t nu_sdh_close(rt_device_t dev)
 
 static rt_ssize_t nu_sdh_read(rt_device_t dev, rt_off_t pos, void *buffer, rt_size_t blk_nb)
 {
-    rt_err_t result = RT_ERROR;
+    rt_err_t result = -RT_ERROR;
     rt_uint32_t ret = 0;
     nu_sdh_t sdh = (nu_sdh_t)dev;
 
     RT_ASSERT(dev);
     RT_ASSERT(buffer);
 
+    if (blk_nb == 0)
+    {
+        return 0;
+    }
+
 #if defined(NU_SDH_SHARED)
     if (sdh->base == SDH1)
     {
         result = rt_mutex_take(&g_shared_lock, RT_WAITING_FOREVER);
         RT_ASSERT(result == RT_EOK);
+        SDH_CardSelect(sdh->base, sdh->info, sdh->card_num);
     }
-    SDH_CardSelect(sdh->base, sdh->info, sdh->card_num);
 #endif
 
     result = rt_sem_take(&sdh->lock, RT_WAITING_FOREVER);
     RT_ASSERT(result == RT_EOK);
 
-    /* Check alignment. */
-    if (((uint32_t)buffer & 0x03) != 0)
+    /* Check cache-line (32-byte) alignment for direct DMA. */
+    if (((rt_uint32_t)buffer & (CACHE_LINE_SIZE - 1U)) != 0U)
     {
         /* Non-aligned. */
         uint32_t i;
@@ -379,6 +401,9 @@ static rt_ssize_t nu_sdh_read(rt_device_t dev, rt_off_t pos, void *buffer, rt_si
 
         for (i = 0; i < blk_nb; i++)
         {
+#if defined(RT_USING_CACHE)
+            rt_hw_cpu_dcache_ops(RT_HW_CACHE_INVALIDATE, (void *)&sdh->pbuf[0], (int)(SDH_BLOCK_SIZE));
+#endif
             /* Read to temp buffer from specified sector. */
             ret = SDH_Read(sdh->base, sdh->info, (uint8_t *)((uint32_t)&sdh->pbuf[0] | NONCACHEABLE), pos, 1);
             if (ret != Successful)
@@ -388,7 +413,7 @@ static rt_ssize_t nu_sdh_read(rt_device_t dev, rt_off_t pos, void *buffer, rt_si
             rt_hw_cpu_dcache_ops(RT_HW_CACHE_INVALIDATE, (void *)&sdh->pbuf[0], (int)(SDH_BLOCK_SIZE));
 #endif
             /* Move to user's buffer */
-            memcpy((void *)copy_buffer, (void *)&sdh->pbuf[0], SDH_BLOCK_SIZE);
+            rt_memcpy((void *)copy_buffer, (void *)&sdh->pbuf[0], SDH_BLOCK_SIZE);
 
             pos ++;
             copy_buffer += SDH_BLOCK_SIZE;
@@ -396,13 +421,16 @@ static rt_ssize_t nu_sdh_read(rt_device_t dev, rt_off_t pos, void *buffer, rt_si
     }
     else
     {
-
 #if defined(RT_USING_CACHE)
         rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH | RT_HW_CACHE_INVALIDATE, (void *)buffer, (int)(SDH_BLOCK_SIZE * blk_nb));
 #endif
 
         /* Read to user's buffer from specified sector. */
         ret = SDH_Read(sdh->base, sdh->info, (uint8_t *)((uint32_t)buffer | NONCACHEABLE), pos, blk_nb);
+
+#if defined(RT_USING_CACHE)
+        rt_hw_cpu_dcache_ops(RT_HW_CACHE_INVALIDATE, (void *)buffer, (int)(SDH_BLOCK_SIZE * blk_nb));
+#endif
     }
 
 exit_nu_sdh_read:
@@ -425,38 +453,43 @@ exit_nu_sdh_read:
 
 static rt_ssize_t nu_sdh_write(rt_device_t dev, rt_off_t pos, const void *buffer, rt_size_t blk_nb)
 {
-    rt_err_t result = RT_ERROR;
+    rt_err_t result = -RT_ERROR;
     rt_uint32_t ret = 0;
     nu_sdh_t sdh = (nu_sdh_t)dev;
 
     RT_ASSERT(dev != RT_NULL);
     RT_ASSERT(buffer != RT_NULL);
 
+    if (blk_nb == 0)
+    {
+        return 0;
+    }
+
 #if defined(NU_SDH_SHARED)
     if (sdh->base == SDH1)
     {
         result = rt_mutex_take(&g_shared_lock, RT_WAITING_FOREVER);
         RT_ASSERT(result == RT_EOK);
+        SDH_CardSelect(sdh->base, sdh->info, sdh->card_num);
     }
-    SDH_CardSelect(sdh->base, sdh->info, sdh->card_num);
 #endif
 
     result = rt_sem_take(&sdh->lock, RT_WAITING_FOREVER);
     RT_ASSERT(result == RT_EOK);
 
-    /* Check alignment. */
-    if (((uint32_t)buffer & 0x03) != 0)
+    /* Check cache-line (32-byte) alignment for direct DMA. */
+    if (((rt_uint32_t)buffer & (CACHE_LINE_SIZE - 1U)) != 0U)
     {
         /* Non-aligned. */
         uint32_t i;
-        uint8_t *copy_buffer = (uint8_t *)buffer;
+        const uint8_t *copy_buffer = (const uint8_t *)buffer;
 
         for (i = 0; i < blk_nb; i++)
         {
-            memcpy((void *)&sdh->pbuf[0], copy_buffer, SDH_BLOCK_SIZE);
+            rt_memcpy((void *)&sdh->pbuf[0], copy_buffer, SDH_BLOCK_SIZE);
 
 #if defined(RT_USING_CACHE)
-            rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH | RT_HW_CACHE_INVALIDATE, (void *)&sdh->pbuf[0], (int)(SDH_BLOCK_SIZE));
+            rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, (void *)&sdh->pbuf[0], (int)(SDH_BLOCK_SIZE));
 #endif
 
             ret = SDH_Write(sdh->base, sdh->info, (uint8_t *)((uint32_t)&sdh->pbuf[0] | NONCACHEABLE), pos, 1);
@@ -470,7 +503,7 @@ static rt_ssize_t nu_sdh_write(rt_device_t dev, rt_off_t pos, const void *buffer
     else
     {
 #if defined(RT_USING_CACHE)
-        rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH | RT_HW_CACHE_INVALIDATE, (void *)buffer, (int)(SDH_BLOCK_SIZE * blk_nb));
+        rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, (void *)buffer, (int)(SDH_BLOCK_SIZE * blk_nb));
 #endif
 
         /* Write to device directly. */
@@ -503,18 +536,18 @@ static rt_err_t nu_sdh_control(rt_device_t dev, int cmd, void *args)
     if (cmd == RT_DEVICE_CTRL_BLK_GETGEOME)
     {
         SDH_INFO_T *sdh_info = sdh->info;
+        struct rt_device_blk_geometry *geometry = (struct rt_device_blk_geometry *)args;
 
-        struct rt_device_blk_geometry *geometry;
-
-        geometry = (struct rt_device_blk_geometry *)args;
-        if (geometry == RT_NULL) return -RT_ERROR;
+        if (geometry == RT_NULL)
+            return -RT_EINVAL;
 
         geometry->bytes_per_sector = sdh_info->sectorSize;
         geometry->block_size = sdh_info->sectorSize;
         geometry->sector_count = sdh_info->totalSectorN;
+        return RT_EOK;
     }
 
-    return RT_EOK;
+    return -RT_ENOSYS;
 }
 
 static int rt_hw_sdh_init(void)
@@ -523,8 +556,10 @@ static int rt_hw_sdh_init(void)
     rt_err_t ret = RT_EOK;
     rt_uint32_t flags = RT_DEVICE_FLAG_RDWR | RT_DEVICE_FLAG_REMOVABLE | RT_DEVICE_FLAG_STANDALONE;
 
+#if defined(NU_SDH_HOTPLUG)
     ret = rt_event_init(&sdh_event, "sdh_event", RT_IPC_FLAG_FIFO);
     RT_ASSERT(ret == RT_EOK);
+#endif
 
 #if defined(NU_SDH_SHARED)
     ret = rt_mutex_init(&g_shared_lock, "sdh_share_lock", RT_IPC_FLAG_PRIO);
@@ -539,13 +574,17 @@ static int rt_hw_sdh_init(void)
     for (i = (SDH_START + 1); i < SDH_CNT; i++)
     {
         /* Register sdcard device */
-        nu_sdh_arr[i].dev.type  = RT_Device_Class_Block;
-        nu_sdh_arr[i].dev.init  = nu_sdh_init;
-        nu_sdh_arr[i].dev.open  = nu_sdh_open;
-        nu_sdh_arr[i].dev.close = nu_sdh_close;
-        nu_sdh_arr[i].dev.read  = nu_sdh_read;
-        nu_sdh_arr[i].dev.write = nu_sdh_write;
+        nu_sdh_arr[i].dev.type = RT_Device_Class_Block;
+#ifdef RT_USING_DEVICE_OPS
+        nu_sdh_arr[i].dev.ops = &nu_sdh_ops;
+#else
+        nu_sdh_arr[i].dev.init    = nu_sdh_init;
+        nu_sdh_arr[i].dev.open    = nu_sdh_open;
+        nu_sdh_arr[i].dev.close   = nu_sdh_close;
+        nu_sdh_arr[i].dev.read    = nu_sdh_read;
+        nu_sdh_arr[i].dev.write   = nu_sdh_write;
         nu_sdh_arr[i].dev.control = nu_sdh_control;
+#endif
 
         /* Private */
         nu_sdh_arr[i].dev.user_data = (void *)&nu_sdh_arr[i];
@@ -590,7 +629,7 @@ static rt_bool_t nu_sdh_hotplug_is_mounted(const char *mounting_path)
     {
         goto exit_nu_sdh_hotplug_is_mounted;
     }
-    else if (!rt_memcmp(psFS->path, mounting_path, rt_strlen(mounting_path)))
+    else if (rt_strcmp(psFS->path, mounting_path) == 0)
     {
         ret = RT_TRUE;
     }
@@ -660,30 +699,22 @@ exit_nu_sdh_hotplug_mount:
 
 static rt_err_t nu_sdh_hotplug_unmount(nu_sdh_t sdh)
 {
-    rt_err_t ret = -RT_ERROR;
+    rt_err_t ret = RT_EOK;
 
-    /* Due to file handgle still is opening, it will get a hang when call un-mount action. */
-    if (0)
+    if (nu_sdh_hotplug_is_mounted(sdh->mounted_point) == RT_FALSE)
     {
-        if (nu_sdh_hotplug_is_mounted(sdh->mounted_point) == RT_FALSE)
-        {
-            ret = RT_EOK;
-            goto exit_nu_sdh_hotplug_unmount;
-        }
-
-        ret = dfs_unmount(sdh->mounted_point);
-        if (ret != RT_EOK)
-        {
-            LOG_E("Failed to unmount %s.", sdh->mounted_point);
-        }
-        else
-        {
-            LOG_I("Succeed to unmount %s.", sdh->mounted_point);
-            ret = RT_EOK;
-        }
+        return RT_EOK;
     }
 
-exit_nu_sdh_hotplug_unmount:
+    ret = dfs_unmount(sdh->mounted_point);
+    if (ret != RT_EOK)
+    {
+        LOG_E("Failed to unmount %s.", sdh->mounted_point);
+    }
+    else
+    {
+        LOG_I("Succeed to unmount %s.", sdh->mounted_point);
+    }
 
     return ret;
 }
@@ -693,79 +724,75 @@ static void nu_card_detector(nu_sdh_t sdh)
     SDH_T *sdh_base = sdh->base;
     uint32_t u32INTSTS_CDSTS_Msk = (sdh->card_num == SD_PORT0) ? SDH_INTSTS_CDSTS_Msk : SDH_INTSTS_CDSTS1_Msk;
     unsigned int volatile isr;
+    rt_bool_t card_inserted;
+    rt_bool_t need_mount = RT_FALSE;
+    rt_bool_t need_unmount = RT_FALSE;
+    rt_err_t result;
+
+    /* Acquire locks in consistent order: g_shared_lock -> sdh->lock. */
+#if defined(NU_SDH_SHARED)
+    if (sdh_base == SDH1)
+    {
+        result = rt_mutex_take(&g_shared_lock, RT_WAITING_FOREVER);
+        RT_ASSERT(result == RT_EOK);
+        SDH_CardSelect(sdh->base, sdh->info, sdh->card_num);
+    }
+#endif
+
+    result = rt_sem_take(&sdh->lock, RT_WAITING_FOREVER);
+    RT_ASSERT(result == RT_EOK);
 
 #if (NU_SDH_CARD_DETECTION == CardDetect_From_DAT3)
-    if (!SDH_CardDetection(sdh_base, sdh->info, sdh->card_num))
-    {
+    card_inserted = SDH_CardDetection(sdh_base, sdh->info, sdh->card_num) ? RT_TRUE : RT_FALSE;
 #else
     isr = sdh_base->INTSTS;
-    if (isr & u32INTSTS_CDSTS_Msk)
-    {
+    card_inserted = (isr & u32INTSTS_CDSTS_Msk) ? RT_FALSE : RT_TRUE;
 #endif
+
+    if (!card_inserted)
+    {
         /* Card removed */
         sdh->info->IsCardInsert = FALSE;
         rt_memset((void *)sdh->info, 0, sizeof(SDH_INFO_T));
+        if (sdh->IsCardMounted)
+        {
+            need_unmount = RT_TRUE;
+            sdh->IsCardMounted = 0;
+        }
     }
     else
     {
         /* Card inserted */
         sdh->info->IsCardInsert = TRUE;
-    }
-
-    rt_err_t result = rt_sem_take(&sdh->lock, RT_WAITING_FOREVER);
-    RT_ASSERT(result == RT_EOK);
-
-    if (!sdh->info->IsCardInsert)
-    {
-        if (sdh->IsCardMounted)
-        {
-            result = rt_sem_release(&sdh->lock);
-            RT_ASSERT(result == RT_EOK);
-
-            nu_sdh_hotplug_unmount(sdh);
-            sdh->IsCardMounted = 0;
-            return;
-        }
-    }
-    else
-    {
         if (!sdh->IsCardMounted)
         {
-#if defined(NU_SDH_SHARED)
-            if (sdh_base == SDH1)
-            {
-                rt_err_t result = rt_mutex_take(&g_shared_lock, RT_WAITING_FOREVER);
-                RT_ASSERT(result == RT_EOK);
-            }
-            SDH_CardSelect(sdh->base, sdh->info, sdh->card_num);
-#endif
             SDH_Open(sdh_base, sdh->info, NU_SDH_CARD_DETECTION | sdh->card_num);
             if (!SDH_Probe(sdh_base, sdh->info, sdh->card_num))
             {
-                /* Card inserted */
                 sdh->info->IsCardInsert = TRUE;
-
-#if defined(NU_SDH_SHARED)
-                if (sdh_base == SDH1)
-                {
-                    rt_mutex_release(&g_shared_lock);
-                }
-#endif
-                result = rt_sem_release(&sdh->lock);
-                RT_ASSERT(result == RT_EOK);
-
-                sdh->IsCardMounted = (nu_sdh_hotplug_mount(sdh) == RT_EOK) ? 1 : 0 ;
-
-                return;
+                need_mount = RT_TRUE;
             }
-
-        } //if (!sdh->IsCardMounted)
+        }
     }
 
     result = rt_sem_release(&sdh->lock);
     RT_ASSERT(result == RT_EOK);
 
-    return;
+#if defined(NU_SDH_SHARED)
+    if (sdh_base == SDH1)
+    {
+        rt_mutex_release(&g_shared_lock);
+    }
+#endif
+
+    if (need_unmount)
+    {
+        nu_sdh_hotplug_unmount(sdh);
+    }
+    else if (need_mount)
+    {
+        sdh->IsCardMounted = (nu_sdh_hotplug_mount(sdh) == RT_EOK) ? 1 : 0;
+    }
 }
 
 static void sdh_hotplugger(void *param)
@@ -775,21 +802,23 @@ static void sdh_hotplugger(void *param)
 
     for (i = (SDH_START + 1); i < SDH_CNT; i++)
     {
+        rt_bool_t probed = RT_FALSE;
+
         nu_sdh_arr[i].IsCardMounted = 0;
 #if defined(NU_SDH_SHARED)
         if (nu_sdh_arr[i].base == SDH1)
         {
             rt_err_t result = rt_mutex_take(&g_shared_lock, RT_WAITING_FOREVER);
             RT_ASSERT(result == RT_EOK);
+            SDH_CardSelect(nu_sdh_arr[i].base, nu_sdh_arr[i].info, nu_sdh_arr[i].card_num);
         }
-        SDH_CardSelect(nu_sdh_arr[i].base, nu_sdh_arr[i].info, nu_sdh_arr[i].card_num);
 #endif
         /* Try to detect SD card on selected port. */
         SDH_Open(nu_sdh_arr[i].base, nu_sdh_arr[i].info, NU_SDH_CARD_DETECTION | nu_sdh_arr[i].card_num);
         if (!SDH_Probe(nu_sdh_arr[i].base, nu_sdh_arr[i].info, nu_sdh_arr[i].card_num) &&
                 nu_sdh_arr[i].info->IsCardInsert)
         {
-            nu_sdh_arr[i].IsCardMounted = (nu_sdh_hotplug_mount(&nu_sdh_arr[i]) == RT_EOK) ? 1 : 0 ;
+            probed = RT_TRUE;
         }
 
 #if defined(NU_SDH_SHARED)
@@ -798,6 +827,11 @@ static void sdh_hotplugger(void *param)
             rt_mutex_release(&g_shared_lock);
         }
 #endif
+
+        if (probed)
+        {
+            nu_sdh_arr[i].IsCardMounted = (nu_sdh_hotplug_mount(&nu_sdh_arr[i]) == RT_EOK) ? 1 : 0;
+        }
     }
 
     while (1)
@@ -815,29 +849,25 @@ static void sdh_hotplugger(void *param)
         {
             /* Debounce */
             rt_thread_mdelay(500);
-            switch (e)
-            {
 #if defined(BSP_USING_EMMC)
-            case NU_SDH_CARD_DETECTED_EMMC:
+            if (e & NU_SDH_CARD_DETECTED_EMMC)
+            {
                 nu_card_detector(&nu_sdh_arr[EMMC_IDX]);
-                break;
+            }
 #endif
 #if defined(BSP_USING_SDH0)
-            case NU_SDH_CARD_DETECTED_SD0:
+            if (e & NU_SDH_CARD_DETECTED_SD0)
+            {
                 nu_card_detector(&nu_sdh_arr[SDH0_IDX]);
-                break;
+            }
 #endif
 #if defined(BSP_USING_SDH1)
-            case NU_SDH_CARD_DETECTED_SD1:
+            if (e & NU_SDH_CARD_DETECTED_SD1)
+            {
                 nu_card_detector(&nu_sdh_arr[SDH1_IDX]);
-                break;
+            }
 #endif
-            default:
-                break;
-
-            } //switch(e)
-
-        } //if
+        }
 #if (NU_SDH_CARD_DETECTION == CardDetect_From_DAT3)
         else
         {
@@ -851,7 +881,7 @@ static void sdh_hotplugger(void *param)
     } /* while(1) */
 }
 
-int mnt_init_sdcard_hotplug(void)
+static int mnt_init_sdcard_hotplug(void)
 {
     rt_err_t ret = RT_EOK;
 

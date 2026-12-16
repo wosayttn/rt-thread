@@ -2,7 +2,7 @@ import os
 
 # toolchains options
 ARCH='arm'
-CPU='cortex-m33'
+CPU='armv8-m'
 CROSS_TOOL='gcc'
 
 if os.getenv('RTT_CC'):

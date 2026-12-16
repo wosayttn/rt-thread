@@ -19,6 +19,8 @@ SECTIONS
   {
     __Vectors = .;
     KEEP(*(.vectors))
+    KEEP(*(CLINFO))
+    *custom_loader.o(.text* .rodata*)
     *startup_*.o(.text*)
 
     *(.text*)

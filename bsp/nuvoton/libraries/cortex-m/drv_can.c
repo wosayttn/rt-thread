@@ -5,10 +5,6 @@
  */
 
 /* Includes ------------------------------------------------------------------*/
-#include <rtthread.h>
-
-#include <rtdevice.h>
-#include <rthw.h>
 #include "drv_sys.h"
 
 /* Defines / Macros ----------------------------------------------------------*/
@@ -72,8 +68,8 @@ struct nu_can
     char *name;
     CAN_T *base;
     IRQn_Type irqn;
-    uint32_t rstidx;
-    uint32_t int_flag;
+    rt_uint32_t rstidx;
+    rt_uint32_t int_flag;
 };
 typedef struct nu_can *nu_can_t;
 
@@ -127,7 +123,7 @@ static void nu_can_isr(nu_can_t psNuCAN)
     CAN_T *base = psNuCAN->base;
 
     /* Get interrupt event */
-    uint32_t u32IIDRstatus = CAN_GET_INT_PENDING_STATUS(base) & CAN_IIDR_INTID_Msk;
+    rt_uint32_t u32IIDRstatus = CAN_GET_INT_PENDING_STATUS(base) & CAN_IIDR_INTID_Msk;
 
     /* Check Status Interrupt Flag (Error status Int and Status change Int) */
     if (u32IIDRstatus == 0x00008000)
@@ -155,24 +151,11 @@ static void nu_can_isr(nu_can_t psNuCAN)
 #endif
         }
 
-        /* Error Status interrupt */
-        if (base->STATUS & CAN_STATUS_EWARN_Msk)
-        {
-            LOG_W("[%s] EWARN INT", psNuCAN->name);
-        }
-
         if (base->STATUS & CAN_STATUS_BOFF_Msk)
         {
-            LOG_W("[%s] BUSOFF INT", psNuCAN->name);
-
             /* To release busoff pin */
             CAN_EnterInitMode(base, CAN_CON_INIT_Msk | CAN_CON_CCE_Msk);
             CAN_LeaveInitMode(base);
-        }
-
-        if (base->STATUS & CAN_STATUS_LEC_Msk)
-        {
-            LOG_D("[%s] Last Error Code %03x", psNuCAN->name, base->STATUS & CAN_STATUS_LEC_Msk);
         }
     }
 #ifdef RT_CAN_USING_HDR
@@ -185,7 +168,8 @@ static void nu_can_isr(nu_can_t psNuCAN)
             /* Message RAM 0~RX_MSG_ID_INDEX for CAN Tx using */
             rt_hw_can_isr(&psNuCAN->dev, RT_CAN_EVENT_TX_DONE);
         }
-        else if (psNuCAN->int_flag & RT_DEVICE_FLAG_INT_RX)
+        else if ((psNuCAN->int_flag & RT_DEVICE_FLAG_INT_RX) &&
+                 (u32IIDRstatus > RX_MSG_ID_INDEX))
         {
             /* Message RAM RX_MSG_ID_INDEX~31 for CAN Rx using */
             rt_hw_can_isr(&psNuCAN->dev, (RT_CAN_EVENT_RX_IND | ((u32IIDRstatus - 1) << 8)));
@@ -197,35 +181,26 @@ static void nu_can_isr(nu_can_t psNuCAN)
 
 static void nu_can_ie(nu_can_t psNuCAN)
 {
-    uint32_t u32CanIE = CAN_CON_IE_Msk;
+    rt_uint32_t u32CanIE = 0;
 
     if (psNuCAN->int_flag & (RT_DEVICE_FLAG_INT_RX | RT_DEVICE_FLAG_INT_TX))
     {
         u32CanIE |= CAN_CON_SIE_Msk;
-    }
-    else
-    {
-        u32CanIE &= ~CAN_CON_SIE_Msk;
     }
 
     if (psNuCAN->int_flag & RT_DEVICE_CAN_INT_ERR)
     {
         u32CanIE |= CAN_CON_EIE_Msk;
     }
-    else
-    {
-        u32CanIE &= ~CAN_CON_EIE_Msk;
-    }
 
-    if (u32CanIE & (CAN_CON_SIE_Msk | CAN_CON_EIE_Msk))
+    CAN_DisableInt(psNuCAN->base, CAN_CON_IE_Msk | CAN_CON_SIE_Msk | CAN_CON_EIE_Msk);
+    if (u32CanIE != 0)
     {
-        CAN_EnableInt(psNuCAN->base, u32CanIE);
+        CAN_EnableInt(psNuCAN->base, CAN_CON_IE_Msk | u32CanIE);
         NVIC_EnableIRQ(psNuCAN->irqn);
     }
     else
     {
-        u32CanIE |= (CAN_CON_IE_Msk | CAN_CON_SIE_Msk);
-        CAN_DisableInt(psNuCAN->base, u32CanIE);
         NVIC_DisableIRQ(psNuCAN->irqn);
     }
 }
@@ -233,7 +208,7 @@ static void nu_can_ie(nu_can_t psNuCAN)
 static rt_err_t nu_can_configure(struct rt_can_device *can, struct can_configure *cfg)
 {
     nu_can_t psNuCAN = (nu_can_t)can;
-    uint32_t u32CANMode;
+    rt_uint32_t u32CANMode;
 
     RT_ASSERT(can);
     RT_ASSERT(cfg);
@@ -293,33 +268,51 @@ static rt_err_t nu_can_control(struct rt_can_device *can, int cmd, void *arg)
     switch (cmd)
     {
     case RT_DEVICE_CTRL_SET_INT:
+    {
+        rt_base_t level = rt_hw_interrupt_disable();
         psNuCAN->int_flag |= argval;
         nu_can_ie(psNuCAN);
+        rt_hw_interrupt_enable(level);
         break;
+    }
 
     case RT_DEVICE_CTRL_CLR_INT:
+    {
+        rt_base_t level = rt_hw_interrupt_disable();
         psNuCAN->int_flag &= ~argval;
         nu_can_ie(psNuCAN);
+        rt_hw_interrupt_enable(level);
         break;
+    }
 
     case RT_CAN_CMD_SET_FILTER:
     {
         struct rt_can_filter_config *filter_cfg = (struct rt_can_filter_config *)arg;
 
-        for (int i = 0; i < filter_cfg->count; i++)
+        if ((filter_cfg == RT_NULL) || ((filter_cfg->count > 0) && (filter_cfg->items == RT_NULL)))
         {
+            return -RT_EINVAL;
+        }
+
+        for (rt_uint32_t i = 0; i < filter_cfg->count; i++)
+        {
+            rt_int32_t bank = (filter_cfg->items[i].hdr_bank >= 0) ? filter_cfg->items[i].hdr_bank : (rt_int32_t)i;
+            if ((bank < 0) || (bank >= (32 - RX_MSG_ID_INDEX)))
+            {
+                return -RT_EINVAL;
+            }
             if (filter_cfg->items[i].mode == 1)
             {
-                if (CAN_SetRxMsgObjAndMsk(psNuCAN->base, MSG(filter_cfg->items[i].hdr_bank + RX_MSG_ID_INDEX), filter_cfg->items[i].ide, filter_cfg->items[i].id, filter_cfg->items[i].mask, FALSE) == FALSE)
+                if (CAN_SetRxMsgObjAndMsk(psNuCAN->base, MSG(bank + RX_MSG_ID_INDEX), filter_cfg->items[i].ide, filter_cfg->items[i].id, filter_cfg->items[i].mask, FALSE) == FALSE)
                 {
-                    return -(RT_ERROR);
+                    return -RT_ERROR;
                 }
             }
             else
             {
-                if (CAN_SetRxMsgAndMsk(psNuCAN->base, MSG(filter_cfg->items[i].hdr_bank + RX_MSG_ID_INDEX), filter_cfg->items[i].ide, filter_cfg->items[i].id, filter_cfg->items[i].mask) == FALSE)
+                if (CAN_SetRxMsgAndMsk(psNuCAN->base, MSG(bank + RX_MSG_ID_INDEX), filter_cfg->items[i].ide, filter_cfg->items[i].id, filter_cfg->items[i].mask) == FALSE)
                 {
-                    return -(RT_ERROR);
+                    return -RT_ERROR;
                 }
             }
         }
@@ -364,7 +357,7 @@ static rt_err_t nu_can_control(struct rt_can_device *can, int cmd, void *arg)
         }
         else
         {
-            return -(RT_ERROR);
+            return -RT_ERROR;
         }
     }
     break;
@@ -373,7 +366,7 @@ static rt_err_t nu_can_control(struct rt_can_device *can, int cmd, void *arg)
         if (argval != RT_CAN_MODE_PRIV &&
                 argval != RT_CAN_MODE_NOPRIV)
         {
-            return -(RT_ERROR);
+            return -RT_ERROR;
         }
         if (argval != can->config.privmode)
         {
@@ -382,23 +375,38 @@ static rt_err_t nu_can_control(struct rt_can_device *can, int cmd, void *arg)
         }
         break;
 
+    case RT_CAN_CMD_START:
+        if (argval)
+        {
+            return nu_can_configure(can, &can->config);
+        }
+        else
+        {
+            CAN_Close(psNuCAN->base);
+        }
+        break;
+
     case RT_CAN_CMD_GET_STATUS:
     {
         rt_uint32_t errtype = psNuCAN->base->ERR;
+        rt_uint32_t status = psNuCAN->base->STATUS;
 
-        RT_ASSERT(arg);
+        if (arg == RT_NULL)
+        {
+            return -RT_EINVAL;
+        }
 
-        can->status.rcverrcnt = (errtype >> 8);
-        can->status.snderrcnt = (errtype & 0xFF);
-        can->status.lasterrtype = CAN_GET_INT_STATUS(psNuCAN->base) & 0x8000;
-        can->status.errcode = CAN_GET_INT_STATUS(psNuCAN->base) & 0x07;
+        can->status.rcverrcnt = (errtype & CAN_ERR_REC_Msk) >> CAN_ERR_REC_Pos;
+        can->status.snderrcnt = (errtype & CAN_ERR_TEC_Msk) >> CAN_ERR_TEC_Pos;
+        can->status.lasterrtype = status & CAN_STATUS_LEC_Msk;
+        can->status.errcode = status & CAN_STATUS_LEC_Msk;
 
         rt_memcpy(arg, &can->status, sizeof(struct rt_can_status));
     }
     break;
 
     default:
-        return -(RT_EINVAL);
+        return -RT_EINVAL;
     }
 
     return RT_EOK;
@@ -452,13 +460,9 @@ static rt_ssize_t nu_can_sendmsg(struct rt_can_device *can, const void *buf, rt_
         goto exit_nu_can_sendmsg;
     }
 
-    if (pmsg->data && pmsg->len)
+    if (pmsg->len > 0)
     {
         rt_memcpy(&tMsg.Data[0], pmsg->data, pmsg->len);
-    }
-    else
-    {
-        goto exit_nu_can_sendmsg;
     }
 
     if (CAN_Transmit(psNuCAN->base, MSG(boxno), &tMsg) == FALSE)
@@ -491,8 +495,11 @@ static rt_ssize_t nu_can_recvmsg(struct rt_can_device *can, void *buf, rt_uint32
     }
 
 #ifdef RT_CAN_USING_HDR
-    pmsg->hdr_index = boxno - RX_MSG_ID_INDEX;
-    can->hdr[pmsg->hdr_index].connected = 1;
+    pmsg->hdr_index = (rt_int32_t)boxno - RX_MSG_ID_INDEX;
+    if ((can->hdr != RT_NULL) && (pmsg->hdr_index >= 0) && (pmsg->hdr_index < (rt_int32_t)can->config.maxhdr))
+    {
+        can->hdr[pmsg->hdr_index].connected = 1;
+    }
 #endif
 
     pmsg->ide = (tMsg.IdType == CAN_STD_ID) ? RT_CAN_STDID : RT_CAN_EXTID;
@@ -522,7 +529,7 @@ static int rt_hw_can_init(void)
 #ifdef RT_CAN_USING_HDR
         nu_can_arr[i].dev.config.maxhdr = RT_CANMSG_BOX_SZ;
 #endif
-        ret = rt_hw_can_register(&nu_can_arr[i].dev, nu_can_arr[i].name, &nu_can_ops, NULL);
+        ret = rt_hw_can_register(&nu_can_arr[i].dev, nu_can_arr[i].name, &nu_can_ops, RT_NULL);
         RT_ASSERT(ret == RT_EOK);
     }
 

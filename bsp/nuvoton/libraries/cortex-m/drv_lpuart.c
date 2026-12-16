@@ -5,17 +5,11 @@
  */
 
 /* Includes ------------------------------------------------------------------*/
-#include <rtconfig.h>
-
-#if defined(BSP_USING_LPUART) && defined(RT_USING_SERIAL)
-
-#include "NuMicro.h"
+#include "drv_sys.h"
 #include "drv_uart.h"
 #if defined(RT_SERIAL_USING_DMA)
     #include "drv_pdma.h"
 #endif
-#include <rtdevice.h>
-#include <rthw.h>
 
 /* Defines / Macros ----------------------------------------------------------*/
 #undef LOG_TAG
@@ -64,10 +58,10 @@ enum
 
 struct nu_lpuart_rxbuf_ctx
 {
-    uint8_t *pu8RxBuf;
-    uint32_t bufsize;
-    uint32_t put_index;
-    uint32_t reserved;
+    rt_uint8_t *pu8RxBuf;
+    rt_uint32_t bufsize;
+    rt_uint32_t put_index;
+    rt_uint32_t reserved;
 };
 typedef struct nu_lpuart_rxbuf_ctx *nu_lpuart_rxbuf_ctx_t;
 
@@ -76,16 +70,16 @@ struct nu_lpuart
     rt_serial_t dev;
     char *name;
     LPUART_T *base;
-    uint32_t rst;
+    rt_uint32_t rst;
     IRQn_Type irqn;
 
 #if defined(RT_SERIAL_USING_DMA)
-    uint32_t dma_flag;
-    int32_t pdma_perp_tx;
-    int32_t pdma_chanid_tx;
+    rt_uint32_t dma_flag;
+    rt_int32_t pdma_perp_tx;
+    rt_int32_t pdma_chanid_tx;
 
-    int32_t pdma_perp_rx;
-    int32_t pdma_chanid_rx;
+    rt_int32_t pdma_perp_rx;
+    rt_int32_t pdma_chanid_rx;
 
     nu_pdma_desc_t pdma_rx_desc;
     struct nu_lpuart_rxbuf_ctx dmabuf;
@@ -102,8 +96,8 @@ static void nu_lpuart_isr(nu_lpuart_t psNuUart);
 
 #if defined(RT_SERIAL_USING_DMA)
 static rt_ssize_t nu_lpuart_dma_transmit(struct rt_serial_device *serial, rt_uint8_t *buf, rt_size_t size, int direction);
-static void nu_pdma_lpuart_rx_cb(void *pvOwner, uint32_t u32Events);
-static void nu_pdma_lpuart_tx_cb(void *pvOwner, uint32_t u32Events);
+static void nu_pdma_lpuart_rx_cb(void *pvOwner, rt_uint32_t u32Events);
+static void nu_pdma_lpuart_tx_cb(void *pvOwner, rt_uint32_t u32Events);
 #endif
 
 /* Static Variables ----------------------------------------------------------*/
@@ -173,14 +167,14 @@ void LPUART0_IRQHandler(void)
 static void nu_lpuart_isr(nu_lpuart_t psNuUart)
 {
     LPUART_T *base = psNuUart->base;
-    uint32_t u32IntSts = base->INTSTS;
-    uint32_t u32FIFOSts = base->FIFOSTS;
+    rt_uint32_t u32IntSts = base->INTSTS;
+    rt_uint32_t u32FIFOSts = base->FIFOSTS;
 
 #if defined(RT_SERIAL_USING_DMA)
     if (u32IntSts & LPUART_INTSTS_HWRLSIF_Msk)
     {
         base->FIFO |= LPUART_FIFO_RXRST_Msk;
-        base->FIFOSTS |= (LPUART_FIFOSTS_BIF_Msk | LPUART_FIFOSTS_FEF_Msk | LPUART_FIFOSTS_PEF_Msk);
+        base->FIFOSTS = (LPUART_FIFOSTS_BIF_Msk | LPUART_FIFOSTS_FEF_Msk | LPUART_FIFOSTS_PEF_Msk);
         return;
     }
 
@@ -229,7 +223,7 @@ static rt_err_t nu_lpuart_configure(struct rt_serial_device *serial, struct seri
 {
     nu_lpuart_t psNuUart = (nu_lpuart_t)serial;
     rt_err_t ret = RT_EOK;
-    uint32_t uart_word_len = 0, uart_stop_bit = 0, uart_parity = 0;
+    rt_uint32_t uart_word_len = 0, uart_stop_bit = 0, uart_parity = 0;
     LPUART_T *base;
 
     RT_ASSERT(serial);
@@ -292,11 +286,7 @@ static rt_err_t nu_lpuart_configure(struct rt_serial_device *serial, struct seri
     SYS_ResetModule(psNuUart->rst);
     LPUART_Open(base, cfg->baud_rate);
 
-#if defined(SOC_SERIES_M2L31)
-    LPUART_SetLine_Config(base, 0, uart_word_len, uart_parity, uart_stop_bit);
-#else
     LPUART_SetLineConfig(base, 0, uart_word_len, uart_parity, uart_stop_bit);
-#endif
 
     NVIC_EnableIRQ(psNuUart->irqn);
 
@@ -328,7 +318,7 @@ static void nu_pdma_lpuart_rxbuf_free(nu_lpuart_t psNuUart)
     psNuUart->dmabuf.put_index = 0;
 }
 
-static rt_err_t nu_pdma_lpuart_rx_config(nu_lpuart_t psNuUart, uint8_t *pu8Buf, int32_t i32TriggerLen)
+static rt_err_t nu_pdma_lpuart_rx_config(nu_lpuart_t psNuUart, rt_uint8_t *pu8Buf, rt_int32_t i32TriggerLen)
 {
     struct rt_serial_device *serial = (struct rt_serial_device *)psNuUart;
     rt_err_t result = RT_EOK;
@@ -354,8 +344,8 @@ static rt_err_t nu_pdma_lpuart_rx_config(nu_lpuart_t psNuUart, uint8_t *pu8Buf, 
 
         result = nu_pdma_transfer(psNuUart->pdma_chanid_rx,
                                   8,
-                                  (uint32_t)&base->DAT,
-                                  (uint32_t)pu8Buf,
+                                  (rt_uint32_t)&base->DAT,
+                                  (rt_uint32_t)pu8Buf,
                                   i32TriggerLen,
                                   CONFIG_LPPDMA_IDLE_TIMEOUT_VALUE);
         if (result != RT_EOK)
@@ -368,6 +358,7 @@ static rt_err_t nu_pdma_lpuart_rx_config(nu_lpuart_t psNuUart, uint8_t *pu8Buf, 
         struct rt_serial_rx_fifo *rx_fifo = (struct rt_serial_rx_fifo *)serial->serial_rx;
 
 #if defined(RT_USING_CACHE)
+        nu_pdma_lpuart_rxbuf_free(psNuUart);
         psNuUart->dmabuf.pu8RxBuf = rt_malloc_align(RT_ALIGN(i32TriggerLen, 32), 32);
         if (psNuUart->dmabuf.pu8RxBuf == RT_NULL)
         {
@@ -387,8 +378,8 @@ static rt_err_t nu_pdma_lpuart_rx_config(nu_lpuart_t psNuUart, uint8_t *pu8Buf, 
         result = nu_pdma_desc_setup(psNuUart->pdma_chanid_rx,
                                     psNuUart->pdma_rx_desc,
                                     8,
-                                    (uint32_t)&base->DAT,
-                                    (uint32_t)rx_fifo->buffer,
+                                    (rt_uint32_t)&base->DAT,
+                                    (rt_uint32_t)rx_fifo->buffer,
                                     i32TriggerLen,
                                     psNuUart->pdma_rx_desc,
                                     0);
@@ -412,15 +403,20 @@ static rt_err_t nu_pdma_lpuart_rx_config(nu_lpuart_t psNuUart, uint8_t *pu8Buf, 
     LPUART_ENABLE_INT(base, CONFIG_LPUART_USE_RXDMA_IT);
 
 exit_nu_pdma_lpuart_rx_config:
+    if ((result != RT_EOK) && (serial->config.bufsz != 0))
+    {
+        nu_pdma_lpuart_rxbuf_free(psNuUart);
+    }
     return result;
 }
 
-static void nu_pdma_lpuart_rx_cb(void *pvOwner, uint32_t u32Events)
+static void nu_pdma_lpuart_rx_cb(void *pvOwner, rt_uint32_t u32Events)
 {
     nu_lpuart_t psNuUart = (nu_lpuart_t)pvOwner;
     struct rt_serial_device *serial = (struct rt_serial_device *)psNuUart;
     rt_size_t recv_len = 0;
-    uint32_t dma_put_index = 0;
+    rt_int32_t xferred = 0;
+    rt_uint32_t dma_put_index = 0;
     LPUART_T *base;
     nu_lpuart_rxbuf_ctx_t psNuRxBufCtx;
 
@@ -428,7 +424,16 @@ static void nu_pdma_lpuart_rx_cb(void *pvOwner, uint32_t u32Events)
     base = psNuUart->base;
     psNuRxBufCtx = &psNuUart->dmabuf;
 
-    dma_put_index = nu_pdma_transferred_byte_get(psNuUart->pdma_chanid_rx, psNuRxBufCtx->bufsize);
+    if (psNuRxBufCtx->bufsize == 0)
+    {
+        return;
+    }
+
+    xferred = nu_pdma_transferred_byte_get(psNuUart->pdma_chanid_rx, psNuRxBufCtx->bufsize);
+    if (xferred >= 0)
+    {
+        dma_put_index = (rt_uint32_t)xferred;
+    }
     if (u32Events & (NU_PDMA_EVENT_TRANSFER_DONE | NU_PDMA_EVENT_TIMEOUT))
     {
         if (u32Events & NU_PDMA_EVENT_TRANSFER_DONE)
@@ -440,12 +445,16 @@ static void nu_pdma_lpuart_rx_cb(void *pvOwner, uint32_t u32Events)
             return;
         }
 
-        recv_len = dma_put_index - psNuRxBufCtx->put_index;
+        if (dma_put_index >= psNuRxBufCtx->put_index)
+        {
+            recv_len = dma_put_index - psNuRxBufCtx->put_index;
+        }
+        else
+        {
+            recv_len = psNuRxBufCtx->bufsize - psNuRxBufCtx->put_index + dma_put_index;
+        }
         if (recv_len > 0)
         {
-#if defined(RT_USING_CACHE)
-            rt_hw_cpu_dcache_ops(RT_HW_CACHE_INVALIDATE, psNuRxBufCtx->pu8RxBuf, RT_ALIGN(psNuRxBufCtx->bufsize, 32));
-#endif
             psNuRxBufCtx->put_index = dma_put_index % psNuRxBufCtx->bufsize;
         }
     }
@@ -457,6 +466,12 @@ static void nu_pdma_lpuart_rx_cb(void *pvOwner, uint32_t u32Events)
 
     if (recv_len > 0)
     {
+#if defined(RT_USING_CACHE)
+        if (psNuRxBufCtx->pu8RxBuf != RT_NULL)
+        {
+            rt_hw_cpu_dcache_ops(RT_HW_CACHE_INVALIDATE, psNuRxBufCtx->pu8RxBuf, RT_ALIGN(psNuRxBufCtx->bufsize, 32));
+        }
+#endif
         rt_hw_serial_isr(&psNuUart->dev, RT_SERIAL_EVENT_RX_DMADONE | (recv_len << 8));
     }
 }
@@ -474,7 +489,7 @@ static rt_err_t nu_pdma_lpuart_tx_config(nu_lpuart_t psNuUart)
     return nu_pdma_callback_register(psNuUart->pdma_chanid_tx, &sChnCB);
 }
 
-static void nu_pdma_lpuart_tx_cb(void *pvOwner, uint32_t u32Events)
+static void nu_pdma_lpuart_tx_cb(void *pvOwner, rt_uint32_t u32Events)
 {
     nu_lpuart_t psNuUart = (nu_lpuart_t)pvOwner;
     RT_ASSERT(psNuUart);
@@ -483,7 +498,6 @@ static void nu_pdma_lpuart_tx_cb(void *pvOwner, uint32_t u32Events)
 
     if (u32Events & NU_PDMA_EVENT_TRANSFER_DONE)
     {
-        while (!(LPUART_IS_TX_EMPTY(psNuUart->base)));
         rt_hw_serial_isr(&psNuUart->dev, RT_SERIAL_EVENT_TX_DMADONE);
     }
 }
@@ -505,11 +519,14 @@ static rt_ssize_t nu_lpuart_dma_transmit(struct rt_serial_device *serial, rt_uin
 #endif
         result = nu_pdma_transfer(psNuUart->pdma_chanid_tx,
                                   8,
-                                  (uint32_t)buf,
-                                  (uint32_t)&base->DAT,
+                                  (rt_uint32_t)buf,
+                                  (rt_uint32_t)&base->DAT,
                                   size,
                                   0);
-        LPUART_ENABLE_INT(base, CONFIG_LPUART_USE_TXDMA_IT);
+        if (result == RT_EOK)
+        {
+            LPUART_ENABLE_INT(base, CONFIG_LPUART_USE_TXDMA_IT);
+        }
     }
     else if (direction == RT_SERIAL_DMA_RX)
     {
@@ -545,10 +562,16 @@ static int nu_hw_lpuart_dma_allocate(nu_lpuart_t psNuUart)
         psNuUart->pdma_chanid_rx = nu_pdma_channel_allocate(psNuUart->pdma_perp_rx);
         if (psNuUart->pdma_chanid_rx >= 0)
         {
-            rt_err_t ret;
-            psNuUart->dma_flag |= RT_DEVICE_FLAG_DMA_RX;
-            ret = nu_pdma_sgtbls_allocate(psNuUart->pdma_chanid_rx, &psNuUart->pdma_rx_desc, 1);
-            RT_ASSERT(ret == RT_EOK);
+            rt_err_t ret = nu_pdma_sgtbls_allocate(psNuUart->pdma_chanid_rx, &psNuUart->pdma_rx_desc, 1);
+            if (ret == RT_EOK)
+            {
+                psNuUart->dma_flag |= RT_DEVICE_FLAG_DMA_RX;
+            }
+            else
+            {
+                nu_pdma_channel_free(psNuUart->pdma_chanid_rx);
+                psNuUart->pdma_chanid_rx = -1;
+            }
         }
     }
 
@@ -634,7 +657,6 @@ static rt_err_t nu_lpuart_control(struct rt_serial_device *serial, int cmd, void
         break;
 
     default:
-        LPUART_WAIT_TX_EMPTY(base);
         result = -RT_EINVAL;
         break;
     }
@@ -672,6 +694,8 @@ static int nu_lpuart_receive(struct rt_serial_device *serial)
     return LPUART_READ(base);
 }
 
+#define NU_LPUART_MODEM_LOOPBACK_Msk    (0x10UL)
+
 void nu_lpuart_set_loopback(struct rt_serial_device *serial, rt_bool_t bOn)
 {
     nu_lpuart_t psNuUart = (nu_lpuart_t)serial;
@@ -682,11 +706,11 @@ void nu_lpuart_set_loopback(struct rt_serial_device *serial, rt_bool_t bOn)
 
     if (bOn)
     {
-        base->MODEM |= 0x10;
+        base->MODEM |= NU_LPUART_MODEM_LOOPBACK_Msk;
     }
     else
     {
-        base->MODEM &= ~0x10;
+        base->MODEM &= ~NU_LPUART_MODEM_LOOPBACK_Msk;
     }
 }
 
@@ -717,5 +741,3 @@ static int rt_hw_lpuart_init(void)
     return ret;
 }
 INIT_DEVICE_EXPORT(rt_hw_lpuart_init);
-
-#endif /* BSP_USING_LPUART && RT_USING_SERIAL */

@@ -5,9 +5,8 @@
  */
 
 /* Includes ------------------------------------------------------------------*/
-#include "rtthread.h"
-#include "board.h"
 #include "drv_sys.h"
+#include "board.h"
 
 /* Defines / Macros ----------------------------------------------------------*/
 #undef LOG_TAG
@@ -28,19 +27,18 @@
 rt_weak void rt_hw_board_init(void)
 {
     /* Init System/modules clock */
-    void nutool_modclkcfg_init();
+    void nutool_modclkcfg_init(void);
     nutool_modclkcfg_init();
 
     /* Init all pin function setting */
     void nutool_pincfg_init(void);
     nutool_pincfg_init();
 
+    /* Update System Core Clock before configuring SysTick */
+    SystemCoreClockUpdate();
+
     /* Configure SysTick */
     SysTick_Config(SystemCoreClock / RT_TICK_PER_SECOND);
-
-    /* Update System Core Clock */
-    /* User can use SystemCoreClockUpdate() to calculate SystemCoreClock. */
-    SystemCoreClockUpdate();
 
 #if defined(RT_USING_HEAP)
     rt_system_heap_init(HEAP_BEGIN, HEAP_END);
@@ -72,11 +70,17 @@ rt_weak void rt_hw_board_init(void)
  */
 void rt_hw_us_delay(rt_uint32_t us)
 {
-    rt_uint32_t ticks;
-    rt_uint32_t told, tnow, tcnt = 0;
+    rt_uint64_t ticks;
+    rt_uint64_t tcnt = 0;
+    rt_uint32_t told, tnow;
     rt_uint32_t reload = SysTick->LOAD;
 
-    ticks = us * reload / (1000000 / RT_TICK_PER_SECOND);
+    if (us == 0U || reload == 0U)
+    {
+        return;
+    }
+
+    ticks = ((rt_uint64_t)us * (rt_uint64_t)reload) / (1000000ULL / RT_TICK_PER_SECOND);
     told = SysTick->VAL;
     while (1)
     {
@@ -85,11 +89,11 @@ void rt_hw_us_delay(rt_uint32_t us)
         {
             if (tnow < told)
             {
-                tcnt += told - tnow;
+                tcnt += (rt_uint64_t)(told - tnow);
             }
             else
             {
-                tcnt += reload - tnow + told;
+                tcnt += (rt_uint64_t)(reload - tnow + told);
             }
             told = tnow;
             if (tcnt >= ticks)

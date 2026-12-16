@@ -4,11 +4,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#ifndef __DRV_EBI_H___
-#define __DRV_EBI_H___
+#ifndef __DRV_EBI_H__
+#define __DRV_EBI_H__
 
-#include <rtdevice.h>
 #include "NuMicro.h"
+#include <rtdevice.h>
 
 #define MAX_BANK    EBI_BANK2
 
@@ -44,5 +44,7 @@
   * @note       Write Buffer Enable(WBUFEN) and Extend Time Of ALE(TALE) are only available in EBI bank0 control register.
   */
 rt_err_t nu_ebi_init(uint32_t u32Bank, uint32_t u32DataWidth, uint32_t u32TimingClass, uint32_t u32BusMode, uint32_t u32CSActiveLevel);
+rt_err_t nu_ebi_deinit(uint32_t u32Bank);
 
-#endif // __DRV_EBI_H___
+#endif /* __DRV_EBI_H__ */
+

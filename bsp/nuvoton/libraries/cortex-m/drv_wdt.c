@@ -6,7 +6,6 @@
 
 /* Includes ------------------------------------------------------------------*/
 #include "drv_sys.h"
-#include "rthw.h"
 
 /* Defines / Macros ----------------------------------------------------------*/
 #undef LOG_TAG
@@ -63,11 +62,6 @@
     #define DRV_WDT_WDTSEL_HCLK_DIV2048      LPSCC_CLKSEL0_WDTSEL_HCLK1_DIV2048
 #endif
 
-/* Types / Structures ---------------------------------------------------------*/
-/* Static Function Prototypes ------------------------------------------------*/
-/* Static Variables ----------------------------------------------------------*/
-
-/* Functions Implementation --------------------------------------------------*/
 /* watchdog timer timeout look up table                                          */
 /* clock = LIRC 32000Hz.                                                         */
 /*                                                                               */
@@ -122,20 +116,20 @@ typedef volatile struct soft_time_handle soft_time_handle_t;
 /* Static Function Prototypes ------------------------------------------------*/
 static rt_err_t wdt_init(rt_watchdog_t *dev);
 static rt_err_t wdt_control(rt_watchdog_t *dev, int cmd, void *args);
-static uint32_t wdt_get_module_clock(void);
-static uint32_t wdt_get_working_hz(void);
+static rt_uint32_t wdt_get_module_clock(void);
+static rt_uint32_t wdt_get_working_hz(void);
 static void soft_time_init(soft_time_handle_t *const soft_time);
-static void soft_time_setup(uint32_t wanted_sec, uint32_t hz, soft_time_handle_t *const soft_time);
+static void soft_time_setup(rt_uint32_t wanted_sec, rt_uint32_t hz, soft_time_handle_t *const soft_time);
 static void soft_time_feed_dog(soft_time_handle_t *const soft_time);
 #if defined(RT_USING_PM)
     static rt_err_t wdt_pm_suspend(const struct rt_device *device, rt_uint8_t mode);
     static void wdt_pm_resume(const struct rt_device *device, rt_uint8_t mode);
     static rt_err_t wdt_pm_frequency_change(const struct rt_device *device, rt_uint8_t mode);
-    static void soft_time_freqeucy_change(uint32_t new_hz, soft_time_handle_t *const soft_time);
+    static void soft_time_frequency_change(rt_uint32_t new_hz, soft_time_handle_t *const soft_time);
 #endif
 
 /* Static Variables ----------------------------------------------------------*/
-static struct soft_time_handle soft_time;
+static soft_time_handle_t soft_time;
 static struct rt_watchdog_device device_wdt;
 static struct rt_watchdog_ops ops_wdt =
 {
@@ -143,6 +137,7 @@ static struct rt_watchdog_ops ops_wdt =
     .control = wdt_control,
 };
 #if defined(RT_USING_PM)
+static rt_bool_t s_wdt_was_enabled = RT_FALSE;
 
 static struct rt_device_pm_ops device_pm_ops =
 {
@@ -169,8 +164,11 @@ static rt_err_t wdt_pm_suspend(const struct rt_device *device, rt_uint8_t mode)
 
     case PM_SLEEP_MODE_LIGHT:
     case PM_SLEEP_MODE_DEEP:
-        WDT->CTL &= ~WDT_CTL_WDTEN_Msk;
-
+        s_wdt_was_enabled = (WDT->CTL & WDT_CTL_WDTEN_Msk) ? RT_TRUE : RT_FALSE;
+        if (s_wdt_was_enabled)
+        {
+            WDT->CTL &= ~WDT_CTL_WDTEN_Msk;
+        }
         break;
 
     default:
@@ -191,7 +189,10 @@ static void wdt_pm_resume(const struct rt_device *device, rt_uint8_t mode)
 
     case PM_SLEEP_MODE_LIGHT:
     case PM_SLEEP_MODE_DEEP:
-        WDT->CTL |= WDT_CTL_WDTEN_Msk;
+        if (s_wdt_was_enabled)
+        {
+            WDT->CTL |= WDT_CTL_WDTEN_Msk;
+        }
         break;
 
     default:
@@ -201,7 +202,7 @@ static void wdt_pm_resume(const struct rt_device *device, rt_uint8_t mode)
 static rt_err_t wdt_pm_frequency_change(const struct rt_device *device, rt_uint8_t mode)
 {
 #if defined(DRV_WDT_WDTSEL_HCLK_DIV2048)
-    uint32_t clk, new_hz;
+    rt_uint32_t clk, new_hz;
 
     new_hz = wdt_get_working_hz();
     clk = wdt_get_module_clock();
@@ -212,14 +213,14 @@ static rt_err_t wdt_pm_frequency_change(const struct rt_device *device, rt_uint8
             return (int)(RT_EOK);
 
         /* frequency change occurs in critical section */
-        soft_time_freqeucy_change(new_hz, &soft_time);
+        soft_time_frequency_change(new_hz, &soft_time);
     }
 #endif
 
     return (int)(RT_EOK);
 }
 
-static void soft_time_freqeucy_change(uint32_t new_hz, soft_time_handle_t *const soft_time)
+static void soft_time_frequency_change(rt_uint32_t new_hz, soft_time_handle_t *const soft_time)
 {
     rt_base_t level;
     soft_time_handle_t new_time;
@@ -227,7 +228,13 @@ static void soft_time_freqeucy_change(uint32_t new_hz, soft_time_handle_t *const
 
     level = rt_hw_interrupt_disable();
 
-    new_time.clock_hz = new_hz;
+    if (soft_time->clock_hz <= 0 || new_hz == 0U)
+    {
+        rt_hw_interrupt_enable(level);
+        return;
+    }
+
+    new_time.clock_hz = (int)new_hz;
     new_time.feed_dog = soft_time->feed_dog;
     new_time.expired = soft_time->expired;
     new_time.wanted_sec = soft_time->wanted_sec;
@@ -273,8 +280,10 @@ int rt_hw_wdt_init(void)
     device_wdt.ops = &ops_wdt;
     ret = rt_hw_watchdog_register(&device_wdt, "wdt", RT_DEVICE_FLAG_RDWR, RT_NULL);
 #if defined(RT_USING_PM)
-
-    rt_pm_device_register((struct rt_device *)&device_wdt, &device_pm_ops);
+    if (ret == RT_EOK)
+    {
+        rt_pm_device_register((struct rt_device *)&device_wdt, &device_pm_ops);
+    }
 #endif
 
     return (int)ret;
@@ -290,14 +299,14 @@ static rt_err_t wdt_init(rt_watchdog_t *dev)
     return RT_EOK;
 }
 
-static uint32_t wdt_get_module_clock(void)
+static rt_uint32_t wdt_get_module_clock(void)
 {
     return (CLK_GetModuleClockSource(WDT_MODULE) << DRV_WDT_WDTSEL_Pos);
 }
 
-static uint32_t wdt_get_working_hz(void)
+static rt_uint32_t wdt_get_working_hz(void)
 {
-    uint32_t clk, hz = 0;
+    rt_uint32_t clk, hz = 0;
 
     clk = wdt_get_module_clock();
 
@@ -330,7 +339,7 @@ static void soft_time_init(soft_time_handle_t *const soft_time)
     rt_memset((void *)soft_time, 0, sizeof(struct soft_time_handle));
 }
 
-static void soft_time_setup(uint32_t wanted_sec, uint32_t hz, soft_time_handle_t *const soft_time)
+static void soft_time_setup(rt_uint32_t wanted_sec, rt_uint32_t hz, soft_time_handle_t *const soft_time)
 {
     rt_base_t level;
 
@@ -353,11 +362,11 @@ static void soft_time_feed_dog(soft_time_handle_t *const soft_time)
 }
 static rt_err_t wdt_control(rt_watchdog_t *dev, int cmd, void *args)
 {
-    uint32_t wanted_sec, hz;
-    uint32_t *buf;
+    rt_uint32_t wanted_sec, hz;
+    rt_uint32_t *buf;
     rt_err_t ret = RT_EOK;
 
-    if (dev == NULL)
+    if (dev == RT_NULL)
         return -(RT_EINVAL);
 
     hz = wdt_get_working_hz();
@@ -372,15 +381,21 @@ static rt_err_t wdt_control(rt_watchdog_t *dev, int cmd, void *args)
             break;
         }
 
-        buf = (uint32_t *)args;
+        buf = (rt_uint32_t *)args;
         *buf = soft_time.report_sec;
         break;
 
     case RT_DEVICE_CTRL_WDT_SET_TIMEOUT:
 
-        wanted_sec = *((uint32_t *)args);
+        if (args == RT_NULL)
+        {
+            ret = -RT_EINVAL;
+            break;
+        }
 
-        if (wanted_sec == 0)
+        wanted_sec = *((rt_uint32_t *)args);
+
+        if (wanted_sec == 0U || hz == 0U)
         {
             ret = -RT_EINVAL;
             break;
@@ -390,6 +405,9 @@ static rt_err_t wdt_control(rt_watchdog_t *dev, int cmd, void *args)
         break;
 
     case RT_DEVICE_CTRL_WDT_GET_TIMELEFT:
+    {
+        rt_base_t level;
+        int left_it;
 
         if (args == RT_NULL)
         {
@@ -397,9 +415,25 @@ static rt_err_t wdt_control(rt_watchdog_t *dev, int cmd, void *args)
             break;
         }
 
-        buf = (uint32_t *)args;
-        *buf = CONV_IT_TO_SEC(hz, soft_time.left_iterations);
+        if (hz == 0U)
+        {
+            ret = -RT_ERROR;
+            break;
+        }
+
+        level = rt_hw_interrupt_disable();
+        left_it = soft_time.left_iterations;
+        rt_hw_interrupt_enable(level);
+
+        if (left_it < 0)
+        {
+            left_it = 0;
+        }
+
+        buf = (rt_uint32_t *)args;
+        *buf = (rt_uint32_t)CONV_IT_TO_SEC(hz, left_it);
         break;
+    }
 
     case RT_DEVICE_CTRL_WDT_KEEPALIVE:
 
@@ -441,8 +475,9 @@ void WDT_IRQHandler(void)
 
     /* The soft time has not reached the configured timeout yet. Clear the wdt counter
        any way to prevent the system from hardware wdt reset. */
-    if (soft_time.left_iterations-- > 0)
+    if (soft_time.left_iterations > 0)
     {
+        soft_time.left_iterations--;
         WDT_RESET_COUNTER(WDT);
     }
 

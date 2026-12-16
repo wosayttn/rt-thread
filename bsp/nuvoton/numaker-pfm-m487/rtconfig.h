@@ -151,13 +151,6 @@
 #define RT_SERIAL_USING_DMA
 #define RT_SERIAL_RB_BUFSZ 64
 #define RT_USING_PIN
-#define RT_USING_CHERRYUSB
-#define RT_CHERRYUSB_DEVICE
-#define RT_CHERRYUSB_DEVICE_SPEED_HS
-#define RT_CHERRYUSB_DEVICE_CUSTOM
-#define CONFIG_USBDEV_REQUEST_BUFFER_LEN 512
-#define CONFIG_USBDEV_MSC_MAX_BUFSIZE 512
-#define RT_CHERRYUSB_DEVICE_TEMPLATE_NONE
 /* end of Device Drivers */
 
 /* C/C++ and POSIX layer */
@@ -442,15 +435,13 @@
 #define NU_PDMA_SGTBL_POOL_SIZE 16
 #define BSP_USING_UART
 #define BSP_USING_UART0
-#define BSP_USING_USB
-#define BSP_USING_HSUSBD
 /* end of On-chip Peripheral Drivers */
 
 /* On-board Peripheral Drivers */
 
 #define BSP_USING_NULINKME
 #define BOARD_USING_USB_NONE
-#define BOARD_USING_HSUSBD
+#define BOARD_USING_HSUSB_NONE
 /* end of On-board Peripheral Drivers */
 
 /* Board extended module drivers */

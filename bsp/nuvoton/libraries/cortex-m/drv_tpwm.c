@@ -125,27 +125,27 @@ static rt_err_t nu_tpwm_enable(struct rt_device_pwm *tpwm_dev, struct rt_pwm_con
 
 static rt_err_t nu_tpwm_set(struct rt_device_pwm *tpwm_dev, struct rt_pwm_configuration *tpwm_config)
 {
-    if (tpwm_config->period <= 0)
-        return -(RT_ERROR);
-
-    rt_uint32_t tpwm_freq, tpwm_dutycycle ;
+    rt_uint32_t tpwm_freq, tpwm_dutycycle;
     rt_uint32_t tpwm_period = tpwm_config->period;
     rt_uint32_t tpwm_pulse = tpwm_config->pulse;
     nu_tpwm_t psNuTPWM = NU_TPWM_DEVICE(tpwm_dev->parent.user_data);
 
-    rt_uint32_t pre_tpwm_prescaler = TPWM_GET_PRESCALER((TIMER_T *)psNuTPWM->m_module.base);
+    if (tpwm_period == 0U || tpwm_period > 1000000000U || tpwm_pulse > tpwm_period)
+    {
+        return -RT_EINVAL;
+    }
 
-    tpwm_freq = 1000000000 / tpwm_period;
-    tpwm_dutycycle = (tpwm_pulse * 100) / tpwm_period;
+    tpwm_freq = 1000000000U / tpwm_period;
+    tpwm_dutycycle = (rt_uint32_t)(((rt_uint64_t)tpwm_pulse * 100ULL) / tpwm_period);
 
-    TPWM_ConfigOutputFreqAndDuty((TIMER_T *)psNuTPWM->m_module.base, tpwm_freq, tpwm_dutycycle) ;
+    TPWM_ConfigOutputFreqAndDuty((TIMER_T *)psNuTPWM->m_module.base, tpwm_freq, tpwm_dutycycle);
 
     return RT_EOK;
 }
 
 static rt_err_t nu_tpwm_get(struct rt_device_pwm *tpwm_dev, struct rt_pwm_configuration *tpwm_config)
 {
-    rt_uint32_t tpwm_real_period, tpwm_real_duty, time_tick, u32TPWMClockFreq ;
+    rt_uint32_t u32TPWMClockFreq;
 
     nu_tpwm_t psNuTPWM = NU_TPWM_DEVICE(tpwm_dev->parent.user_data);
     rt_uint32_t tpwm_prescale = TPWM_GET_PRESCALER((TIMER_T *)psNuTPWM->m_module.base);
@@ -153,14 +153,13 @@ static rt_err_t nu_tpwm_get(struct rt_device_pwm *tpwm_dev, struct rt_pwm_config
     rt_uint32_t tpwm_pulse = TPWM_GET_CMPDAT((TIMER_T *)psNuTPWM->m_module.base);
 
     u32TPWMClockFreq = TIMER_GetModuleClock((TIMER_T *)psNuTPWM->m_module.base);
-    time_tick = (uint64_t)1000000000000 / u32TPWMClockFreq;
+    if (u32TPWMClockFreq == 0U)
+    {
+        return -RT_ERROR;
+    }
 
-    LOG_I("%s reg--> %d %d %d %d %d", psNuTPWM->m_module.name, tpwm_prescale, tpwm_period, tpwm_pulse, u32TPWMClockFreq, time_tick);
-
-    tpwm_real_period = (((tpwm_prescale + 1) * (tpwm_period + 1)) * time_tick) / 1000;
-    tpwm_real_duty = (((tpwm_prescale + 1) * tpwm_pulse * time_tick)) / 1000;
-    tpwm_config->period = tpwm_real_period;
-    tpwm_config->pulse = tpwm_real_duty;
+    tpwm_config->period = (rt_uint32_t)(((rt_uint64_t)(tpwm_prescale + 1U) * (rt_uint64_t)(tpwm_period + 1U) * 1000000000ULL) / u32TPWMClockFreq);
+    tpwm_config->pulse = (rt_uint32_t)(((rt_uint64_t)(tpwm_prescale + 1U) * (rt_uint64_t)tpwm_pulse * 1000000000ULL) / u32TPWMClockFreq);
 
     LOG_I("%s %d %d %d", psNuTPWM->m_module.name, tpwm_config->channel, tpwm_config->period, tpwm_config->pulse);
 
@@ -178,8 +177,8 @@ static rt_err_t nu_tpwm_control(struct rt_device_pwm *tpwm_dev, int cmd, void *a
     RT_ASSERT(psNuTPWM != RT_NULL);
     RT_ASSERT(psNuTPWM->m_module.base != RT_NULL);
 
-    if ((tpwm_config->channel + 1) > TPWM_CHANNEL_NUM)
-        return -(RT_ERROR);
+    if ((rt_uint32_t)tpwm_config->channel >= TPWM_CHANNEL_NUM)
+        return -RT_EINVAL;
 
     switch (cmd)
     {

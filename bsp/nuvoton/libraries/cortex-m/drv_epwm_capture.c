@@ -75,9 +75,11 @@ struct nu_epwmcap
     struct rt_inputcapture_device   parent;
     const struct nu_module m_module;
 
-    uint8_t     u8Channel;
-    uint32_t    u32CurrentRisingCnt;
-    uint32_t    u32CurrentFallingCnt;
+    rt_uint8_t     u8Channel;
+    rt_uint32_t    u32CurrentRisingCnt;
+    rt_uint32_t    u32CurrentFallingCnt;
+    rt_bool_t   bRisingCaptured;
+    rt_bool_t   bFallingCaptured;
     rt_bool_t   input_data_level;
 };
 typedef struct nu_epwmcap *nu_epwmcap_t;
@@ -116,7 +118,7 @@ static void nu_epwmcap_isr(nu_epwmcap_t psNuEpwmCap)
     if (EPWM_GetCaptureIntFlag((EPWM_T *)psNuEpwmCap->m_module.base, psNuEpwmCap->u8Channel) != 0)
     {
         /* Calculate pulse width */
-        if (CalPulseWidth(psNuEpwmCap) == RT_EOK)
+        if (CalPulseWidth(psNuEpwmCap) == RT_EOK && psNuEpwmCap->parent.ringbuff != RT_NULL)
         {
             rt_hw_inputcapture_isr(&psNuEpwmCap->parent, psNuEpwmCap->input_data_level);
         }
@@ -138,6 +140,7 @@ static void nu_epwmcap_isr(nu_epwmcap_t psNuEpwmCap)
 static rt_err_t CalPulseWidth(nu_epwmcap_t psNuEpwmCap)
 {
     rt_bool_t bWrapAroundFlag = RT_FALSE;
+    rt_uint32_t u32IntFlag;
 
     /* Check rising/falling capture counter is overflow or not */
     if (EPWM_GetWrapAroundFlag((EPWM_T *)psNuEpwmCap->m_module.base, psNuEpwmCap->u8Channel))
@@ -145,32 +148,32 @@ static rt_err_t CalPulseWidth(nu_epwmcap_t psNuEpwmCap)
         EPWM_ClearWrapAroundFlag((EPWM_T *)psNuEpwmCap->m_module.base, psNuEpwmCap->u8Channel);
         bWrapAroundFlag = RT_TRUE;
     }
-    if (EPWM_GetCaptureIntFlag((EPWM_T *)psNuEpwmCap->m_module.base, psNuEpwmCap->u8Channel) == 1)//Rising edge
+
+    u32IntFlag = EPWM_GetCaptureIntFlag((EPWM_T *)psNuEpwmCap->m_module.base, psNuEpwmCap->u8Channel);
+    if (u32IntFlag == 1U) /* Rising edge */
     {
         EPWM_ClearCaptureIntFlag((EPWM_T *)psNuEpwmCap->m_module.base, psNuEpwmCap->u8Channel, EPWM_CAPTURE_INT_RISING_LATCH);
 
-        if (bWrapAroundFlag)
-        {
-            psNuEpwmCap->u32CurrentRisingCnt = 0x10000;
-        }
-        psNuEpwmCap->u32CurrentRisingCnt += EPWM_GET_CAPTURE_RISING_DATA((EPWM_T *)psNuEpwmCap->m_module.base, psNuEpwmCap->u8Channel);
+        psNuEpwmCap->u32CurrentRisingCnt = (bWrapAroundFlag ? 0x10000U : 0U) +
+                                           EPWM_GET_CAPTURE_RISING_DATA((EPWM_T *)psNuEpwmCap->m_module.base, psNuEpwmCap->u8Channel);
+        psNuEpwmCap->bRisingCaptured = RT_TRUE;
+        psNuEpwmCap->input_data_level = RT_TRUE;
     }
-    else if (EPWM_GetCaptureIntFlag((EPWM_T *)psNuEpwmCap->m_module.base, psNuEpwmCap->u8Channel) == 2)//Falling edge
+    else if (u32IntFlag == 2U) /* Falling edge */
     {
         EPWM_ClearCaptureIntFlag((EPWM_T *)psNuEpwmCap->m_module.base, psNuEpwmCap->u8Channel, EPWM_CAPTURE_INT_FALLING_LATCH);
 
-        if (bWrapAroundFlag)
-        {
-            psNuEpwmCap->u32CurrentFallingCnt = 0x10000;
-        }
-        psNuEpwmCap->u32CurrentFallingCnt += EPWM_GET_CAPTURE_FALLING_DATA((EPWM_T *)psNuEpwmCap->m_module.base, psNuEpwmCap->u8Channel);
+        psNuEpwmCap->u32CurrentFallingCnt = (bWrapAroundFlag ? 0x10000U : 0U) +
+                                            EPWM_GET_CAPTURE_FALLING_DATA((EPWM_T *)psNuEpwmCap->m_module.base, psNuEpwmCap->u8Channel);
+        psNuEpwmCap->bFallingCaptured = RT_TRUE;
+        psNuEpwmCap->input_data_level = RT_FALSE;
     }
-    else //Rising & Falling edge
+    else /* Rising & Falling edge or spurious */
     {
         EPWM_ClearCaptureIntFlag((EPWM_T *)psNuEpwmCap->m_module.base, psNuEpwmCap->u8Channel, EPWM_CAPTURE_INT_RISING_LATCH);
         EPWM_ClearCaptureIntFlag((EPWM_T *)psNuEpwmCap->m_module.base, psNuEpwmCap->u8Channel, EPWM_CAPTURE_INT_FALLING_LATCH);
 
-        return -(RT_ERROR);
+        return -RT_ERROR;
     }
 
     return RT_EOK;
@@ -183,17 +186,17 @@ static rt_err_t nu_epwmcap_get_pulsewidth(struct rt_inputcapture_device *inputca
 
     RT_ASSERT(psNuEpwmCap != RT_NULL);
 
-    if (psNuEpwmCap->u32CurrentFallingCnt)
+    if (psNuEpwmCap->bFallingCaptured)
     {
         *pulsewidth_us = psNuEpwmCap->u32CurrentFallingCnt;
-        psNuEpwmCap->input_data_level = RT_FALSE;
         psNuEpwmCap->u32CurrentFallingCnt = 0;
+        psNuEpwmCap->bFallingCaptured = RT_FALSE;
     }
-    else if (psNuEpwmCap->u32CurrentRisingCnt)
+    else if (psNuEpwmCap->bRisingCaptured)
     {
         *pulsewidth_us = psNuEpwmCap->u32CurrentRisingCnt;
-        psNuEpwmCap->input_data_level = RT_TRUE;
         psNuEpwmCap->u32CurrentRisingCnt = 0;
+        psNuEpwmCap->bRisingCaptured = RT_FALSE;
     }
     else
     {
@@ -213,6 +216,11 @@ static rt_err_t nu_epwmcap_open(struct rt_inputcapture_device *inputcapture)
     nu_epwmcap_t psNuEpwmCap = (nu_epwmcap_t) inputcapture;
 
     RT_ASSERT(psNuEpwmCap != RT_NULL);
+
+    psNuEpwmCap->u32CurrentRisingCnt = 0;
+    psNuEpwmCap->u32CurrentFallingCnt = 0;
+    psNuEpwmCap->bRisingCaptured = RT_FALSE;
+    psNuEpwmCap->bFallingCaptured = RT_FALSE;
 
     /* Set capture time as 1000 nanosecond */
     EPWM_ConfigCaptureChannel((EPWM_T *)psNuEpwmCap->m_module.base, psNuEpwmCap->u8Channel, 1000, 0);

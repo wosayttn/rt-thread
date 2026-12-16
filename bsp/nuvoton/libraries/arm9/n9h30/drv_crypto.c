@@ -12,8 +12,10 @@
 #define DBG_TAG LOG_TAG
 #include "drv_log.h"
 
-/* Private typedef --------------------------------------------------------------*/
+#ifndef CACHE_LINE_SIZE
 #define CACHE_LINE_SIZE 32
+#endif
+#define NU_CRYPTO_POLL_TIMEOUT  0x1000000U
 
 typedef struct
 {
@@ -128,20 +130,38 @@ static rt_err_t nu_aes_crypt_run(
     /* Start AES encryption/decryption */
     AES_Start(CRPT, 0, CRYPTO_DMA_ONE_SHOT);
 
-    /* Wait done */
-    while (!(CRPT->INTSTS & CRPT_INTEN_AESIEN_Msk)) {};
-
-    if ((u32DataLen % 16) && (CRPT->AES_STS & (CRPT_AES_STS_OUTBUFEMPTY_Msk | CRPT_AES_STS_INBUFEMPTY_Msk)))
+    /* Wait done or error with bounded timeout */
     {
-        LOG_W("AES WARNING - AES Data length(%d) is not enough. -> %d", u32DataLen, RT_ALIGN(u32DataLen, 16));
+        uint32_t timeout = NU_CRYPTO_POLL_TIMEOUT;
+        while (!(CRPT->INTSTS & (CRPT_INTSTS_AESIF_Msk | CRPT_INTSTS_AESERRIF_Msk)))
+        {
+            if (--timeout == 0U)
+            {
+                LOG_E("AES timeout");
+                AES_CLR_INT_FLAG(CRPT);
+                rt_mutex_release(&s_AES_mutex);
+                return -RT_ETIMEOUT;
+            }
+        }
     }
-    else if (CRPT->INTSTS & (CRPT_INTSTS_AESERRIF_Msk) || (CRPT->AES_STS & (CRPT_AES_STS_BUSERR_Msk | CRPT_AES_STS_CNTERR_Msk)))
+
+    if (CRPT->INTSTS & (CRPT_INTSTS_AESERRIF_Msk) || (CRPT->AES_STS & (CRPT_AES_STS_BUSERR_Msk | CRPT_AES_STS_CNTERR_Msk)))
     {
         LOG_E("AES ERROR - CRPT->INTSTS-%08x, CRPT->AES_STS-%08x", CRPT->INTSTS, CRPT->AES_STS);
+        AES_CLR_INT_FLAG(CRPT);
+        rt_mutex_release(&s_AES_mutex);
+        return -RT_EIO;
     }
 
     /* Clear AES interrupt status */
     AES_CLR_INT_FLAG(CRPT);
+
+#if defined(RT_USING_CACHE)
+    if (pu8OutData)
+    {
+        rt_hw_cpu_dcache_ops(RT_HW_CACHE_INVALIDATE, (void *)pu8OutData, (int)(u32DataLen));
+    }
+#endif
 
     result = rt_mutex_release(&s_AES_mutex);
     RT_ASSERT(result == RT_EOK);
@@ -194,10 +214,11 @@ static rt_err_t nu_aes_crypt(struct hwcrypto_symmetric *symmetric_ctx, struct hw
     unsigned char in_align_flag = 0;
     unsigned char out_align_flag = 0;
     unsigned char iv_temp[16];
+    rt_err_t ret = RT_EOK;
     RT_ASSERT(symmetric_ctx != RT_NULL);
     RT_ASSERT(symmetric_info != RT_NULL);
 
-    if ((symmetric_info->length % 4) != 0)
+    if (symmetric_info->length == 0 || (symmetric_info->length % 16) != 0)
     {
         return -RT_EINVAL;
     }
@@ -245,10 +266,10 @@ static rt_err_t nu_aes_crypt(struct hwcrypto_symmetric *symmetric_ctx, struct hw
     in = (unsigned char *)symmetric_info->in;
     out = (unsigned char *)symmetric_info->out;
 
-    //Checking in/out data buffer address not alignment
+    /* Bounce-buffer if start or end is not cache-line aligned */
     if (((rt_uint32_t)in % CACHE_LINE_SIZE) != 0)
     {
-        in = rt_malloc_align(symmetric_info->length, CACHE_LINE_SIZE);
+        in = rt_malloc_align(RT_ALIGN(symmetric_info->length, CACHE_LINE_SIZE), CACHE_LINE_SIZE);
         if (in == RT_NULL)
         {
             LOG_E("fun[%s] memory allocate %d bytes failed!", __FUNCTION__, symmetric_info->length);
@@ -259,9 +280,9 @@ static rt_err_t nu_aes_crypt(struct hwcrypto_symmetric *symmetric_ctx, struct hw
         in_align_flag = 1;
     }
 
-    if (((rt_uint32_t)out % CACHE_LINE_SIZE) != 0)
+    if ((((rt_uint32_t)out % CACHE_LINE_SIZE) != 0) || ((symmetric_info->length % CACHE_LINE_SIZE) != 0))
     {
-        out = rt_malloc_align(symmetric_info->length, CACHE_LINE_SIZE);
+        out = rt_malloc_align(RT_ALIGN(symmetric_info->length, CACHE_LINE_SIZE), CACHE_LINE_SIZE);
         if (out == RT_NULL)
         {
             if (in_align_flag)
@@ -281,9 +302,9 @@ static rt_err_t nu_aes_crypt(struct hwcrypto_symmetric *symmetric_ctx, struct hw
         rt_memcpy(iv_temp, in + (loop * 16), 16);
     }
 
-    nu_aes_crypt_run(symmetric_info->mode == HWCRYPTO_MODE_ENCRYPT ? TRUE : FALSE, u32AESOpMode, symmetric_ctx->key, u32AESKeySize, symmetric_ctx->iv, in, out, symmetric_info->length);
+    ret = nu_aes_crypt_run(symmetric_info->mode == HWCRYPTO_MODE_ENCRYPT ? TRUE : FALSE, u32AESOpMode, symmetric_ctx->key, u32AESKeySize, symmetric_ctx->iv, in, out, symmetric_info->length);
 
-    if (u32AESOpMode == AES_MODE_CBC)
+    if (ret == RT_EOK && u32AESOpMode == AES_MODE_CBC)
     {
         if (symmetric_info->mode == HWCRYPTO_MODE_DECRYPT)
         {
@@ -300,7 +321,10 @@ static rt_err_t nu_aes_crypt(struct hwcrypto_symmetric *symmetric_ctx, struct hw
 
     if (out_align_flag)
     {
-        rt_memcpy(symmetric_info->out, out, symmetric_info->length);
+        if (ret == RT_EOK)
+        {
+            rt_memcpy(symmetric_info->out, out, symmetric_info->length);
+        }
         rt_free_align(out);
     }
 
@@ -309,7 +333,7 @@ static rt_err_t nu_aes_crypt(struct hwcrypto_symmetric *symmetric_ctx, struct hw
         rt_free_align(in);
     }
 
-    return RT_EOK;
+    return ret;
 }
 
 static rt_err_t nu_des_crypt_run(
@@ -371,20 +395,38 @@ static rt_err_t nu_des_crypt_run(
     //Start TDES encryption/decryption
     TDES_Start(CRPT, 0, CRYPTO_DMA_ONE_SHOT);
 
-    /* Wait done */
-    while (!(CRPT->INTSTS & CRPT_INTEN_TDESIEN_Msk)) {};
-
-    if ((u32DataLen % 16) && (CRPT->TDES_STS & (CRPT_TDES_STS_OUTBUFEMPTY_Msk | CRPT_TDES_STS_INBUFEMPTY_Msk)))
+    /* Wait done or error with bounded timeout */
     {
-        LOG_W("TDES WARNING - TDES Data length(%d) is not enough. -> %d", u32DataLen, RT_ALIGN(u32DataLen, 16));
+        uint32_t timeout = NU_CRYPTO_POLL_TIMEOUT;
+        while (!(CRPT->INTSTS & (CRPT_INTSTS_TDESIF_Msk | CRPT_INTSTS_TDESERRIF_Msk)))
+        {
+            if (--timeout == 0U)
+            {
+                LOG_E("TDES timeout");
+                TDES_CLR_INT_FLAG(CRPT);
+                rt_mutex_release(&s_TDES_mutex);
+                return -RT_ETIMEOUT;
+            }
+        }
     }
-    else if (CRPT->INTSTS & (CRPT_INTSTS_TDESERRIF_Msk) || (CRPT->TDES_STS & (CRPT_TDES_STS_BUSERR_Msk)))
+
+    if (CRPT->INTSTS & (CRPT_INTSTS_TDESERRIF_Msk) || (CRPT->TDES_STS & (CRPT_TDES_STS_BUSERR_Msk)))
     {
         LOG_E("TDES ERROR - CRPT->INTSTS-%08x, CRPT->TDES_STS-%08x", CRPT->INTSTS, CRPT->TDES_STS);
+        TDES_CLR_INT_FLAG(CRPT);
+        rt_mutex_release(&s_TDES_mutex);
+        return -RT_EIO;
     }
 
     /* Clear TDES interrupt status */
     TDES_CLR_INT_FLAG(CRPT);
+
+#if defined(RT_USING_CACHE)
+    if (pu8OutData)
+    {
+        rt_hw_cpu_dcache_ops(RT_HW_CACHE_INVALIDATE, (void *)pu8OutData, (int)(u32DataLen));
+    }
+#endif
 
     result = rt_mutex_release(&s_TDES_mutex);
     RT_ASSERT(result == RT_EOK);
@@ -399,13 +441,18 @@ static rt_err_t nu_des_crypt(struct hwcrypto_symmetric *symmetric_ctx, struct hw
     unsigned char *in, *out;
     unsigned char in_align_flag = 0;
     unsigned char out_align_flag = 0;
+    unsigned char iv_temp[8];
+    rt_err_t ret = RT_EOK;
 
-    if ((symmetric_info->length % 8) != 0)
+    RT_ASSERT(symmetric_ctx != RT_NULL);
+    RT_ASSERT(symmetric_info != RT_NULL);
+
+    if (symmetric_info->length == 0 || (symmetric_info->length % 8) != 0)
     {
         return -RT_EINVAL;
     }
 
-    //Checking key length
+    /* Checking key length */
     if (symmetric_ctx->key_bitlen == 128 || symmetric_ctx->key_bitlen == 64)
     {
         u32DESKeySize = NU_HWCRYPTO_DES_NO3KEYS;
@@ -419,7 +466,7 @@ static rt_err_t nu_des_crypt(struct hwcrypto_symmetric *symmetric_ctx, struct hw
         return -RT_EINVAL;
     }
 
-    //Select DES operation mode
+    /* Select DES operation mode */
     switch (symmetric_ctx->parent.type & (HWCRYPTO_MAIN_TYPE_MASK | HWCRYPTO_SUB_TYPE_MASK))
     {
     case HWCRYPTO_TYPE_DES_ECB:
@@ -441,10 +488,9 @@ static rt_err_t nu_des_crypt(struct hwcrypto_symmetric *symmetric_ctx, struct hw
     in = (unsigned char *)symmetric_info->in;
     out = (unsigned char *)symmetric_info->out;
 
-    //Checking in/out data buffer address not alignment
     if (((rt_uint32_t)in % CACHE_LINE_SIZE) != 0)
     {
-        in = rt_malloc_align(symmetric_info->length, CACHE_LINE_SIZE);
+        in = rt_malloc_align(RT_ALIGN(symmetric_info->length, CACHE_LINE_SIZE), CACHE_LINE_SIZE);
         if (in == RT_NULL)
         {
             LOG_E("fun[%s] memory allocate %d bytes failed!", __FUNCTION__, symmetric_info->length);
@@ -455,9 +501,9 @@ static rt_err_t nu_des_crypt(struct hwcrypto_symmetric *symmetric_ctx, struct hw
         in_align_flag = 1;
     }
 
-    if (((rt_uint32_t)out % CACHE_LINE_SIZE) != 0)
+    if ((((rt_uint32_t)out % CACHE_LINE_SIZE) != 0) || ((symmetric_info->length % CACHE_LINE_SIZE) != 0))
     {
-        out = rt_malloc_align(symmetric_info->length, CACHE_LINE_SIZE);
+        out = rt_malloc_align(RT_ALIGN(symmetric_info->length, CACHE_LINE_SIZE), CACHE_LINE_SIZE);
         if (out == RT_NULL)
         {
             if (in_align_flag)
@@ -469,11 +515,34 @@ static rt_err_t nu_des_crypt(struct hwcrypto_symmetric *symmetric_ctx, struct hw
         out_align_flag = 1;
     }
 
-    nu_des_crypt_run(symmetric_info->mode == HWCRYPTO_MODE_ENCRYPT ? TRUE : FALSE, u32DESOpMode, symmetric_ctx->key, u32DESKeySize, symmetric_ctx->iv, in, out, symmetric_info->length);
+    if ((u32DESOpMode == DES_MODE_CBC || u32DESOpMode == TDES_MODE_CBC) &&
+        (symmetric_info->mode == HWCRYPTO_MODE_DECRYPT))
+    {
+        uint32_t loop = (symmetric_info->length - 1) / 8;
+        rt_memcpy(iv_temp, in + (loop * 8), 8);
+    }
+
+    ret = nu_des_crypt_run(symmetric_info->mode == HWCRYPTO_MODE_ENCRYPT ? TRUE : FALSE, u32DESOpMode, symmetric_ctx->key, u32DESKeySize, symmetric_ctx->iv, in, out, symmetric_info->length);
+
+    if (ret == RT_EOK && (u32DESOpMode == DES_MODE_CBC || u32DESOpMode == TDES_MODE_CBC))
+    {
+        if (symmetric_info->mode == HWCRYPTO_MODE_DECRYPT)
+        {
+            rt_memcpy(symmetric_ctx->iv, iv_temp, 8);
+        }
+        else
+        {
+            uint32_t loop = (symmetric_info->length - 1) / 8;
+            rt_memcpy(symmetric_ctx->iv, out + (loop * 8), 8);
+        }
+    }
 
     if (out_align_flag)
     {
-        rt_memcpy(symmetric_info->out, out, symmetric_info->length);
+        if (ret == RT_EOK)
+        {
+            rt_memcpy(symmetric_info->out, out, symmetric_info->length);
+        }
         rt_free_align(out);
     }
 
@@ -482,14 +551,16 @@ static rt_err_t nu_des_crypt(struct hwcrypto_symmetric *symmetric_ctx, struct hw
         rt_free_align(in);
     }
 
-    return RT_EOK;
+    return ret;
 }
 
-static void SHABlockUpdate(uint32_t u32OpMode, uint32_t u32SrcAddr, uint32_t u32Len, uint32_t u32Mode)
+static rt_err_t SHABlockUpdate(uint32_t u32OpMode, uint32_t u32SrcAddr, uint32_t u32Len, uint32_t u32Mode)
 {
+    uint32_t timeout = NU_CRYPTO_POLL_TIMEOUT;
+
     SHA_Open(CRPT, u32OpMode, SHA_IN_OUT_SWAP, 0);
 
-    //Setup SHA DMA
+    /* Setup SHA DMA */
     SHA_SetDMATransfer(CRPT, u32SrcAddr, u32Len);
 
     if (u32Mode == CRYPTO_DMA_FIRST)
@@ -498,29 +569,38 @@ static void SHABlockUpdate(uint32_t u32OpMode, uint32_t u32SrcAddr, uint32_t u32
     }
 
 #if defined(RT_USING_CACHE)
-    /* Writeback data in dcache to memory before transferring. */
+    if (u32SrcAddr && u32Len > 0)
     {
-        /* Flush Src buffer into memory. */
-        if (u32SrcAddr)
-            rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH | RT_HW_CACHE_INVALIDATE, (void *)(u32SrcAddr), (int)(u32Len));
+        rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, (void *)(u32SrcAddr), (int)(u32Len));
     }
 #endif
 
-    //Start SHA
+    /* Start SHA */
     SHA_CLR_INT_FLAG(CRPT);
 
     SHA_Start(CRPT, u32Mode);
 
-    /* Wait done */
-    while (!(CRPT->INTSTS & CRPT_INTSTS_SHAIF_Msk)) {};
+    /* Wait done or error */
+    while (!(CRPT->INTSTS & (CRPT_INTSTS_SHAIF_Msk | CRPT_INTSTS_SHAERRIF_Msk)))
+    {
+        if (--timeout == 0U)
+        {
+            LOG_E("SHA timeout");
+            SHA_CLR_INT_FLAG(CRPT);
+            return -RT_ETIMEOUT;
+        }
+    }
 
     if (CRPT->INTSTS & (CRPT_INTSTS_SHAERRIF_Msk) || (CRPT->HMAC_STS & (CRPT_HMAC_STS_DMAERR_Msk)))
     {
         LOG_E("SHA ERROR - CRPT->INTSTS-%08x, CRPT->HMAC_STS-%08x", CRPT->INTSTS, CRPT->HMAC_STS);
+        SHA_CLR_INT_FLAG(CRPT);
+        return -RT_EIO;
     }
 
     /* Clear SHA interrupt status */
     SHA_CLR_INT_FLAG(CRPT);
+    return RT_EOK;
 }
 
 static rt_err_t nu_sha_hash_run(
@@ -547,11 +627,15 @@ static rt_err_t nu_sha_hash_run(
         {
             if (psSHACtx->u32SHATempBufLen == psSHACtx->u32BlockSize)
             {
-                //Trigger SHA block update
-                SHABlockUpdate(u32OpMode, (uint32_t)psSHACtx->pu8SHATempBuf, psSHACtx->u32BlockSize, psSHACtx->u32DMAMode);
+                /* Trigger SHA block update */
+                result = SHABlockUpdate(u32OpMode, (uint32_t)psSHACtx->pu8SHATempBuf, psSHACtx->u32BlockSize, psSHACtx->u32DMAMode);
+                if (result != RT_EOK)
+                {
+                    rt_mutex_release(&s_SHA_mutex);
+                    return result;
+                }
 
                 psSHACtx->u32DMAMode = CRYPTO_DMA_CONTINUE;
-                //free SHATempBuff
                 rt_free_align(psSHACtx->pu8SHATempBuf);
                 psSHACtx->pu8SHATempBuf = NULL;
                 psSHACtx->u32SHATempBufLen = 0;
@@ -589,8 +673,13 @@ static rt_err_t nu_sha_hash_run(
             continue;
         }
 
-        //Trigger SHA block update
-        SHABlockUpdate(u32OpMode, (uint32_t)pu8SrcAddr, psSHACtx->u32BlockSize, psSHACtx->u32DMAMode);
+        /* Trigger SHA block update */
+        result = SHABlockUpdate(u32OpMode, (uint32_t)pu8SrcAddr, psSHACtx->u32BlockSize, psSHACtx->u32DMAMode);
+        if (result != RT_EOK)
+        {
+            rt_mutex_release(&s_SHA_mutex);
+            return result;
+        }
         psSHACtx->u32DMAMode = CRYPTO_DMA_CONTINUE;
 
         pu8SrcAddr += psSHACtx->u32BlockSize;
@@ -614,7 +703,7 @@ static rt_err_t nu_sha_hash_run(
             psSHACtx->u32SHATempBufLen = 0;
         }
 
-        rt_memcpy(psSHACtx->pu8SHATempBuf, pu8SrcAddr, u32DataLen);
+        rt_memcpy(psSHACtx->pu8SHATempBuf + psSHACtx->u32SHATempBufLen, pu8SrcAddr, u32DataLen);
         psSHACtx->u32SHATempBufLen += u32DataLen;
     }
 
@@ -629,10 +718,16 @@ static rt_err_t nu_sha_update(struct hwcrypto_hash *hash_ctx, const rt_uint8_t *
     uint32_t u32SHAOpMode;
     unsigned char *nu_in;
     unsigned char in_align_flag = 0;
+    rt_err_t ret;
     RT_ASSERT(hash_ctx != RT_NULL);
     RT_ASSERT(in != RT_NULL);
 
-    //Select SHA operation mode
+    if (length == 0)
+    {
+        return RT_EOK;
+    }
+
+    /* Select SHA operation mode */
     switch (hash_ctx->parent.type & (HWCRYPTO_MAIN_TYPE_MASK | HWCRYPTO_SUB_TYPE_MASK))
     {
     case HWCRYPTO_TYPE_SHA1:
@@ -656,10 +751,9 @@ static rt_err_t nu_sha_update(struct hwcrypto_hash *hash_ctx, const rt_uint8_t *
 
     nu_in = (unsigned char *)in;
 
-    //Checking in data buffer address not alignment
     if (((rt_uint32_t)nu_in % CACHE_LINE_SIZE) != 0)
     {
-        nu_in = rt_malloc_align(length, CACHE_LINE_SIZE);
+        nu_in = rt_malloc_align(RT_ALIGN(length, CACHE_LINE_SIZE), CACHE_LINE_SIZE);
         if (nu_in == RT_NULL)
         {
             LOG_E("fun[%s] memory allocate %d bytes failed!", __FUNCTION__, length);
@@ -670,14 +764,14 @@ static rt_err_t nu_sha_update(struct hwcrypto_hash *hash_ctx, const rt_uint8_t *
         in_align_flag = 1;
     }
 
-    nu_sha_hash_run(hash_ctx->parent.contex, u32SHAOpMode, nu_in, length);
+    ret = nu_sha_hash_run(hash_ctx->parent.contex, u32SHAOpMode, nu_in, length);
 
     if (in_align_flag)
     {
         rt_free_align(nu_in);
     }
 
-    return RT_EOK;
+    return ret;
 }
 
 static rt_err_t nu_sha_finish(struct hwcrypto_hash *hash_ctx, rt_uint8_t *out, rt_size_t length)
@@ -686,45 +780,46 @@ static rt_err_t nu_sha_finish(struct hwcrypto_hash *hash_ctx, rt_uint8_t *out, r
     unsigned char out_align_flag = 0;
     uint32_t u32SHAOpMode;
     S_SHA_CONTEXT *psSHACtx = RT_NULL;
+    rt_err_t ret = RT_EOK;
     RT_ASSERT(hash_ctx != RT_NULL);
     RT_ASSERT(out != RT_NULL);
 
     psSHACtx = hash_ctx->parent.contex;
 
-    //Check SHA Hash value buffer length
+    /* Check SHA digest output buffer length in bytes */
     switch (hash_ctx->parent.type & (HWCRYPTO_MAIN_TYPE_MASK | HWCRYPTO_SUB_TYPE_MASK))
     {
     case HWCRYPTO_TYPE_SHA1:
         u32SHAOpMode = SHA_MODE_SHA1;
-        if (length < 5UL)
+        if (length < 20UL)
         {
             return -RT_EINVAL;
         }
         break;
     case HWCRYPTO_TYPE_SHA224:
         u32SHAOpMode = SHA_MODE_SHA224;
-        if (length < 7UL)
+        if (length < 28UL)
         {
             return -RT_EINVAL;
         }
         break;
     case HWCRYPTO_TYPE_SHA256:
         u32SHAOpMode = SHA_MODE_SHA256;
-        if (length < 8UL)
+        if (length < 32UL)
         {
             return -RT_EINVAL;
         }
         break;
     case HWCRYPTO_TYPE_SHA384:
         u32SHAOpMode = SHA_MODE_SHA384;
-        if (length < 12UL)
+        if (length < 48UL)
         {
             return -RT_EINVAL;
         }
         break;
     case HWCRYPTO_TYPE_SHA512:
         u32SHAOpMode = SHA_MODE_SHA512;
-        if (length < 16UL)
+        if (length < 64UL)
         {
             return -RT_EINVAL;
         }
@@ -735,10 +830,9 @@ static rt_err_t nu_sha_finish(struct hwcrypto_hash *hash_ctx, rt_uint8_t *out, r
 
     nu_out = (unsigned char *)out;
 
-    //Checking out data buffer address alignment or not
-    if (((rt_uint32_t)nu_out % CACHE_LINE_SIZE) != 0)
+    if (((rt_uint32_t)nu_out % 4U) != 0U)
     {
-        nu_out = rt_malloc_align(length, CACHE_LINE_SIZE);
+        nu_out = rt_malloc_align(RT_ALIGN(length, CACHE_LINE_SIZE), CACHE_LINE_SIZE);
         if (nu_out == RT_NULL)
         {
             LOG_E("fun[%s] memory allocate %d bytes failed!", __FUNCTION__, length);
@@ -748,32 +842,44 @@ static rt_err_t nu_sha_finish(struct hwcrypto_hash *hash_ctx, rt_uint8_t *out, r
         out_align_flag = 1;
     }
 
+    rt_mutex_take(&s_SHA_mutex, RT_WAITING_FOREVER);
+
     if (psSHACtx->pu8SHATempBuf)
     {
-        if (psSHACtx->u32DMAMode ==  CRYPTO_DMA_FIRST)
-            SHABlockUpdate(u32SHAOpMode, (uint32_t)psSHACtx->pu8SHATempBuf, psSHACtx->u32SHATempBufLen, CRYPTO_DMA_ONE_SHOT);
+        if (psSHACtx->u32DMAMode == CRYPTO_DMA_FIRST)
+            ret = SHABlockUpdate(u32SHAOpMode, (uint32_t)psSHACtx->pu8SHATempBuf, psSHACtx->u32SHATempBufLen, CRYPTO_DMA_ONE_SHOT);
         else
-            SHABlockUpdate(u32SHAOpMode, (uint32_t)psSHACtx->pu8SHATempBuf, psSHACtx->u32SHATempBufLen, CRYPTO_DMA_LAST);
+            ret = SHABlockUpdate(u32SHAOpMode, (uint32_t)psSHACtx->pu8SHATempBuf, psSHACtx->u32SHATempBufLen, CRYPTO_DMA_LAST);
 
-        //free SHATempBuf
         rt_free_align(psSHACtx->pu8SHATempBuf);
         psSHACtx->pu8SHATempBuf = RT_NULL;
         psSHACtx->u32SHATempBufLen = 0;
     }
     else
     {
-        SHABlockUpdate(u32SHAOpMode, (uint32_t)NULL, 0, CRYPTO_DMA_LAST);
+        uint32_t dma_mode = (psSHACtx->u32DMAMode == CRYPTO_DMA_FIRST) ? CRYPTO_DMA_ONE_SHOT : CRYPTO_DMA_LAST;
+        ret = SHABlockUpdate(u32SHAOpMode, 0, 0, dma_mode);
     }
 
-    SHA_Read(CRPT, (uint32_t *)nu_out);
+    psSHACtx->u32DMAMode = CRYPTO_DMA_FIRST;
+
+    if (ret == RT_EOK)
+    {
+        SHA_Read(CRPT, (uint32_t *)nu_out);
+    }
+
+    rt_mutex_release(&s_SHA_mutex);
 
     if (out_align_flag)
     {
-        rt_memcpy(out, nu_out, length);
+        if (ret == RT_EOK)
+        {
+            rt_memcpy(out, nu_out, length);
+        }
         rt_free_align(nu_out);
     }
 
-    return RT_EOK;
+    return ret;
 }
 
 static rt_uint32_t nu_prng_rand(struct hwcrypto_rng *ctx)
@@ -876,22 +982,55 @@ static void nu_hwcrypto_destroy(struct rt_hwcrypto_ctx *ctx)
     RT_ASSERT(ctx != RT_NULL);
 
     if (ctx->contex)
+    {
+        if (((ctx->type & HWCRYPTO_MAIN_TYPE_MASK) == HWCRYPTO_TYPE_SHA1) ||
+            ((ctx->type & HWCRYPTO_MAIN_TYPE_MASK) == HWCRYPTO_TYPE_SHA2))
+        {
+            S_SHA_CONTEXT *psSHACtx = (S_SHA_CONTEXT *)ctx->contex;
+            if (psSHACtx->pu8SHATempBuf != RT_NULL)
+            {
+                rt_free_align(psSHACtx->pu8SHATempBuf);
+                psSHACtx->pu8SHATempBuf = RT_NULL;
+            }
+        }
         rt_free(ctx->contex);
+        ctx->contex = RT_NULL;
+    }
 }
 
 static rt_err_t nu_hwcrypto_clone(struct rt_hwcrypto_ctx *des, const struct rt_hwcrypto_ctx *src)
 {
-    rt_err_t res = RT_EOK;
     RT_ASSERT(des != RT_NULL);
     RT_ASSERT(src != RT_NULL);
 
     if (des->contex && src->contex)
     {
-        rt_memcpy(des->contex, src->contex, sizeof(struct rt_hwcrypto_ctx));
+        if (((src->type & HWCRYPTO_MAIN_TYPE_MASK) == HWCRYPTO_TYPE_SHA1) ||
+            ((src->type & HWCRYPTO_MAIN_TYPE_MASK) == HWCRYPTO_TYPE_SHA2))
+        {
+            S_SHA_CONTEXT *psDst = (S_SHA_CONTEXT *)des->contex;
+            const S_SHA_CONTEXT *psSrc = (const S_SHA_CONTEXT *)src->contex;
+
+            if (psDst->pu8SHATempBuf != RT_NULL)
+            {
+                rt_free_align(psDst->pu8SHATempBuf);
+                psDst->pu8SHATempBuf = RT_NULL;
+            }
+            rt_memcpy(psDst, psSrc, sizeof(S_SHA_CONTEXT));
+            psDst->pu8SHATempBuf = RT_NULL;
+            if (psSrc->pu8SHATempBuf != RT_NULL && psSrc->u32BlockSize > 0)
+            {
+                psDst->pu8SHATempBuf = rt_malloc_align(psSrc->u32BlockSize, CACHE_LINE_SIZE);
+                if (psDst->pu8SHATempBuf == RT_NULL)
+                {
+                    psDst->u32SHATempBufLen = 0;
+                    return -RT_ENOMEM;
+                }
+                rt_memcpy(psDst->pu8SHATempBuf, psSrc->pu8SHATempBuf, psSrc->u32SHATempBufLen);
+            }
+        }
     }
-    else
-        return -RT_EINVAL;
-    return res;
+    return RT_EOK;
 }
 
 static void nu_hwcrypto_reset(struct rt_hwcrypto_ctx *ctx)
@@ -939,7 +1078,7 @@ static void nu_hwcrypto_reset(struct rt_hwcrypto_ctx *ctx)
 
 /* Init and register nu_hwcrypto_dev */
 
-int nu_hwcrypto_device_init(void)
+static int nu_hwcrypto_device_init(void)
 {
     rt_err_t result;
     static struct rt_hwcrypto_device nu_hwcrypto_dev;
@@ -951,25 +1090,23 @@ int nu_hwcrypto_device_init(void)
     nu_sys_ipclk_enable(CRYPTOCKEN);
     nu_sys_ip_reset(CRYPTORST);
 
-    /* init cipher mutex */
-#if defined(RT_HWCRYPTO_USING_AES)
+    /* Init cipher mutexes unconditionally so any enabled algorithm is protected */
     result = rt_mutex_init(&s_AES_mutex, NU_HWCRYPTO_AES_NAME, RT_IPC_FLAG_PRIO);
     RT_ASSERT(result == RT_EOK);
     AES_ENABLE_INT(CRPT);
-#endif
 
-#if defined(RT_HWCRYPTO_USING_SHA1) || defined(RT_HWCRYPTO_USING_SHA2)
+    result = rt_mutex_init(&s_TDES_mutex, NU_HWCRYPTO_TDES_NAME, RT_IPC_FLAG_PRIO);
+    RT_ASSERT(result == RT_EOK);
+    TDES_ENABLE_INT(CRPT);
+
     result = rt_mutex_init(&s_SHA_mutex, NU_HWCRYPTO_SHA_NAME, RT_IPC_FLAG_PRIO);
     RT_ASSERT(result == RT_EOK);
     SHA_ENABLE_INT(CRPT);
-#endif
 
-#if defined(RT_HWCRYPTO_USING_RNG)
     result = rt_mutex_init(&s_PRNG_mutex, NU_HWCRYPTO_PRNG_NAME, RT_IPC_FLAG_PRIO);
     RT_ASSERT(result == RT_EOK);
-#endif
 
-    /* register hwcrypto operation */
+    /* Register hwcrypto operation */
     result = rt_hwcrypto_register(&nu_hwcrypto_dev, RT_HWCRYPTO_DEFAULT_NAME);
     RT_ASSERT(result == RT_EOK);
 

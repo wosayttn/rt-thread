@@ -60,10 +60,10 @@ typedef nu_acodec_ops *nu_acodec_ops_t;
 
 struct nu_i2s_dai
 {
-    int32_t pdma_perp;
-    int32_t pdma_chanid;
+    rt_int32_t pdma_perp;
+    rt_int32_t pdma_chanid;
     rt_uint8_t *fifo;
-    int32_t  fifo_block_idx;
+    rt_int32_t  fifo_block_idx;
     nu_pdma_desc_t pdma_descs[NU_I2S_DMA_BUF_BLOCK_NUMBER];
 };
 typedef struct nu_i2s_dai *nu_i2s_dai_t;

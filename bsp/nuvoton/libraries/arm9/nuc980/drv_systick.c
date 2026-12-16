@@ -21,23 +21,25 @@
 /* Concatenate the macros of timer instance for driver usage. */
 #define SYSTICK               CONCAT2(TIMER, USE_TIMER)
 #define SYSTICK_IRQ           CONCAT2(IRQ_TIMER, USE_TIMER)
+#define SYSTICK_CKEN          CONCAT2(CONCAT2(TIMER, USE_TIMER), CKEN)
+#define SYSTICK_RST           CONCAT2(CONCAT2(TIMER, USE_TIMER), RST)
 
 static void nu_systick_isr(int vector, void *param)
 {
-    rt_tick_increase();
     ETIMER_ClearIntFlag(USE_TIMER);
+    rt_tick_increase();
 }
 
 void rt_hw_systick_init(void)
 {
-    nu_sys_ipclk_enable(TIMER5CKEN);
+    nu_sys_ipclk_enable(SYSTICK_CKEN);
 
-    nu_sys_ip_reset(TIMER5RST);
+    nu_sys_ip_reset(SYSTICK_RST);
 
-    // Set timer frequency
+    /* Set timer frequency */
     ETIMER_Open(USE_TIMER, ETIMER_PERIODIC_MODE, RT_TICK_PER_SECOND);
 
-    // Enable timer interrupt
+    /* Enable timer interrupt */
     ETIMER_EnableInt(USE_TIMER);
 
     rt_hw_interrupt_install(SYSTICK_IRQ, nu_systick_isr, RT_NULL, "systick");
@@ -49,35 +51,39 @@ void rt_hw_systick_init(void)
 
 void rt_hw_us_delay(rt_uint32_t us)
 {
-    rt_uint32_t ticks;
-    rt_uint32_t told, tnow, tcnt = 0;
+    rt_uint64_t ticks;
+    rt_uint64_t tcnt = 0;
+    rt_uint32_t told, tnow;
     rt_uint32_t cmp = ETIMER_GetCompareData(USE_TIMER);
 
-    ticks = us * cmp / (1000000 / RT_TICK_PER_SECOND);
-    told = ETIMER_GetCounter(USE_TIMER);
-    while (1)
+    if (us == 0U || cmp == 0U)
     {
-        /* Timer counter is increment. */
+        return;
+    }
+
+    ticks = ((rt_uint64_t)us * (rt_uint64_t)cmp * (rt_uint64_t)RT_TICK_PER_SECOND) / 1000000ULL;
+    if (ticks == 0ULL)
+    {
+        ticks = 1ULL;
+    }
+
+    told = ETIMER_GetCounter(USE_TIMER);
+    while (tcnt < ticks)
+    {
+        /* Timer counter increments up to cmp. */
         tnow = ETIMER_GetCounter(USE_TIMER);
         if (tnow != told)
         {
-            /* 0 -- old === now -------- cmp */
             if (tnow > told)
             {
-                tcnt += tnow - told;
+                tcnt += (tnow - told);
             }
             else
             {
-                /* 0 == now --- old ======== cmp */
-                tcnt += cmp - told + tnow;
+                tcnt += (cmp - told) + tnow;
             }
             told = tnow;
-
-            /* Timeout */
-            if (tcnt >= ticks)
-            {
-                break;
-            }
         }
     }
 } /* rt_hw_us_delay */
+

@@ -1168,12 +1168,6 @@ void nutool_modclkcfg_init(void)
 #if defined(BSP_USING_BPWM1)
     nutool_modclkcfg_init_bpwm1();
 #endif
-#if defined(BSP_USING_CAN0)
-    nutool_modclkcfg_init_can0();
-#endif
-#if defined(BSP_USING_CAN1)
-    nutool_modclkcfg_init_can1();
-#endif
 #if defined(BSP_USING_CRC)
     nutool_modclkcfg_init_crc();
 #endif

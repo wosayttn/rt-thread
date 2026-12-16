@@ -5,12 +5,7 @@
  */
 
 /* Includes ------------------------------------------------------------------*/
-#include <rtconfig.h>
-
-#if defined(BSP_USING_LPTMR) && defined(RT_USING_CLOCK_TIME)
-
-#include "NuMicro.h"
-#include <rtdevice.h>
+#include "drv_sys.h"
 
 /* Defines / Macros ----------------------------------------------------------*/
 #undef LOG_TAG
@@ -45,8 +40,9 @@ struct nu_lptmr
     char *name;
     LPTMR_T *base;
     IRQn_Type irqn;
-    uint32_t rstidx;
-    uint64_t modid;
+    rt_uint32_t rstidx;
+    rt_uint64_t modid;
+    struct rt_clock_timer_info info;
 };
 typedef struct nu_lptmr *nu_lptmr_t;
 
@@ -68,7 +64,7 @@ static struct nu_lptmr nu_lptmr_arr[] =
 #endif
 };
 
-static struct rt_clock_timer_info nu_lptmr_info =
+static const struct rt_clock_timer_info nu_lptmr_info_default =
 {
     12000000,               /* maximum count frequency */
     46875,                  /* minimum count frequency */
@@ -76,7 +72,7 @@ static struct rt_clock_timer_info nu_lptmr_info =
     CLOCK_TIMER_CNTMODE_UP, /* Increment count mode */
 };
 
-static struct rt_clock_timer_ops nu_lptmr_ops =
+static const struct rt_clock_timer_ops nu_lptmr_ops =
 {
     nu_lptmr_init,
     nu_lptmr_start,
@@ -93,8 +89,8 @@ static void nu_lptmr_init(rt_clock_timer_t *timer, rt_uint32_t state)
 
     if (state == 1)
     {
-        uint32_t timer_clk;
-        struct rt_clock_timer_info *info = &nu_lptmr_info;
+        rt_uint32_t timer_clk;
+        struct rt_clock_timer_info *info = &psNuTmr->info;
 
         timer_clk = LPTMR_GetModuleClock(psNuTmr->base);
         info->maxfreq = timer_clk;
@@ -180,13 +176,31 @@ static rt_err_t nu_lptmr_control(rt_clock_timer_t *timer, rt_uint32_t cmd, void 
     {
     case CLOCK_TIMER_CTRL_FREQ_SET:
     {
-        uint32_t clk;
-        uint32_t pre;
+        rt_uint32_t clk;
+        rt_uint32_t freq;
+        rt_uint32_t pre;
 
+        if (args == RT_NULL)
+        {
+            ret = -RT_EINVAL;
+            break;
+        }
+
+        freq = *((rt_uint32_t *)args);
         clk = LPTMR_GetModuleClock(psNuTmr->base);
-        pre = clk / *((uint32_t *)args) - 1;
+        if (freq == 0U || clk == 0U)
+        {
+            ret = -RT_EINVAL;
+            break;
+        }
+
+        pre = (freq >= clk) ? 0U : ((clk / freq) - 1U);
+        if (pre > 255U)
+        {
+            pre = 255U;
+        }
         LPTMR_SET_PRESCALE_VALUE(psNuTmr->base, pre);
-        *((uint32_t *)args) = clk / (pre + 1);
+        *((rt_uint32_t *)args) = clk / (pre + 1U);
     }
     break;
 
@@ -213,22 +227,20 @@ static void nu_lptmr_isr(nu_lptmr_t psNuTmr)
     }
 }
 
-#if defined(BSP_USING_LPTMR0)
-void LPTMR0_IRQHandler(void)
-{
-    rt_interrupt_enter();
-    nu_lptmr_isr(&nu_lptmr_arr[LPTMR0_IDX]);
-    rt_interrupt_leave();
+#define DEFINE_LPTMR_IRQ_HANDLER(_idx)                  \
+void LPTMR##_idx##_IRQHandler(void)                     \
+{                                                       \
+    rt_interrupt_enter();                               \
+    nu_lptmr_isr(&nu_lptmr_arr[LPTMR##_idx##_IDX]);     \
+    rt_interrupt_leave();                               \
 }
+
+#if defined(BSP_USING_LPTMR0)
+DEFINE_LPTMR_IRQ_HANDLER(0)
 #endif
 
 #if defined(BSP_USING_LPTMR1)
-void LPTMR1_IRQHandler(void)
-{
-    rt_interrupt_enter();
-    nu_lptmr_isr(&nu_lptmr_arr[LPTMR1_IDX]);
-    rt_interrupt_leave();
-}
+DEFINE_LPTMR_IRQ_HANDLER(1)
 #endif
 
 static int rt_hw_lptmr_init(void)
@@ -241,7 +253,8 @@ static int rt_hw_lptmr_init(void)
         CLK_EnableModuleClock(nu_lptmr_arr[i].modid);
         SYS_ResetModule(nu_lptmr_arr[i].rstidx);
 
-        nu_lptmr_arr[i].parent.info = &nu_lptmr_info;
+        nu_lptmr_arr[i].info = nu_lptmr_info_default;
+        nu_lptmr_arr[i].parent.info = &nu_lptmr_arr[i].info;
         nu_lptmr_arr[i].parent.ops  = &nu_lptmr_ops;
 
         ret = rt_clock_timer_register(&nu_lptmr_arr[i].parent, nu_lptmr_arr[i].name, &nu_lptmr_arr[i]);
@@ -251,5 +264,3 @@ static int rt_hw_lptmr_init(void)
     return 0;
 }
 INIT_BOARD_EXPORT(rt_hw_lptmr_init);
-
-#endif /* BSP_USING_LPTMR && RT_USING_CLOCK_TIME */

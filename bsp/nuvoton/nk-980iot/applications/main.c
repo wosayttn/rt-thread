@@ -1,89 +1,100 @@
-/**************************************************************************//**
-*
-* @copyright (C) 2019 Nuvoton Technology Corp. All rights reserved.
-*
-* SPDX-License-Identifier: Apache-2.0
-*
-* Change Logs:
-* Date            Author       Notes
-* 2020-12-12      Wayne        First version
-*
-******************************************************************************/
+/*
+ * @copyright (C) 2026 Nuvoton Technology Corp. All rights reserved.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 
 #include <rtconfig.h>
 #include <rtdevice.h>
 
 #if defined(RT_USING_PIN)
-#include <drv_gpio.h>
 
 /* defined the LED_R pin: PB13 */
-#define LED_R   NU_GET_PININDEX(NU_PB, 13)
+#define LED_R   "PB.13"
 
 /* defined the LED_Y pin: PB8 */
-#define LED_Y   NU_GET_PININDEX(NU_PB, 8)
+#define LED_Y   "PB.8"
 
-#if !defined(BSP_USING_USBH)
 /* defined the Key1 pin: PE10 */
-#define KEY_1   NU_GET_PININDEX(NU_PE, 10)
+#define KEY_1   "PE.10"
 
 /* defined the Key2 pin: PE12 */
-#define KEY_2   NU_GET_PININDEX(NU_PE, 12)
+#define KEY_2   "PE.12"
 
-static uint32_t u32Key1 = KEY_1;
-static uint32_t u32Key2 = KEY_2;
+static rt_base_t s_led_y_pin = -1;
+static rt_base_t s_key1_pin = -1;
+static rt_base_t s_key2_pin = -1;
 
-void nu_button_cb(void *args)
+static void nu_button_cb(void *args)
 {
-    uint32_t u32Key = *((uint32_t *)(args));
+    rt_base_t key_pin = *((rt_base_t *)args);
 
-    switch (u32Key)
+    if (s_led_y_pin < 0)
     {
-    case KEY_1:
-        rt_pin_write(LED_Y, PIN_HIGH);
-        break;
-    case KEY_2:
-        rt_pin_write(LED_Y, PIN_LOW);
-        break;
+        return;
+    }
+
+    if (key_pin == s_key1_pin)
+    {
+        rt_pin_write(s_led_y_pin, PIN_HIGH);
+    }
+    else if (key_pin == s_key2_pin)
+    {
+        rt_pin_write(s_led_y_pin, PIN_LOW);
     }
 }
-#endif
 
 #endif
 
-int main(int argc, char **argv)
+int main(void)
 {
 #if defined(RT_USING_PIN)
     int counter = 1000;
+    rt_base_t led_r_pin = rt_pin_get(LED_R);
 
-    /* set LED_R pin mode to output */
-    rt_pin_mode(LED_R, PIN_MODE_OUTPUT);
+    s_led_y_pin = rt_pin_get(LED_Y);
+    s_key1_pin = rt_pin_get(KEY_1);
+    s_key2_pin = rt_pin_get(KEY_2);
 
-    /* set LED_Y pin mode to output */
-    rt_pin_mode(LED_Y, PIN_MODE_OUTPUT);
+    if (led_r_pin >= 0)
+    {
+        rt_pin_mode(led_r_pin, PIN_MODE_OUTPUT);
+    }
 
-#if !defined(BSP_USING_USBH)
-    /* set KEY_1 pin mode to input */
-    rt_pin_mode(KEY_1, PIN_MODE_INPUT_PULLUP);
+    if (s_led_y_pin >= 0)
+    {
+        rt_pin_mode(s_led_y_pin, PIN_MODE_OUTPUT);
+    }
 
-    /* set KEY_2 pin mode to output */
-    rt_pin_mode(KEY_2, PIN_MODE_INPUT_PULLUP);
+    if (s_key1_pin >= 0)
+    {
+        rt_pin_mode(s_key1_pin, PIN_MODE_INPUT_PULLUP);
+        rt_pin_attach_irq(s_key1_pin, PIN_IRQ_MODE_FALLING, nu_button_cb, &s_key1_pin);
+        rt_pin_irq_enable(s_key1_pin, PIN_IRQ_ENABLE);
+    }
 
-    rt_pin_attach_irq(KEY_1, PIN_IRQ_MODE_FALLING, nu_button_cb, &u32Key1);
-    rt_pin_irq_enable(KEY_1, PIN_IRQ_ENABLE);
-
-    rt_pin_attach_irq(KEY_2, PIN_IRQ_MODE_FALLING, nu_button_cb, &u32Key2);
-    rt_pin_irq_enable(KEY_2, PIN_IRQ_ENABLE);
-#endif
+    if (s_key2_pin >= 0)
+    {
+        rt_pin_mode(s_key2_pin, PIN_MODE_INPUT_PULLUP);
+        rt_pin_attach_irq(s_key2_pin, PIN_IRQ_MODE_FALLING, nu_button_cb, &s_key2_pin);
+        rt_pin_irq_enable(s_key2_pin, PIN_IRQ_ENABLE);
+    }
 
     while (counter--)
     {
-        rt_pin_write(LED_R, PIN_HIGH);
+        if (led_r_pin >= 0)
+        {
+            rt_pin_write(led_r_pin, PIN_HIGH);
+        }
         rt_thread_mdelay(100);
-        rt_pin_write(LED_R, PIN_LOW);
+        if (led_r_pin >= 0)
+        {
+            rt_pin_write(led_r_pin, PIN_LOW);
+        }
         rt_thread_mdelay(100);
     }
-
 #endif
 
     return 0;
 }
+

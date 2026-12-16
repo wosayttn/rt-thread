@@ -110,9 +110,14 @@
 #define RT_BACKTRACE_LEVEL_MAX_NR 32
 /* end of RT-Thread Kernel */
 #define RT_USING_CACHE
+#define RT_USING_HW_ATOMIC
+#define ARCH_USING_HW_ATOMIC_8
+#define ARCH_USING_HW_ATOMIC_16
 #define ARCH_ARM
 #define ARCH_ARM_CORTEX_M
 #define ARCH_ARM_CORTEX_SECURE
+#define ARCH_ARM_ARMV8M
+#define RT_USING_CPU_FFS
 
 /* RT-Thread Components */
 
@@ -137,36 +142,7 @@
 
 /* DFS: device virtual file system */
 
-#define RT_USING_DFS
-#define DFS_USING_POSIX
-#define DFS_USING_WORKDIR
-#define DFS_FD_MAX 16
-#define RT_USING_DFS_V1
-#define DFS_FILESYSTEMS_MAX 4
-#define DFS_FILESYSTEM_TYPES_MAX 4
-#define RT_USING_DFS_ELMFAT
-
-/* elm-chan's FatFs, Generic FAT Filesystem Module */
-
-#define RT_DFS_ELM_CODE_PAGE 437
-#define RT_DFS_ELM_WORD_ACCESS
-#define RT_DFS_ELM_USE_LFN_3
-#define RT_DFS_ELM_USE_LFN 3
-#define RT_DFS_ELM_LFN_UNICODE_0
-#define RT_DFS_ELM_LFN_UNICODE 0
-#define RT_DFS_ELM_MAX_LFN 255
-#define RT_DFS_ELM_DRIVES 2
-#define RT_DFS_ELM_MAX_SECTOR_SIZE 512
-#define RT_DFS_ELM_REENTRANT
-#define RT_DFS_ELM_MUTEX_TIMEOUT 3000
-/* end of elm-chan's FatFs, Generic FAT Filesystem Module */
-#define RT_USING_DFS_DEVFS
 /* end of DFS: device virtual file system */
-#define RT_USING_FAL
-#define FAL_USING_DEBUG
-#define FAL_PART_HAS_TABLE_CFG
-#define FAL_DEV_NAME_MAX 24
-#define FAL_DEV_BLK_MAX 6
 
 /* Device Drivers */
 
@@ -176,90 +152,7 @@
 #define RT_USING_SERIAL_V1
 #define RT_SERIAL_USING_DMA
 #define RT_SERIAL_RB_BUFSZ 64
-#define RT_USING_CAN
-#define RT_CANMSG_BOX_SZ 16
-#define RT_CANSND_BOX_NUM 1
-#define RT_CANSND_MSG_TIMEOUT 100
-#define RT_CAN_NB_TX_FIFO_SIZE 256
-#define RT_USING_ADC
-#define RT_USING_ADC_V1
-#define RT_USING_CLOCK_TIME
-#define RT_USING_I2C
-#define RT_USING_I2C_BITOPS
-#define RT_USING_DAC
-#define RT_USING_PWM
-#define RT_USING_PULSE_ENCODER
-#define RT_USING_INPUT_CAPTURE
-#define RT_INPUT_CAPTURE_RB_SIZE 100
-#define RT_USING_RTC
-#define RT_USING_SDIO
-#define RT_SDIO_STACK_SIZE 256
-#define RT_SDIO_THREAD_PRIORITY 15
-#define RT_MMCSD_STACK_SIZE 2048
-#define RT_MMCSD_THREAD_PRIORITY 22
-#define RT_MMCSD_MAX_PARTITION 16
-#define RT_USING_SPI
-#define RT_USING_SPI_ISR
-#define RT_USING_QSPI
-#define RT_USING_WDT
-#define RT_USING_AUDIO
-#define RT_AUDIO_REPLAY_MP_BLOCK_SIZE 4096
-#define RT_AUDIO_REPLAY_MP_BLOCK_COUNT 2
-#define RT_AUDIO_RECORD_PIPE_SIZE 2048
-#define RT_USING_HWCRYPTO
-#define RT_HWCRYPTO_DEFAULT_NAME "hwcryto"
-#define RT_HWCRYPTO_IV_MAX_SIZE 16
-#define RT_HWCRYPTO_KEYBIT_MAX_SIZE 256
-#define RT_HWCRYPTO_USING_AES
-#define RT_HWCRYPTO_USING_AES_ECB
-#define RT_HWCRYPTO_USING_AES_CBC
-#define RT_HWCRYPTO_USING_AES_CFB
-#define RT_HWCRYPTO_USING_AES_CTR
-#define RT_HWCRYPTO_USING_AES_OFB
-#define RT_HWCRYPTO_USING_SHA1
-#define RT_HWCRYPTO_USING_SHA2
-#define RT_HWCRYPTO_USING_SHA2_224
-#define RT_HWCRYPTO_USING_SHA2_256
-#define RT_HWCRYPTO_USING_SHA2_384
-#define RT_HWCRYPTO_USING_SHA2_512
-#define RT_HWCRYPTO_USING_RNG
-#define RT_HWCRYPTO_USING_CRC
-#define RT_HWCRYPTO_USING_CRC_07
-#define RT_HWCRYPTO_USING_CRC_8005
-#define RT_HWCRYPTO_USING_CRC_1021
-#define RT_HWCRYPTO_USING_CRC_04C11DB7
-#define RT_USING_BLK
-
-/* Partition Types */
-
-#define RT_BLK_PARTITION_DFS
-#define RT_BLK_PARTITION_EFI
-/* end of Partition Types */
 #define RT_USING_PIN
-#define RT_USING_CHERRYUSB
-#define RT_CHERRYUSB_DEVICE
-#define RT_CHERRYUSB_DEVICE_SPEED_FS
-#define RT_CHERRYUSB_DEVICE_CUSTOM
-#define RT_CHERRYUSB_DEVICE_HID
-#define CONFIG_USBDEV_REQUEST_BUFFER_LEN 512
-#define CONFIG_USBDEV_MSC_MAX_BUFSIZE 512
-#define RT_CHERRYUSB_DEVICE_TEMPLATE_HID_MOUSE
-#define RT_CHERRYUSB_HOST
-#define RT_CHERRYUSB_HOST_EHCI_CUSTOM
-#define RT_CHERRYUSB_HOST_HID
-#define RT_CHERRYUSB_HOST_MSC
-#define CONFIG_USBHOST_PSC_PRIO 0
-#define CONFIG_USBHOST_PSC_STACKSIZE 4096
-#define CONFIG_USBHOST_REQUEST_BUFFER_LEN 512
-#define CONFIG_USBHOST_CONTROL_TRANSFER_TIMEOUT 500
-#define CONFIG_USBHOST_SERIAL_RX_SIZE 2048
-#define RT_LWIP_PBUF_POOL_BUFSIZE 1600
-#define CONFIG_USB_DFS_MOUNT_POINT "/"
-
-/* Select USB host template, please select class driver first */
-
-#define RT_TEST_USBH_HID 0
-/* end of Select USB host template, please select class driver first */
 /* end of Device Drivers */
 
 /* C/C++ and POSIX layer */
@@ -289,58 +182,6 @@
 
 /* Network */
 
-#define RT_USING_NETDEV
-#define NETDEV_USING_IFCONFIG
-#define NETDEV_USING_PING
-#define NETDEV_USING_NETSTAT
-#define NETDEV_USING_AUTO_DEFAULT
-#define NETDEV_IPV4 1
-#define NETDEV_IPV6 0
-#define RT_USING_LWIP
-#define RT_USING_LWIP221
-#define RT_USING_LWIP_VER_NUM 0x20201
-#define RT_LWIP_MEM_ALIGNMENT 4
-#define RT_LWIP_IGMP
-#define RT_LWIP_ICMP
-#define RT_LWIP_DNS
-#define RT_LWIP_DHCP
-#define IP_SOF_BROADCAST 1
-#define IP_SOF_BROADCAST_RECV 1
-
-/* Static IPv4 Address */
-
-#define RT_LWIP_IPADDR "192.168.1.30"
-#define RT_LWIP_GWADDR "192.168.1.1"
-#define RT_LWIP_MSKADDR "255.255.255.0"
-/* end of Static IPv4 Address */
-#define RT_LWIP_UDP
-#define RT_LWIP_TCP
-#define RT_LWIP_RAW
-#define RT_MEMP_NUM_NETCONN 8
-#define RT_LWIP_PBUF_NUM 16
-#define RT_LWIP_RAW_PCB_NUM 4
-#define RT_LWIP_UDP_PCB_NUM 4
-#define RT_LWIP_TCP_PCB_NUM 4
-#define RT_LWIP_TCP_SEG_NUM 40
-#define RT_LWIP_TCP_SND_BUF 8196
-#define RT_LWIP_TCP_WND 8196
-#define RT_LWIP_TCPTHREAD_PRIORITY 10
-#define RT_LWIP_TCPTHREAD_MBOX_SIZE 8
-#define RT_LWIP_TCPTHREAD_STACKSIZE 1024
-#define RT_LWIP_ETHTHREAD_PRIORITY 12
-#define RT_LWIP_ETHTHREAD_STACKSIZE 1024
-#define RT_LWIP_ETHTHREAD_MBOX_SIZE 8
-#define RT_LWIP_REASSEMBLY_FRAG
-#define LWIP_NETIF_STATUS_CALLBACK 1
-#define LWIP_NETIF_LINK_CALLBACK 1
-#define RT_LWIP_NETIF_NAMESIZE 6
-#define SO_REUSE 1
-#define LWIP_SO_RCVTIMEO 1
-#define LWIP_SO_SNDTIMEO 1
-#define LWIP_SO_RCVBUF 1
-#define LWIP_SO_LINGER 0
-#define LWIP_NETIF_LOOPBACK 0
-#define RT_LWIP_USING_PING
 /* end of Network */
 
 /* Memory protection */
@@ -349,25 +190,6 @@
 
 /* Utilities */
 
-#define RT_USING_ULOG
-#define ULOG_OUTPUT_LVL_D
-#define ULOG_OUTPUT_LVL 7
-#define ULOG_USING_ISR_LOG
-#define ULOG_ASSERT_ENABLE
-#define ULOG_LINE_BUF_SIZE 256
-
-/* log format */
-
-#define ULOG_USING_COLOR
-#define ULOG_OUTPUT_TIME
-#define ULOG_OUTPUT_LEVEL
-#define ULOG_OUTPUT_TAG
-/* end of log format */
-#define ULOG_BACKEND_USING_CONSOLE
-#define RT_USING_UTEST
-#define UTEST_THR_STACK_SIZE 4096
-#define UTEST_THR_PRIORITY 20
-#define RT_UTEST_MAX_OPTIONS 64
 /* end of Utilities */
 
 /* Using USB legacy version */
@@ -609,127 +431,14 @@
 #define SOC_FAMILY_NUMICRO
 #define EMAC_IS_SYNOPSYS
 #define SOC_SERIES_M5531
-#define BSP_USING_BPWM
-#define BSP_USING_BPWM0
-#define BSP_USING_BPWM1
-#define BSP_USING_CANFD
-#define BSP_USING_CANFD0
-#define BSP_USING_CANFD1
-#define BSP_USING_CCAP
-#define BSP_USING_CCAP0
-#define BSP_USING_CRYPTO
-#define BSP_USING_TRNG
-#define BSP_USING_CRC
-#define NU_CRC_USE_DEDICATED_DMA
-#define BSP_USING_DAC
-#define BSP_USING_DAC0
-#define BSP_USING_DAC1
-#define BSP_USING_EADC
-#define BSP_USING_EADC0
-#define BSP_USING_EBI
-#define BSP_USING_ECAP
-#define BSP_USING_ECAP0
-#define BSP_USING_ECAP1
-#define BSP_USING_ECAP2
-#define BSP_USING_ECAP3
-#define BSP_USING_EMAC
-#define BSP_USING_EMAC0
-#define BSP_USING_EPWM
-#define BSP_USING_EPWM0
-#define BSP_USING_EPWM1
-#define BSP_USING_EQEI
-#define BSP_USING_EQEI0
-#define BSP_USING_EQEI1
-#define BSP_USING_EQEI2
-#define BSP_USING_EQEI3
-#define BSP_USING_FMC
 #define BSP_USING_GPIO
-#define BSP_USING_I2C
-#define BSP_USING_I2C0
-#define BSP_USING_I2C1
-#define BSP_USING_I2C2
-#define BSP_USING_I2C3
-#define BSP_USING_I2S
-#define BSP_USING_I2S0
-#define BSP_USING_I2S1
 #define BSP_USING_PDMA
 #define BSP_USING_PDMA0
 #define BSP_USING_PDMA1
 #define NU_PDMA_MEMFUN_ACTOR_MAX 2
 #define NU_PDMA_SGTBL_POOL_SIZE 32
-#define BSP_USING_QSPI
-#define BSP_USING_QSPI0
-#define BSP_USING_QSPI0_PDMA
-#define BSP_USING_QSPI1
-#define BSP_USING_QSPI1_PDMA
-#define BSP_USING_RTC
-#define NU_RTC_SUPPORT_IO_RW
-#define NU_RTC_SUPPORT_MSH_CMD
-#define BSP_USING_SCUART
-#define BSP_USING_SCUART0
-#define BSP_USING_SCUART1
-#define BSP_USING_SCUART2
-#define BSP_USING_SDH
-#define BSP_USING_SDH0
-#define BSP_USING_SDH1
-#define BSP_USING_SPI
-#define BSP_USING_SPI_PDMA
-#define BSP_USING_SPI0
-#define BSP_USING_SPI0_PDMA
-#define BSP_USING_SPI1
-#define BSP_USING_SPI1_PDMA
-#define BSP_USING_SPI2
-#define BSP_USING_SPI2_PDMA
-#define BSP_USING_SPI3
-#define BSP_USING_SPI3_PDMA
-#define NU_I2S_DMA_FIFO_SIZE 2048
-#define BSP_USING_TMR
-#define BSP_USING_TIMER
-#define BSP_USING_TMR0
-#define BSP_USING_TIMER0
-#define BSP_USING_TMR1
-#define BSP_USING_TIMER1
-#define BSP_USING_TMR2
-#define BSP_USING_TIMER2
-#define BSP_USING_TMR3
-#define BSP_USING_TIMER3
 #define BSP_USING_UART
 #define BSP_USING_UART0
-#define BSP_USING_UART1
-#define BSP_USING_UART1_TX_DMA
-#define BSP_USING_UART1_RX_DMA
-#define BSP_USING_UART2
-#define BSP_USING_UART2_TX_DMA
-#define BSP_USING_UART2_RX_DMA
-#define BSP_USING_UART3
-#define BSP_USING_UART3_TX_DMA
-#define BSP_USING_UART3_RX_DMA
-#define BSP_USING_UART4
-#define BSP_USING_UART4_TX_DMA
-#define BSP_USING_UART4_RX_DMA
-#define BSP_USING_UART5
-#define BSP_USING_UART5_TX_DMA
-#define BSP_USING_UART5_RX_DMA
-#define BSP_USING_UART6
-#define BSP_USING_UART6_TX_DMA
-#define BSP_USING_UART6_RX_DMA
-#define BSP_USING_UART7
-#define BSP_USING_UART7_TX_DMA
-#define BSP_USING_UART7_RX_DMA
-#define BSP_USING_UART8
-#define BSP_USING_UART8_TX_DMA
-#define BSP_USING_UART8_RX_DMA
-#define BSP_USING_UART9
-#define BSP_USING_UART9_TX_DMA
-#define BSP_USING_UART9_RX_DMA
-#define BSP_USING_USB
-#define BSP_USING_HSUSBH
-#define BSP_USING_USBD
-#define BSP_USING_USCI
-#define BSP_USING_UUART
-#define BSP_USING_USCI0
-#define BSP_USING_UUART0
-#define BSP_USING_WDT
 /* end of On-chip Peripheral Drivers */
 
 /* On-board Peripheral Drivers */
@@ -756,8 +465,6 @@
 
 /* Displays */
 
-#define NU_PKG_EBI_I80_CMD 0x0
-#define NU_PKG_EBI_I80_DATA 0x0
 /* end of Displays */
 
 /* Touch */
@@ -770,7 +477,6 @@
 
 /* Others */
 
-#define NU_PKG_USING_CCAP_SENSORS
 #define NU_PKG_USING_NUUTILS
 /* end of Others */
 
@@ -779,7 +485,5 @@
 /* end of Demo */
 /* end of Nuvoton Packages Config */
 /* end of Hardware Drivers Config */
-#define UTEST_CMD_PREFIX "numicro.bsp.utest."
-#define BOARD_USE_UTEST
 
 #endif

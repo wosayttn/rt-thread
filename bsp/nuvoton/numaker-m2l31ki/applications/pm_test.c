@@ -4,41 +4,69 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <rtconfig.h>
+
+#if defined(RT_USING_PM)
+
+#include "NuMicro.h"
 #include <rtthread.h>
 #include <rtdevice.h>
 #include <sys/time.h>
-#include "drv_gpio.h"
-#include "NuMicro.h"
 
 #if defined(RT_USING_PIN)
 
-/* defined the BTN0 pin: PB2 */
-#define BTN0   NU_GET_PININDEX(NU_PB, 2)
+/* defined the BTN0 pin: PB.2, BTN1 pin: PB.3 */
+#define BTN0   "PB.2"
+#define BTN1   "PB.3"
 
-/* defined the BTN1 pin: PB3 */
-#define BTN1   NU_GET_PININDEX(NU_PB, 3)
+static volatile rt_uint32_t s_btn_press_count = 0;
 
 static void nu_btn0_event_cb(void *args)
 {
-    uint32_t u32PinIdxValue = (uint32_t)args;
-    static int32_t i32Count = 0;
+    RT_UNUSED(args);
 
-    rt_kprintf("%d pressed!!(%d)\n", u32PinIdxValue, i32Count);
-
-#if defined(RT_USING_PM)
-    if (i32Count++ > 4)
+    s_btn_press_count++;
+    if (s_btn_press_count > 4U)
     {
-        rt_kprintf("Back to normal\n");
-
         /* Request normal mode */
         rt_pm_request(PM_SLEEP_MODE_NONE);
-
-        i32Count = 0;
+        s_btn_press_count = 0U;
     }
-#endif
 }
 
-#if defined(RT_USING_PM)
+static int pm_test_pin(void)
+{
+    rt_base_t btn0 = rt_pin_get(BTN0);
+    rt_base_t btn1 = rt_pin_get(BTN1);
+
+    if ((btn0 < 0) || (btn1 < 0))
+    {
+        return -RT_ERROR;
+    }
+
+    /* Configure BTN0/BTN1 as Input mode and enable interrupt by falling edge trigger */
+    rt_pin_mode(btn0, PIN_MODE_INPUT);
+    if (rt_pin_attach_irq(btn0, PIN_IRQ_MODE_FALLING, nu_btn0_event_cb, (void *)(rt_ubase_t)btn0) != RT_EOK)
+    {
+        return -RT_ERROR;
+    }
+    rt_pin_irq_enable(btn0, PIN_IRQ_ENABLE);
+
+    rt_pin_mode(btn1, PIN_MODE_INPUT);
+    if (rt_pin_attach_irq(btn1, PIN_IRQ_MODE_FALLING, nu_btn0_event_cb, (void *)(rt_ubase_t)btn1) != RT_EOK)
+    {
+        return -RT_ERROR;
+    }
+    rt_pin_irq_enable(btn1, PIN_IRQ_ENABLE);
+
+    /* Enable interrupt de-bounce function (PB.2 / PB.3, 1024 LIRC clocks) */
+    GPIO_SET_DEBOUNCE_TIME(PB, GPIO_DBCTL_DBCLKSRC_LIRC, GPIO_DBCTL_DBCLKSEL_1024);
+    GPIO_ENABLE_DEBOUNCE(PB, BIT2 | BIT3);
+
+    return RT_EOK;
+}
+MSH_CMD_EXPORT(pm_test_pin, enable PM wake-up buttons on PB.2/PB.3);
+#endif /* defined(RT_USING_PIN) */
 
 void pm_sleep_before(rt_uint8_t mode)
 {
@@ -47,7 +75,7 @@ void pm_sleep_before(rt_uint8_t mode)
     case PM_SLEEP_MODE_STANDBY:
     /* FALLTHROUGH */
     case PM_SLEEP_MODE_SHUTDOWN:
-        rt_kprintf("ZzZzZ\n");
+        rt_kprintf("[%u]ZzZzZ\n", (unsigned int)mode);
         break;
 
     default:
@@ -57,27 +85,39 @@ void pm_sleep_before(rt_uint8_t mode)
 
 void pm_get_wksrc(void)
 {
-    uint32_t u32RegRstsrc;
+    rt_uint32_t rst_src;
 
-    if ((u32RegRstsrc = CLK_GetPMUWKSrc()) != 0)
+    if ((rst_src = CLK_GetPMUWKSrc()) != 0U)
     {
         /* Release I/O hold status after wake-up from Standby Power-down Mode (SPD) */
-        CLK->IOPDCTL = 1;
+        CLK->IOPDCTL = 1U;
 
-        rt_kprintf("CLK_PMUSTS: 0x%08X\n", u32RegRstsrc);
+        rt_kprintf("CLK_PMUSTS: 0x%08lX\n", (unsigned long)rst_src);
 
-        if ((u32RegRstsrc & CLK_PMUSTS_ACMPWK0_Msk) != 0)
+        if ((rst_src & CLK_PMUSTS_ACMPWK0_Msk) != 0U)
+        {
             rt_kprintf("Wake-up source is ACMP.\n");
-        if ((u32RegRstsrc & CLK_PMUSTS_RTCWK_Msk) != 0)
+        }
+        if ((rst_src & CLK_PMUSTS_RTCWK_Msk) != 0U)
+        {
             rt_kprintf("Wake-up source is RTC.\n");
-        if ((u32RegRstsrc & CLK_PMUSTS_TMRWK_Msk) != 0)
+        }
+        if ((rst_src & CLK_PMUSTS_TMRWK_Msk) != 0U)
+        {
             rt_kprintf("Wake-up source is Wake-up Timer.\n");
-        if ((u32RegRstsrc & CLK_PMUSTS_GPCWK0_Msk) != 0)
+        }
+        if ((rst_src & CLK_PMUSTS_GPCWK0_Msk) != 0U)
+        {
             rt_kprintf("Wake-up source is GPIO PortC.\n");
-        if ((u32RegRstsrc & CLK_PMUSTS_LVRWK_Msk) != 0)
+        }
+        if ((rst_src & CLK_PMUSTS_LVRWK_Msk) != 0U)
+        {
             rt_kprintf("Wake-up source is LVR.\n");
-        if ((u32RegRstsrc & CLK_PMUSTS_BODWK_Msk) != 0)
+        }
+        if ((rst_src & CLK_PMUSTS_BODWK_Msk) != 0U)
+        {
             rt_kprintf("Wake-up source is BOD.\n");
+        }
 
         /* Clear Power Manager Status register */
         CLK->PMUSTS = CLK_PMUSTS_CLRWK_Msk;
@@ -94,14 +134,9 @@ void pm_set_wksrc(rt_uint8_t mode)
         /* Enable RTC wake-up. */
         CLK_ENABLE_RTCWK();
 
-        /* Configure GPIO as input mode */
-        //GPIO_SetMode(PA, BIT13, GPIO_MODE_INPUT);
+        /* Configure PC.0 as input mode for SPD Power-down Wake-up Pin */
         GPIO_SetMode(PC, BIT0, GPIO_MODE_INPUT);
-
-        /* GPIO SPD Power-down Wake-up Pin Select */
-        //CLK_EnableSPDWKPin(0, 13, CLK_SPDWKPIN_RISING, CLK_SPDWKPIN_DEBOUNCEDIS);
         CLK_EnableSPDWKPin(2, 0, CLK_SPDWKPIN_RISING, CLK_SPDWKPIN_DEBOUNCEDIS);
-
         break;
     default:
         return;
@@ -110,137 +145,137 @@ void pm_set_wksrc(rt_uint8_t mode)
 
 static int pm_cko_init(void)
 {
-    rt_kprintf("Enable CLK0 function to observe HCLK/4 waveform.\n");
+    rt_kprintf("Enable CLKO function to observe HCLK/4 waveform on PC.13.\n");
 
-    CLK_EnableCKO(CLK_CLKSEL1_CLKOSEL_HCLK, 3, 0);
+    /* HCLK / (2^(1+1)) = HCLK / 4 */
+    CLK_EnableCKO(CLK_CLKSEL1_CLKOSEL_HCLK, 1, 0);
     SYS->GPC_MFP3 = (SYS->GPC_MFP3 & ~SYS_GPC_MFP3_PC13MFP_Msk) | SYS_GPC_MFP3_PC13MFP_CLKO;
 
-    return 0;
+    return RT_EOK;
 }
-INIT_APP_EXPORT(pm_cko_init);
-#endif
-
-static int pm_test_pin(void)
-{
-    /* Configure BTN0/BTN1 as Input mode and enable interrupt by rising edge trigger */
-    rt_pin_mode(BTN0, PIN_MODE_INPUT);
-    rt_pin_attach_irq(BTN0, PIN_IRQ_MODE_FALLING, nu_btn0_event_cb, (void *)BTN0);
-    rt_pin_irq_enable(BTN0, PIN_IRQ_ENABLE);
-
-    rt_pin_mode(BTN1, PIN_MODE_INPUT);
-    rt_pin_attach_irq(BTN1, PIN_IRQ_MODE_FALLING, nu_btn0_event_cb, (void *)BTN1);
-    rt_pin_irq_enable(BTN1, PIN_IRQ_ENABLE);
-
-    /* Enable interrupt de-bounce function and select de-bounce sampling cycle time is 1024 clocks of LIRC clock */
-    GPIO_SET_DEBOUNCE_TIME(PB, GPIO_DBCTL_DBCLKSRC_LIRC, GPIO_DBCTL_DBCLKSEL_1024);
-    GPIO_ENABLE_DEBOUNCE(PB, BIT2 | BIT3);
-
-    return 0;
-}
-INIT_APP_EXPORT(pm_test_pin);
-#endif
+MSH_CMD_EXPORT(pm_cko_init, enable CLKO HCLK/4 output on PC.13);
 
 #if defined(RT_USING_ALARM)
 
 #define ENCODE_TM(tm, year, mon, mday, hour, min, sec)      \
-{                                                           \
+do {                                                        \
     (tm).tm_year = (year) - 1900;                           \
     (tm).tm_mon  = (mon) - 1;                               \
     (tm).tm_mday = (mday);                                  \
     (tm).tm_hour = (hour);                                  \
     (tm).tm_min  = (min);                                   \
     (tm).tm_sec  = (sec);                                   \
-}
+} while (0)
 
-static volatile uint32_t bWaitAlarmNotify = 0;
+static struct rt_semaphore s_alarm_sem;
+static rt_bool_t s_alarm_sem_inited = RT_FALSE;
+
 static void rt_alarm_cb(rt_alarm_t alarm, time_t timestamp)
 {
-#if defined(RT_USING_PM)
     /* Request normal mode */
     rt_pm_request(PM_SLEEP_MODE_NONE);
-#endif
 
-    bWaitAlarmNotify = 1;
+    if (s_alarm_sem_inited)
+    {
+        rt_sem_release(&s_alarm_sem);
+    }
 
-    rt_kprintf("[%s/%d] alarm=0x%08x, %08x\n", __func__, rt_tick_get(), alarm, timestamp);
+    rt_kprintf("[%s/%lu] alarm=%p, ts=%lu\n",
+               __func__,
+               (unsigned long)rt_tick_get(),
+               (void *)alarm,
+               (unsigned long)timestamp);
 }
 
 static int pm_test_rtc_alarm(void)
 {
-    struct rt_rtc_wkalarm wkalarm;          /* Define RTC wake-up alarm structure */
-    struct rt_alarm_setup alarm_setup;      /* Define alarm setup structure */
-    struct rt_alarm *alarm;                 /* Define alarm pointer */
-    rt_device_t rtc_dev;                    /* Define RTC device pointer */
+    struct rt_alarm_setup alarm_setup;
+    struct rt_alarm *alarm = RT_NULL;
+    rt_device_t rtc_dev;
+    struct tm tm;
+    time_t tw = 0;
+    rt_err_t ret = RT_EOK;
 
-    struct tm tm;                           /* Define time structure */
-    time_t tw = 0;                          /* Define time variable */
-
-    /* Find the RTC device */
-    if ((rtc_dev = rt_device_find("rtc")) == RT_NULL)
+    if (!s_alarm_sem_inited)
     {
-        rt_kprintf("Can't find rtc device!\n");  /* Print error message if RTC device is not found */
-        goto exit_pm_test_rtc_alarm;             /* Jump to error handling section */
+        if (rt_sem_init(&s_alarm_sem, "pm_alm", 0, RT_IPC_FLAG_PRIO) != RT_EOK)
+        {
+            return -RT_ERROR;
+        }
+        s_alarm_sem_inited = RT_TRUE;
+    }
+    else
+    {
+        rt_sem_control(&s_alarm_sem, RT_IPC_CMD_RESET, RT_NULL);
     }
 
-    /* Clear the alarm_setup.wktime structure and set it to current time */
-    rt_memset(&alarm_setup.wktime, RT_ALARM_TM_NOW, sizeof(struct tm));
+    rtc_dev = rt_device_find("rtc");
+    if (rtc_dev == RT_NULL)
+    {
+        rt_kprintf("Can't find rtc device!\n");
+        return -RT_ERROR;
+    }
+
+    if (rt_device_open(rtc_dev, RT_DEVICE_OFLAG_RDWR) != RT_EOK)
+    {
+        rt_kprintf("Can't open rtc device!\n");
+        return -RT_ERROR;
+    }
+
+    rt_memset(&alarm_setup, 0, sizeof(alarm_setup));
+    rt_memset(&tm, 0, sizeof(tm));
 
     /* Set the current date and time (2024-05-28 15:15:00) */
     ENCODE_TM(tm, 2024, 5, 28, 15, 15, 0);
-
     /* Set the wake-up date and time (2024-05-28 15:15:10) */
     ENCODE_TM(alarm_setup.wktime, 2024, 5, 28, 15, 15, 10);
 
-    /* Convert the time to time_t format */
     tw = timegm(&tm);
-
-    /* Set the RTC device time */
     rt_device_control(rtc_dev, RT_DEVICE_CTRL_RTC_SET_TIME, &tw);
 
-    /* Set the alarm as one-shot */
     alarm_setup.flag = RT_ALARM_ONESHOT;
-
-    /* Create the alarm */
     alarm = rt_alarm_create(rt_alarm_cb, &alarm_setup);
-
-    /* Initialize the alarm notification flag */
-    bWaitAlarmNotify = 0;
-
-    /* Start the alarm and check if it is successful */
-    if (alarm && (rt_alarm_start(alarm) == RT_EOK))
+    if (alarm == RT_NULL)
     {
-        rt_kprintf("Sleep 10 seconds for waiting alarm occurred.\n");
-
-#if defined(RT_USING_PM)
-        rt_uint8_t mode = PM_SLEEP_MODE_STANDBY; /* Define power management mode as standby mode */
-        //rt_uint8_t mode = PM_SLEEP_MODE_DEEP;  /* Define power management mode as deep sleep mode */
-        rt_pm_request(mode);                     /* Request to enter the specified sleep mode */
-
-        /* Release all power management resources */
-        for (int i = (mode - 1); i >= 0; i--)
-            rt_pm_release_all(i);
-
-        /* Enter idle task to perform pm_sleep */
-        rt_thread_mdelay(10);
-
-        /* Now, the system enters deep mode and wakes up from RTC alarm */
-#endif
-
-        /* Wait for notification from the alarm callback */
-        while (!bWaitAlarmNotify);
-
-        /* Stop and delete the alarm */
-        rt_alarm_stop(alarm);
-        rt_alarm_delete(alarm);
+        rt_device_close(rtc_dev);
+        return -RT_ENOMEM;
     }
 
-    return 0;
+    if (rt_alarm_start(alarm) == RT_EOK)
+    {
+        rt_uint8_t mode = PM_SLEEP_MODE_STANDBY;
+        rt_int32_t i;
 
-exit_pm_test_rtc_alarm:
-    return -1;  /* Error handling section, return -1 to indicate failure */
+        rt_kprintf("Sleep 10 seconds waiting for alarm.\n");
+
+        rt_pm_request(mode);
+        for (i = (rt_int32_t)(mode - 1U); i >= 0; i--)
+        {
+            rt_pm_release_all((rt_uint8_t)i);
+        }
+
+        ret = rt_sem_take(&s_alarm_sem, rt_tick_from_millisecond(15000));
+        if (ret != RT_EOK)
+        {
+            rt_kprintf("RTC alarm wait timeout (%d).\n", ret);
+        }
+
+        rt_pm_release(mode);
+        rt_alarm_stop(alarm);
+    }
+    else
+    {
+        ret = -RT_ERROR;
+    }
+
+    rt_alarm_delete(alarm);
+    rt_device_close(rtc_dev);
+
+    return ret;
 }
-
 MSH_CMD_EXPORT(pm_test_rtc_alarm, test rtc alarm);
-#endif
+#endif /* defined(RT_USING_ALARM) */
+
+#endif /* defined(RT_USING_PM) */
 
 

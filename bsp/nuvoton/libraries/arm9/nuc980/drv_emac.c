@@ -12,12 +12,17 @@
 #include <lwip/sys.h>
 #include <netif/etharp.h>
 #include <netif/ethernetif.h>
+#include <stdio.h>
 
 /* Defines / Macros ----------------------------------------------------------*/
 #undef LOG_TAG
 #define LOG_TAG "drv.emac"
 #define DBG_TAG LOG_TAG
 #include "drv_log.h"
+
+#if defined(BSP_USING_EMAC0) || defined(BSP_USING_EMAC1)
+#define NU_EMAC_HAS_INSTANCE 1
+#endif
 
 // RT_DEV_NAME_PREFIX e
 
@@ -43,6 +48,7 @@ struct nu_emac
     E_SYS_IPCLK         clkidx;
     rt_thread_t         link_monitor;
     rt_uint8_t          mac_addr[8];
+    volatile rt_bool_t  need_reinit;
 };
 typedef struct nu_emac *nu_emac_t;
 
@@ -71,6 +77,7 @@ static void nu_emac_tx_isr(int vector, void *param);
 static void nu_emac_rx_isr(int vector, void *param);
 
 /* Private variables ------------------------------------------------------------*/
+#if defined(NU_EMAC_HAS_INSTANCE)
 static struct nu_emac nu_emac_arr[] =
 {
 #if defined(BSP_USING_EMAC0)
@@ -96,6 +103,7 @@ static struct nu_emac nu_emac_arr[] =
     },
 #endif
 };
+#endif /* NU_EMAC_HAS_INSTANCE */
 
 #if defined(NU_EMAC_RX_DUMP) ||  defined(NU_EMAC_TX_DUMP)
 static void nu_emac_pkt_dump(const char *msg, const struct pbuf *p)
@@ -140,13 +148,16 @@ static void nu_emac_reinit(nu_emac_t psNuEmac)
     rt_uint32_t EMAC_CAMxL[EMAC_CAMENTRY_NB];
     rt_uint32_t EMAC_CAMEN;
     EMAC_T *EMAC = psNuEmac->memmgr.psEmac;
+    rt_base_t level;
 
-    // Backup MAC address.
+    level = rt_hw_interrupt_disable();
+
+    /* Backup MAC address CAM entries. */
     EMAC_CAMEN = EMAC->CAMEN;
-    for (rt_uint8_t index = 0 ; index < EMAC_CAMENTRY_NB; index ++)
+    for (rt_uint8_t index = 0; index < EMAC_CAMENTRY_NB; index++)
     {
-        rt_uint32_t *CAMxM = (rt_uint32_t *)((rt_uint32_t)&EMAC->CAM0M + (index * 8));
-        rt_uint32_t *CAMxL = (rt_uint32_t *)((rt_uint32_t)&EMAC->CAM0L + (index * 8));
+        volatile rt_uint32_t *CAMxM = (volatile rt_uint32_t *)((rt_uint32_t)&EMAC->CAM0M + (index * 8));
+        volatile rt_uint32_t *CAMxL = (volatile rt_uint32_t *)((rt_uint32_t)&EMAC->CAM0L + (index * 8));
 
         EMAC_CAMxM[index] = *CAMxM;
         EMAC_CAMxL[index] = *CAMxL;
@@ -155,27 +166,40 @@ static void nu_emac_reinit(nu_emac_t psNuEmac)
     nu_emac_halt(psNuEmac);
     EMAC_Close(EMAC);
     EMAC_Open(&psNuEmac->memmgr, (uint8_t *)&psNuEmac->mac_addr[0]);
+
+#if defined(RT_USING_CACHE)
+    rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH | RT_HW_CACHE_INVALIDATE, (void *)psNuEmac->memmgr.psTXDescs, (int)(sizeof(EMAC_DESCRIPTOR_T) * psNuEmac->memmgr.u32TxDescSize));
+    rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH | RT_HW_CACHE_INVALIDATE, (void *)psNuEmac->memmgr.psRXDescs, (int)(sizeof(EMAC_DESCRIPTOR_T) * psNuEmac->memmgr.u32RxDescSize));
+    rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH | RT_HW_CACHE_INVALIDATE, (void *)psNuEmac->memmgr.psTXFrames, (int)(sizeof(EMAC_FRAME_T) * psNuEmac->memmgr.u32TxDescSize));
+    rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH | RT_HW_CACHE_INVALIDATE, (void *)psNuEmac->memmgr.psRXFrames, (int)(sizeof(EMAC_FRAME_T) * psNuEmac->memmgr.u32RxDescSize));
+#endif
+
     EMAC_ENABLE_TX(EMAC);
     EMAC_ENABLE_RX(EMAC);
+    EMAC_TRIGGER_RX(EMAC);
 
-    // Restore MAC address.
-    for (rt_uint8_t index = 0 ; index < EMAC_CAMENTRY_NB; index ++)
+    /* Restore MAC address CAM entries. */
+    for (rt_uint8_t index = 0; index < EMAC_CAMENTRY_NB; index++)
     {
-        rt_uint32_t *CAMxM = (rt_uint32_t *)((rt_uint32_t)&EMAC->CAM0M + (index * 8));
-        rt_uint32_t *CAMxL = (rt_uint32_t *)((rt_uint32_t)&EMAC->CAM0L + (index * 8));
+        volatile rt_uint32_t *CAMxM = (volatile rt_uint32_t *)((rt_uint32_t)&EMAC->CAM0M + (index * 8));
+        volatile rt_uint32_t *CAMxL = (volatile rt_uint32_t *)((rt_uint32_t)&EMAC->CAM0L + (index * 8));
 
         *CAMxM = EMAC_CAMxM[index];
         *CAMxL = EMAC_CAMxL[index];
     }
     EMAC->CAMEN = EMAC_CAMEN;
+
+    psNuEmac->need_reinit = RT_FALSE;
+    rt_hw_interrupt_enable(level);
 }
 
 #if LWIP_IPV4 && LWIP_IGMP
 static err_t nu_igmp_mac_filter(struct netif *netif, const ip4_addr_t *ip4_addr, enum netif_mac_filter_action action)
 {
     nu_emac_t psNuEmac = (nu_emac_t)netif->state;
+    EMAC_T *EMAC = psNuEmac->memmgr.psEmac;
     rt_uint8_t mac[6];
-    int32_t ret = 0;
+    int32_t ret = -1;
     const uint8_t *p = (const uint8_t *)ip4_addr;
 
     mac[0] = 0x01;
@@ -185,14 +209,39 @@ static err_t nu_igmp_mac_filter(struct netif *netif, const ip4_addr_t *ip4_addr,
     mac[4] = *(p + 2);
     mac[5] = *(p + 3);
 
-    ret = EMAC_FillCamEntry(psNuEmac->memmgr.psEmac, (uint8_t *)&mac[0]);
+    if (action == NETIF_ADD_MAC_FILTER)
+    {
+        ret = EMAC_FillCamEntry(EMAC, (uint8_t *)&mac[0]);
+    }
+    else if (action == NETIF_DEL_MAC_FILTER)
+    {
+        rt_uint32_t cam_m = ((rt_uint32_t)mac[0] << 24) | ((rt_uint32_t)mac[1] << 16) |
+                            ((rt_uint32_t)mac[2] << 8) | (rt_uint32_t)mac[3];
+        rt_uint32_t cam_l = ((rt_uint32_t)mac[4] << 24) | ((rt_uint32_t)mac[5] << 16);
+
+        for (rt_uint32_t idx = 1; idx < EMAC_CAMENTRY_NB; idx++)
+        {
+            if (EMAC->CAMEN & (1UL << idx))
+            {
+                volatile rt_uint32_t *CAMxM = (volatile rt_uint32_t *)((rt_uint32_t)&EMAC->CAM0M + (idx * 8));
+                volatile rt_uint32_t *CAMxL = (volatile rt_uint32_t *)((rt_uint32_t)&EMAC->CAM0L + (idx * 8));
+                if ((*CAMxM == cam_m) && (*CAMxL == cam_l))
+                {
+                    EMAC->CAMEN &= ~(1UL << idx);
+                    ret = (int32_t)idx;
+                    break;
+                }
+            }
+        }
+    }
+
     if (ret >= 0)
     {
         NU_EMAC_TRACE("%s %s %s ", __FUNCTION__, (action == NETIF_ADD_MAC_FILTER) ? "add" : "del", ip4addr_ntoa(ip4_addr));
         NU_EMAC_TRACE("%02X:%02X:%02X:%02X:%02X:%02X\n", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
     }
 
-    return (ret >= 0) ? RT_EOK : -(RT_ERROR);
+    return (ret >= 0) ? ERR_OK : ERR_MEM;
 }
 #endif /* LWIP_IPV4 && LWIP_IGMP */
 
@@ -206,6 +255,12 @@ static void link_monitor(void *param)
 
     while (1)
     {
+        if (psNuEmac->need_reinit)
+        {
+            NU_EMAC_TRACE("[%s] Bus error detected, reinitializing EMAC\n", psNuEmac->name);
+            nu_emac_reinit(psNuEmac);
+        }
+
         uint32_t LinkStatus_Current = EMAC_CheckLinkStatus(EMAC);
         /* linkchange */
         if (LinkStatus_Last != LinkStatus_Current)
@@ -288,8 +343,10 @@ static rt_err_t nu_emac_init(rt_device_t dev)
     EMAC_Open(&psNuEmac->memmgr, (uint8_t *)&psNuEmac->mac_addr[0]);
 
 #if defined(RT_USING_CACHE)
-    rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH | RT_HW_CACHE_INVALIDATE, (void *)psNuEmac->memmgr.psTXDescs, (int)(sizeof(EMAC_DESCRIPTOR_T))*psNuEmac->memmgr.u32TxDescSize);
-    rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH | RT_HW_CACHE_INVALIDATE, (void *)psNuEmac->memmgr.psRXDescs, (int)(sizeof(EMAC_DESCRIPTOR_T))*psNuEmac->memmgr.u32RxDescSize);
+    rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH | RT_HW_CACHE_INVALIDATE, (void *)psNuEmac->memmgr.psTXDescs, (int)(sizeof(EMAC_DESCRIPTOR_T) * psNuEmac->memmgr.u32TxDescSize));
+    rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH | RT_HW_CACHE_INVALIDATE, (void *)psNuEmac->memmgr.psRXDescs, (int)(sizeof(EMAC_DESCRIPTOR_T) * psNuEmac->memmgr.u32RxDescSize));
+    rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH | RT_HW_CACHE_INVALIDATE, (void *)psNuEmac->memmgr.psTXFrames, (int)(sizeof(EMAC_FRAME_T) * psNuEmac->memmgr.u32TxDescSize));
+    rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH | RT_HW_CACHE_INVALIDATE, (void *)psNuEmac->memmgr.psRXFrames, (int)(sizeof(EMAC_FRAME_T) * psNuEmac->memmgr.u32RxDescSize));
 #endif
 
     EMAC_ENABLE_RX(EMAC);
@@ -297,7 +354,7 @@ static rt_err_t nu_emac_init(rt_device_t dev)
 
     EMAC_TRIGGER_RX(EMAC);
 
-#if defined(LWIP_IPV4) && defined(LWIP_IGMP)
+#if LWIP_IPV4 && LWIP_IGMP
     netif_set_igmp_mac_filter(psNuEmac->eth.netif, nu_igmp_mac_filter);
 #endif /* LWIP_IPV4 && LWIP_IGMP */
 
@@ -391,23 +448,40 @@ static rt_err_t nu_emac_tx(rt_device_t dev, struct pbuf *p)
     rt_uint32_t offset = 0;
     rt_uint8_t *buf;
 
+    if ((p == RT_NULL) || (p->tot_len > sizeof(EMAC_FRAME_T)))
+    {
+        return -RT_EINVAL;
+    }
+
+    if (psNuEmac->need_reinit)
+    {
+        return -RT_EBUSY;
+    }
+
     buf = (rt_uint8_t *)EMAC_ClaimFreeTXBuf(&psNuEmac->memmgr);
     /* Get free TX buffer */
     if (buf == RT_NULL)
         return -RT_ERROR;
 
-    for (q = p; q != NULL; q = q->next)
+    for (q = p; q != RT_NULL; q = q->next)
     {
-        rt_uint8_t *ptr;
-        rt_uint32_t len;
+        rt_uint8_t *ptr = q->payload;
+        rt_uint32_t len = q->len;
 
-        len = q->len;
-        ptr = q->payload;
-
+        if ((offset + len) > sizeof(EMAC_FRAME_T))
+        {
+            return -RT_EINVAL;
+        }
         nu_emac_memcpy(&buf[offset], ptr, len);
-
         offset += len;
     }
+
+#if defined(RT_USING_CACHE)
+    if (!((rt_uint32_t)buf & NONCACHEABLE))
+    {
+        rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, (void *)buf, (int)offset);
+    }
+#endif
 
 #if defined(NU_EMAC_TX_DUMP)
     nu_emac_pkt_dump("TX dump", p);
@@ -418,8 +492,7 @@ static rt_err_t nu_emac_tx(rt_device_t dev, struct pbuf *p)
 
     EMAC_SendPktDone(&psNuEmac->memmgr);
 
-    /* Return SUCCESS? */
-    return  RT_EOK;
+    return RT_EOK;
 }
 
 static struct pbuf *nu_emac_rx(rt_device_t dev)
@@ -492,10 +565,11 @@ static void nu_emac_rx_isr(int vector, void *param)
     /* Receive Bus Error Interrupt */
     if (u32INTSTS & EMAC_INTSTS_RXBEIF_Msk)
     {
-        EMAC_CLEAR_INT_FLAG(EMAC, (EMAC_INTSTS_RXBEIF_Msk));
+        EMAC_DISABLE_INT(EMAC, EMAC_INTEN_RXBEIEN_Msk);
+        EMAC_CLEAR_INT_FLAG(EMAC, EMAC_INTSTS_RXBEIF_Msk);
         u32INTSTS &= ~EMAC_INTSTS_RXBEIF_Msk;
 
-        nu_emac_reinit(psNuEmac);
+        psNuEmac->need_reinit = RT_TRUE;
     }
 
     EMAC_CLEAR_INT_FLAG(EMAC, u32INTSTS);
@@ -508,33 +582,48 @@ static void nu_emac_tx_isr(int vector, void *param)
 
     uint32_t u32INTSTS = EMAC->INTSTS & 0xFFFF0000;
 
+    (void)vector;
+
     /* Wake-up suspended process to send */
     if (u32INTSTS & EMAC_INTSTS_TXCPIF_Msk)
     {
-        EMAC_CLEAR_INT_FLAG(EMAC, (EMAC_INTSTS_TXCPIF_Msk));
+        EMAC_CLEAR_INT_FLAG(EMAC, EMAC_INTSTS_TXCPIF_Msk);
         u32INTSTS &= ~EMAC_INTSTS_TXCPIF_Msk;
     }
 
     if (u32INTSTS & EMAC_INTSTS_TXBEIF_Msk)
     {
-        NU_EMAC_TRACE("Reinit Tx EMAC\n");
-        EMAC_CLEAR_INT_FLAG(EMAC, (EMAC_INTSTS_TXBEIF_Msk));
+        EMAC_DISABLE_INT(EMAC, EMAC_INTEN_TXBEIEN_Msk);
+        EMAC_CLEAR_INT_FLAG(EMAC, EMAC_INTSTS_TXBEIF_Msk);
         u32INTSTS &= ~EMAC_INTSTS_TXBEIF_Msk;
 
-        nu_emac_reinit(psNuEmac);
+        psNuEmac->need_reinit = RT_TRUE;
     }
 
     EMAC_CLEAR_INT_FLAG(EMAC, u32INTSTS);
 }
 
+#ifdef RT_USING_DEVICE_OPS
+static const struct rt_device_ops nu_emac_device_ops =
+{
+    nu_emac_init,
+    nu_emac_open,
+    nu_emac_close,
+    nu_emac_read,
+    nu_emac_write,
+    nu_emac_control
+};
+#endif
+
 static int rt_hw_nu_emac_init(void)
 {
+#if defined(NU_EMAC_HAS_INSTANCE)
     int i;
     rt_err_t ret = RT_EOK;
     char szTmp[32];
 
     /* MDC CLK divider */
-    outpw(REG_CLK_DIVCTL8, (inpw(REG_CLK_DIVCTL8) & ~0xFF) | 0xA0);
+    outpw(REG_CLK_DIVCTL8, (inpw(REG_CLK_DIVCTL8) & ~0xFFUL) | 0xA0UL);
 
     for (i = (EMAC_START + 1); i < EMAC_CNT; i++)
     {
@@ -545,15 +634,20 @@ static int rt_hw_nu_emac_init(void)
         nu_sys_ip_reset(psNuEMAC->rstidx);
 
         /* Register member functions */
+#ifdef RT_USING_DEVICE_OPS
+        psNuEMAC->eth.parent.ops        = &nu_emac_device_ops;
+#else
         psNuEMAC->eth.parent.init       = nu_emac_init;
         psNuEMAC->eth.parent.open       = nu_emac_open;
         psNuEMAC->eth.parent.close      = nu_emac_close;
         psNuEMAC->eth.parent.read       = nu_emac_read;
         psNuEMAC->eth.parent.write      = nu_emac_write;
         psNuEMAC->eth.parent.control    = nu_emac_control;
+#endif
         psNuEMAC->eth.parent.user_data  = psNuEMAC;
         psNuEMAC->eth.eth_rx            = nu_emac_rx;
         psNuEMAC->eth.eth_tx            = nu_emac_tx;
+        psNuEMAC->need_reinit           = RT_FALSE;
 
         snprintf(szTmp, sizeof(szTmp), "%s_tx", psNuEMAC->name);
         rt_hw_interrupt_install(psNuEMAC->irqn_tx, nu_emac_tx_isr, (void *)psNuEMAC, szTmp);
@@ -567,6 +661,7 @@ static int rt_hw_nu_emac_init(void)
         ret = eth_device_init(&psNuEMAC->eth, psNuEMAC->name);
         RT_ASSERT(ret == RT_EOK);
     }
+#endif /* NU_EMAC_HAS_INSTANCE */
 
     return 0;
 }
@@ -574,6 +669,16 @@ INIT_APP_EXPORT(rt_hw_nu_emac_init);
 
 int nu_emac_assign_mac_addr(EMAC_IDX evIdx, uint8_t *pu8MacAddr)
 {
+#if defined(NU_EMAC_HAS_INSTANCE)
+    if ((evIdx <= EMAC_START) || (evIdx >= EMAC_CNT) || (pu8MacAddr == RT_NULL))
+    {
+        return -RT_EINVAL;
+    }
     rt_memcpy(nu_emac_arr[evIdx].mac_addr, pu8MacAddr, NETIF_MAX_HWADDR_LEN);
-    return 0;
+    return RT_EOK;
+#else
+    (void)evIdx;
+    (void)pu8MacAddr;
+    return -RT_EINVAL;
+#endif
 }

@@ -3,6 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+
 #include "drv_sys.h"
 
 /* Defines / Macros ----------------------------------------------------------*/
@@ -43,7 +44,7 @@ static uint32_t GFX_HEIGHT;
 #define XmYmXl      (6<<1)
 #define XmYmYl      (7<<1)
 
-static MONOPATTERN MonoPatternData[6] =
+static const MONOPATTERN MonoPatternData[6] =
 {
     {0x00000000, 0xff000000}, // HS_HORIZONTAL
     {0x08080808, 0x08080808}, // HS_VERTICAL
@@ -64,7 +65,7 @@ static rt_bool_t _OutsideClip = FALSE;
 static uint32_t _ClipTL, _ClipBR;
 static int _PatternType;
 
-static unsigned char FontData8[256][8] =
+static const unsigned char FontData8[256][8] =
 {
     {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, //0
     {0x7E, 0x81, 0xA5, 0x81, 0xBD, 0x99, 0x81, 0x7E}, //1
@@ -324,7 +325,7 @@ static unsigned char FontData8[256][8] =
     {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00} //255
 };
 
-static unsigned char FontData16[256][16] =
+static const unsigned char FontData16[256][16] =
 {
     {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, //0
     {0x00, 0x00, 0x7E, 0x81, 0xA5, 0x81, 0x81, 0xBD, 0x99, 0x81, 0x81, 0x7E, 0x00, 0x00, 0x00, 0x00}, //1
@@ -686,6 +687,8 @@ void ge2dClearScreen(int color)
     uint32_t cmd32;
     uint32_t color32, dest_pitch, dest_dimension;
 
+    NU_GE2D_LOCK();
+
     color32 = make_color(color);
 
     cmd32 = 0xcc430040;
@@ -823,6 +826,8 @@ void ge2dInit(int bpp, int width, int height, void *destination)
     }
 
     outpw(REG_GE2D_MISCTL, data32);
+
+    NU_GE2D_UNLOCK();
 }
 
 /**
@@ -885,7 +890,7 @@ void ge2dBitblt_SetDrawMode(int opt, int ckey, int mask)
   */
 int ge2dBitblt_SetAlphaMode(int opt, int ks, int kd)
 {
-    if (ks + kd > 255)
+    if (ks < 0 || kd < 0 || (ks + kd) > 255)
         return -1;
 
     if (opt == 1)
@@ -916,6 +921,8 @@ void ge2dBitblt_ScreenToScreen(int srcx, int srcy, int destx, int desty, int wid
 {
     uint32_t cmd32, pitch, dest_start, src_start, dimension;
     uint32_t data32, alpha;
+
+    NU_GE2D_LOCK();
 
     LOG_D("screen_to_screen_blt():");
     LOG_D("(%d,%d)=>(%d,%d)", srcx, srcy, destx, desty);
@@ -1039,6 +1046,8 @@ void ge2dBitblt_ScreenToScreenRop(int srcx, int srcy, int destx, int desty, int 
 {
     uint32_t cmd32, pitch, dest_start, src_start, dimension;
     uint32_t data32, alpha;
+
+    NU_GE2D_LOCK();
 
     LOG_D("screen_to_screen_rop_blt():");
     LOG_D("ROP=0x%x", rop);
@@ -1176,6 +1185,8 @@ void ge2dBitblt_SourceToDestination(int srcx, int srcy, int destx, int desty, in
 {
     uint32_t cmd32, pitch, dest_start, src_start, dimension;
     uint32_t data32, alpha;
+
+    NU_GE2D_LOCK();
 
     LOG_D("source_to_destination_blt():");
     LOG_D("(%d,%d)=>(%d,%d)", srcx, srcy, destx, desty);
@@ -1352,6 +1363,8 @@ void ge2dDrawFrame(int x1, int y1, int x2, int y2, int color, int opt)
     uint32_t dest_pitch, dest_start, dest_dimension;
     uint32_t color32;
 
+    NU_GE2D_LOCK();
+
     LOG_D("draw_frame():");
     LOG_D("(%d,%d)-(%d,%d)", x1, y1, x2, y2);
     LOG_D("color=0x%x opt=%d", color, opt);
@@ -1406,6 +1419,8 @@ void ge2dLine_DrawSolidLine(int x1, int y1, int x2, int y2, int color)
     int abs_X, abs_Y, min, max;
     uint32_t step_constant, initial_error, direction_code;
     uint32_t cmd32, dest_pitch, dest_start;
+
+    NU_GE2D_LOCK();
 
     LOG_D("draw_solid_line():");
     LOG_D("(%d,%d)-(%d,%d)", x1, y1, x2, y2);
@@ -1511,6 +1526,8 @@ void ge2dLine_DrawSolidLine_RGB565(int x1, int y1, int x2, int y2, int color)
     int abs_X, abs_Y, min, max;
     uint32_t step_constant, initial_error, direction_code;
     uint32_t cmd32, dest_pitch, dest_start;
+
+    NU_GE2D_LOCK();
 
     LOG_D("draw_solid_line():");
     LOG_D("(%d,%d)-(%d,%d)", x1, y1, x2, y2);
@@ -1621,6 +1638,8 @@ void ge2dLine_DrawStyledLine(int x1, int y1, int x2, int y2, int style, int fgco
     uint32_t step_constant, initial_error, direction_code;
     uint32_t cmd32, dest_pitch, dest_start;
     uint32_t temp32, line_control_code;
+
+    NU_GE2D_LOCK();
 
     abs_X = ABS(x2 - x1);
     abs_Y = ABS(y2 - y1);
@@ -1736,6 +1755,8 @@ void ge2dLine_DrawStyledLine_RGB565(int x1, int y1, int x2, int y2, int style, i
     uint32_t cmd32, dest_pitch, dest_start;
     uint32_t temp32, line_control_code;
 
+    NU_GE2D_LOCK();
+
     abs_X = ABS(x2 - x1);
     abs_Y = ABS(y2 - y1);
     if (abs_X > abs_Y)   // X major
@@ -1845,6 +1866,8 @@ void ge2dFill_Solid(int dx, int dy, int width, int height, int color)
     uint32_t cmd32, color32;
     uint32_t dest_start, dest_pitch, dest_dimension;
 
+    NU_GE2D_LOCK();
+
     LOG_D("solid_fill() begin");
     LOG_D("(%d,%d)-(%d,%d)", dx, dy, dx + width - 1, dy + height - 1);
     LOG_D("color=0x%x", color);
@@ -1898,6 +1921,8 @@ void ge2dFill_Solid_RGB565(int dx, int dy, int width, int height, int color)
     uint32_t cmd32;
     uint32_t dest_start, dest_pitch, dest_dimension;
 
+    NU_GE2D_LOCK();
+
     LOG_D("solid_fill()");
     LOG_D("(%d,%d)-(%d,%d)", dx, dy, dx + width - 1, dy + height - 1);
     LOG_D("color=0x%x", color);
@@ -1949,6 +1974,8 @@ void ge2dFill_SolidBackground(int dx, int dy, int width, int height, int color)
 {
     uint32_t cmd32, color32;
     uint32_t dest_start, dest_pitch, dest_dimension;
+
+    NU_GE2D_LOCK();
 
     LOG_D("solid_fill_back()");
     LOG_D("(%d,%d)-(%d,%d)", dx, dy, dx + width - 1, dy + height - 1);
@@ -2004,6 +2031,8 @@ void ge2dFill_ColorPattern(int dx, int dy, int width, int height)
     uint32_t cmd32;
     uint32_t dest_start, dest_pitch, dest_dimension;
 
+    NU_GE2D_LOCK();
+
     LOG_D("color_pattern_fill()");
     LOG_D("(%d,%d)-(%d,%d)", dx, dy, dx + width - 1, dy + height - 1);
     LOG_D("pattern offset (%d,%d)", dx % 8, dy % 8);
@@ -2052,6 +2081,8 @@ void ge2dFill_MonoPattern(int dx, int dy, int width, int height, int opt)
 {
     uint32_t cmd32;
     uint32_t dest_start, dest_pitch, dest_dimension;
+
+    NU_GE2D_LOCK();
 
     LOG_D("mono_pattern_fill()");
     LOG_D("(%d,%d)-(%d,%d)", dx, dy, dx + width - 1, dy + height - 1);
@@ -2105,6 +2136,8 @@ void ge2dFill_ColorPatternROP(int sx, int sy, int width, int height, int rop)
     uint32_t cmd32;
     uint32_t dest_start, dest_pitch, dest_dimension;
 
+    NU_GE2D_LOCK();
+
     LOG_D("color_pattern_fill()");
     LOG_D("(%d,%d)-(%d,%d)", sx, sy, sx + width - 1, sy + height - 1);
     LOG_D("pattern offset (%d,%d)", sx % 8, sy % 8);
@@ -2154,6 +2187,8 @@ void ge2dFill_MonoPatternROP(int sx, int sy, int width, int height, int rop, int
 {
     uint32_t cmd32;
     uint32_t dest_start, dest_pitch, dest_dimension;
+
+    NU_GE2D_LOCK();
 
     LOG_D("mono_pattern_fill()");
     LOG_D("(%d,%d)-(%d,%d)", sx, sy, sx + width - 1, sy + height - 1);
@@ -2209,6 +2244,8 @@ void ge2dFill_TileBlt(int srcx, int srcy, int destx, int desty, int width, int h
 {
     uint32_t cmd32, pitch, dest_start, src_start, dimension;
     uint32_t tile_ctl;
+
+    NU_GE2D_LOCK();
 
     LOG_D("tile_blt_image()");
     LOG_D("(%d,%d)=>(%d,%d)", srcx, srcy, destx, desty);
@@ -2271,6 +2308,11 @@ void ge2dHostBlt_Write(int x, int y, int width, int height, void *buf)
     int transfer_count, i, j;
     uint32_t *ptr32, data32;
 
+    if (buf == RT_NULL || width <= 0 || height <= 0)
+        return;
+
+    NU_GE2D_LOCK();
+
     LOG_D("host_write_blt()");
     LOG_D("(%d,%d)-(%d,%d)", x, y, x + width - 1, y + height - 1);
     LOG_D("width=%d height=%d", width, height);
@@ -2317,8 +2359,9 @@ void ge2dHostBlt_Write(int x, int y, int width, int height, void *buf)
         }
     }
 
-    while ((inpw(REG_GE2D_INTSTS) & 0x01) == 0); // wait for command complete
-    outpw(REG_GE2D_INTSTS, 1); // clear interrupt status
+    NU_GE2D_COND_WAIT();
+
+    NU_GE2D_UNLOCK();
 }
 
 /**
@@ -2335,6 +2378,11 @@ void ge2dHostBlt_Read(int x, int y, int width, int height, void *buf)
     uint32_t cmd32, dest_pitch, dest_start, dest_dimension;
     int transfer_count, i, j;
     uint32_t *ptr32;
+
+    if (buf == RT_NULL || width <= 0 || height <= 0)
+        return;
+
+    NU_GE2D_LOCK();
 
     LOG_D("host_read_blt()");
     LOG_D("(%d,%d)-(%d,%d)", x, y, x + width - 1, y + height - 1);
@@ -2380,9 +2428,9 @@ void ge2dHostBlt_Read(int x, int y, int width, int height, void *buf)
         }
     }
 
-    while ((inpw(REG_GE2D_INTSTS) & 0x01) == 0); // wait for command complete
+    NU_GE2D_COND_WAIT();
 
-    outpw(REG_GE2D_INTSTS, 1); // clear interrupt status
+    NU_GE2D_UNLOCK();
 }
 
 /**
@@ -2399,6 +2447,11 @@ void ge2dHostBlt_Sprite(int x, int y, int width, int height, void *buf)
     uint32_t cmd32, dest_pitch, dest_start, dest_dimension;
     int transfer_count, i, j;
     uint32_t *ptr32, data32, alpha;
+
+    if (buf == RT_NULL || width <= 0 || height <= 0)
+        return;
+
+    NU_GE2D_LOCK();
 
     LOG_D("host_sprite_blt()");
     LOG_D("(%d,%d)-(%d,%d)", x, y, x + width - 1, y + height - 1);
@@ -2460,9 +2513,9 @@ void ge2dHostBlt_Sprite(int x, int y, int width, int height, void *buf)
     ptr32 = (uint32_t *)buf;
     for (i = 0; i < height; i++)
     {
-        transfer_count = width * (GFX_BPP / 8) / 4; // 4-byte count
+        transfer_count = (width * (GFX_BPP / 8) + 3) / 4; /* 4-byte count */
 
-        while (transfer_count > 8)
+        while (transfer_count >= 8)
         {
             while ((inpw(REG_GE2D_MISCTL) & 0x00000800) == 0); // check empty
             for (j = 0; j < 8; j++)
@@ -2504,14 +2557,29 @@ void ge2dRotation(int srcx, int srcy, int destx, int desty, int width, int heigh
 {
     uint32_t cmd32, dest_start, src_start, dimension, pitch;
     void *tmpscreen, *orig_dest_start00;
+    uint32_t tmp_size;
 
-    tmpscreen = (void *)rt_malloc(width * height * GFX_BPP / 8);
+    if (width <= 0 || height <= 0 || GFX_BPP == 0)
+        return;
+
+    tmp_size = (uint32_t)width * (uint32_t)height * (GFX_BPP / 8U);
+    tmpscreen = (void *)rt_malloc_align(RT_ALIGN(tmp_size, 32), 32);
+    if (tmpscreen == RT_NULL)
+    {
+        LOG_E("ge2dRotation: failed to alloc %u bytes", tmp_size);
+        return;
+    }
+
+    NU_GE2D_LOCK();
 
     LOG_D("rotation_image()");
     LOG_D("(%d,%d)=>(%d,%d)", srcx, srcy, destx, desty);
     LOG_D("width=%d height=%d", width, height);
 
-    rt_memset(tmpscreen, 0, width * height * GFX_BPP / 8);
+    rt_memset(tmpscreen, 0, tmp_size);
+#if defined(RT_USING_CACHE)
+    rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH | RT_HW_CACHE_INVALIDATE, tmpscreen, (int)tmp_size);
+#endif
 
     orig_dest_start00 = (void *)inpw(REG_GE2D_XYDORG);
     outpw(REG_GE2D_XYDORG, (int)tmpscreen);   //captured photo to another position
@@ -2557,7 +2625,7 @@ void ge2dRotation(int srcx, int srcy, int destx, int desty, int width, int heigh
 
     NU_GE2D_COND_WAIT();
 
-    rt_free(tmpscreen);
+    rt_free_align(tmpscreen);
 
     NU_GE2D_UNLOCK();
 }
@@ -2575,6 +2643,14 @@ void ge2dSpriteBlt_Screen(int destx, int desty, int sprite_width, int sprite_hei
 {
     uint32_t cmd32, pitch, dest_start, src_start, dimension;
     uint32_t data32, alpha;
+
+    if (buf == RT_NULL || sprite_width <= 0 || sprite_height <= 0)
+        return;
+
+    NU_GE2D_LOCK();
+#if defined(RT_USING_CACHE)
+    rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, buf, sprite_width * sprite_height * (int)(GFX_BPP / 8U));
+#endif
 
     LOG_D("screen_sprite_blt():");
     LOG_D("buf=%08x, x=%d y=%d width=%d height=%d", buf, destx, desty, sprite_width, sprite_height);
@@ -2667,6 +2743,14 @@ void ge2dSpriteBltx_Screen(int x, int y, int sprite_sx, int sprite_sy, int width
     uint32_t cmd32, pitch, dest_start, src_start, dimension;
     uint32_t data32, alpha;
 
+    if (buf == RT_NULL || sprite_width <= 0 || sprite_height <= 0)
+        return;
+
+    NU_GE2D_LOCK();
+#if defined(RT_USING_CACHE)
+    rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, buf, sprite_width * sprite_height * (int)(GFX_BPP / 8U));
+#endif
+
     LOG_D("screen_sprite_bltx(): (%d,%d)", x, y);
     LOG_D("sprite width=%d height=%d", sprite_width, sprite_height);
     LOG_D("x=%d y=%d width=%d height=%d", sprite_sx, sprite_sy, width, height);
@@ -2751,6 +2835,14 @@ void ge2dSpriteBlt_ScreenRop(int x, int y, int sprite_width, int sprite_height, 
 {
     uint32_t cmd32, pitch, dest_start, src_start, dimension;
     uint32_t data32, alpha;
+
+    if (buf == RT_NULL || sprite_width <= 0 || sprite_height <= 0)
+        return;
+
+    NU_GE2D_LOCK();
+#if defined(RT_USING_CACHE)
+    rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, buf, sprite_width * sprite_height * (int)(GFX_BPP / 8U));
+#endif
 
     LOG_D("screen_sprite_rop_blt():");
     LOG_D("x=%d y=%d width=%d height=%d", x, y, sprite_width, sprite_height);
@@ -2852,6 +2944,14 @@ void ge2dSpriteBltx_ScreenRop(int x, int y, int sprite_sx, int sprite_sy, int wi
     uint32_t cmd32, pitch, dest_start, src_start, dimension;
     uint32_t data32, alpha;
 
+    if (buf == RT_NULL || sprite_width <= 0 || sprite_height <= 0)
+        return;
+
+    NU_GE2D_LOCK();
+#if defined(RT_USING_CACHE)
+    rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, buf, sprite_width * sprite_height * (int)(GFX_BPP / 8U));
+#endif
+
     LOG_D("screen_sprite_rop_bltx():");
     LOG_D("x=%d y=%d width=%d height=%d", x, y, sprite_width, sprite_height);
     LOG_D("rop=0x%x", rop);
@@ -2950,6 +3050,14 @@ void ge2dColorExpansionBlt(int x, int y, int width, int height, int fore_color, 
     uint32_t cmd32, dest_pitch, src_pitch, pitch, dest_start, dest_dimension;
     uint32_t fore_color32, back_color32;
 
+    if (buf == RT_NULL || width <= 0 || height <= 0)
+        return;
+
+    NU_GE2D_LOCK();
+#if defined(RT_USING_CACHE)
+    rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, buf, ((width + 7) / 8) * height);
+#endif
+
     fore_color32 = make_color(fore_color);
     back_color32 = make_color(back_color);
 
@@ -3016,6 +3124,11 @@ void ge2dHostColorExpansionBlt(int x, int y, int width, int height, int fore_col
     uint32_t fore_color32, back_color32;
     uint32_t *ptr32, data32;
     int transfer_count, i, j;
+
+    if (buf == RT_NULL || width <= 0 || height <= 0)
+        return;
+
+    NU_GE2D_LOCK();
 
     fore_color32 = make_color(fore_color);
     back_color32 = make_color(back_color);
@@ -3085,6 +3198,9 @@ void ge2dHostColorExpansionBlt(int x, int y, int width, int height, int fore_col
 void ge2dInitMonoPattern(int opt, int fore_color, int back_color)
 {
     uint32_t color32;
+
+    if (opt < 0 || opt >= (int)(sizeof(MonoPatternData) / sizeof(MonoPatternData[0])))
+        return;
 
     /*
     ** If hardware pattern definition is a little different from software.
@@ -3267,10 +3383,17 @@ void ge2dInitColorPattern(int patformat, void *patdata)
                 r32 = (UINT8)(*ptr_pat) & 0xe0;  // 3 bits
                 g32 = (UINT8)(*ptr_pat) & 0x1c;  // 3 bits
                 b32 = (UINT8)(*ptr_pat++) & 0x3;  // 2 bits
-                *ptr32++ = 0 << 24 | (r32 << 15) | (g32 << 11) | (b32 << 6);
+                *ptr32++ = (r32 << 16) | (g32 << 11) | (b32 << 6);
             }
         }
     }
+
+#if defined(RT_USING_CACHE)
+    if (GFX_PAT_ADDR != RT_NULL && GFX_BPP > 0)
+    {
+        rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, GFX_PAT_ADDR, (int)(64U * (GFX_BPP / 8U)));
+    }
+#endif
 
     _PatternType = TYPE_COLOR;
 }
@@ -3291,9 +3414,13 @@ void ge2dFont_PutChar(int x, int y, char asc_code, int fore_color, int back_colo
     int cmd32, dest_pitch, src_pitch, pitch, dest_start, dest_dimension;
     uint32_t width, height;
     uint32_t fore_color32, back_color32;
-    UINT8 *fptr;
-    UINT8 *temp_buf[32 * 32], *ptr8;
+    const UINT8 *fptr;
+    rt_align(32) static UINT8 temp_buf[64];
+    UINT8 *ptr8;
     int idx;
+    rt_uint8_t code = (rt_uint8_t)asc_code;
+
+    NU_GE2D_LOCK();
 
     fore_color32 = make_color(fore_color);
     back_color32 = make_color(back_color);
@@ -3302,7 +3429,7 @@ void ge2dFont_PutChar(int x, int y, char asc_code, int fore_color, int back_colo
 
     if (draw_mode == MODE_TRANSPARENT)
     {
-        cmd32 |= 0x00004000; // mono transparency
+        cmd32 |= 0x00004000; /* mono transparency */
     }
 
     outpw(REG_GE2D_CTL, cmd32);
@@ -3312,12 +3439,12 @@ void ge2dFont_PutChar(int x, int y, char asc_code, int fore_color, int back_colo
 
     if (font_id == F8x16)
     {
-        fptr = (UINT8 *)&FontData16[asc_code][0];
+        fptr = &FontData16[code][0];
         src_pitch = 32;
         width = 32;
         height = 16;
 
-        ptr8 = (UINT8 *)&temp_buf[0];
+        ptr8 = &temp_buf[0];
         for (idx = 0; idx < 16; idx++)
         {
             *ptr8++ = *fptr++;
@@ -3325,15 +3452,14 @@ void ge2dFont_PutChar(int x, int y, char asc_code, int fore_color, int back_colo
             *ptr8++ = 0;
             *ptr8++ = 0;
         }
-        fptr = (UINT8 *)&temp_buf[0];
     }
     else     /* F8x8 */
     {
-        fptr = (UINT8 *)&FontData8[asc_code][0];
+        fptr = &FontData8[code][0];
         src_pitch = 32;
         width = 32;
         height = 8;
-        ptr8 = (UINT8 *)&temp_buf[0];
+        ptr8 = &temp_buf[0];
         for (idx = 0; idx < 8; idx++)
         {
             *ptr8++ = *fptr++;
@@ -3341,16 +3467,19 @@ void ge2dFont_PutChar(int x, int y, char asc_code, int fore_color, int back_colo
             *ptr8++ = 0;
             *ptr8++ = 0;
         }
-        fptr = (UINT8 *)&temp_buf[0];
     }
 
-    dest_pitch = GFX_WIDTH; // pitch in pixels
+#if defined(RT_USING_CACHE)
+    rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, temp_buf, sizeof(temp_buf));
+#endif
+
+    dest_pitch = GFX_WIDTH; /* pitch in pixels */
 
     pitch = (dest_pitch << 16) | src_pitch;
     outpw(REG_GE2D_SDPITCH, pitch);
 
-    outpw(REG_GE2D_XYSORG, (int)fptr);
-    outpw(REG_GE2D_SRCSPA, 0); // always start from (0,0)
+    outpw(REG_GE2D_XYSORG, (int)temp_buf);
+    outpw(REG_GE2D_SRCSPA, 0); /* always start from (0,0) */
 
     dest_start = y << 16 | x;
     outpw(REG_GE2D_DSTSPA, dest_start);
@@ -3379,21 +3508,26 @@ void ge2dFont_PutChar(int x, int y, char asc_code, int fore_color, int back_colo
 void ge2dFont_PutString(int x, int y, char *str, int fore_color, int back_color, int draw_mode, int font_id)
 {
     char *ptr;
-    int idx, sx;
+    rt_size_t idx, len;
+    int sx;
 
-    ptr =   str;
+    if (str == RT_NULL)
+        return;
+
+    ptr = str;
+    len = rt_strlen(str);
     sx = x;
-    for (idx = 0; idx < rt_strlen(str); idx++)
+    for (idx = 0; idx < len; idx++)
     {
         ge2dFont_PutChar(sx, y, *ptr++, fore_color, back_color, draw_mode, font_id);
-        sx += 8;    //char width
+        sx += 8;    /* char width */
     }
 }
 
 /**
  * Hardware GE2D Initialization
  */
-int rt_hw_ge2d_init(void)
+static int rt_hw_ge2d_init(void)
 {
     g_sNuGe2d.lock = rt_mutex_create("ge2d_lock", RT_IPC_FLAG_PRIO);
     RT_ASSERT(g_sNuGe2d.lock != RT_NULL);

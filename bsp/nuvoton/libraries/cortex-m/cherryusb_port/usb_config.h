@@ -22,13 +22,13 @@
 /* Enable print with color */
 #define CONFIG_USB_PRINTF_COLOR_ENABLE
 
-#if defined(RT_USING_CACHE) && defined(SOC_SERIES_M5531)
+#if defined(RT_USING_CACHE)
 #define CONFIG_USB_DCACHE_ENABLE
 #endif
 
 /* data align size when use dma or use dcache */
 #ifdef CONFIG_USB_DCACHE_ENABLE
-#define CONFIG_USB_ALIGN_SIZE 32 // 32 or 64
+#define CONFIG_USB_ALIGN_SIZE RT_ALIGN_SIZE
 #else
 #define CONFIG_USB_ALIGN_SIZE 4
 #endif

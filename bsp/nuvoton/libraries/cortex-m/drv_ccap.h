@@ -14,7 +14,7 @@
 #define NU_CCAP_MEMORY_ERROR    (1<<2)
 #define NU_CCAP_MOTION_DETECT   (1<<3)
 
-typedef void (*nu_ccap_event_handler_t)(void *pvData, uint32_t u32EvtMask);
+typedef void (*nu_ccap_event_handler_t)(void *pvData, rt_uint32_t u32EvtMask);
 
 typedef enum
 {
@@ -33,8 +33,8 @@ typedef struct
 {
     ccap_view_info sPipeInfo_Src;
     ccap_view_info sPipeInfo_Dst;
-    uint32_t u32Stride_Dst;
-    uint32_t u32Threshold;
+    rt_uint32_t u32Stride_Dst;
+    rt_uint32_t u32Threshold;
 } ccap_bin_config;
 typedef ccap_bin_config *ccap_bin_config_t;
 
@@ -43,8 +43,8 @@ typedef struct
     struct rt_device_rect_info sRectCropping;
     ccap_view_info sPipeInfo_Packet;
     ccap_view_info sPipeInfo_Planar;
-    uint32_t u32Stride_Packet;
-    uint32_t u32Stride_Planar;
+    rt_uint32_t u32Stride_Packet;
+    rt_uint32_t u32Stride_Planar;
 
     nu_ccap_event_handler_t   pfnEvHndler;  // Callback function in ISR
     void *pvData;    // For ISR callback argument.

@@ -5,15 +5,21 @@
  */
 
 #include <rtconfig.h>
+#include <rtthread.h>
 #include <rtdevice.h>
 
 /* defined the LEDR pin: PC.14 */
 #define LEDR   "PC.14"
 
-int main(int argc, char **argv)
+int main(void)
 {
 #if defined(RT_USING_PIN)
     rt_base_t pin_ledr = rt_pin_get(LEDR);
+
+    if (pin_ledr < 0)
+    {
+        return -RT_EINVAL;
+    }
 
     /* set LEDR pin mode to output */
     rt_pin_mode(pin_ledr, PIN_MODE_OUTPUT);

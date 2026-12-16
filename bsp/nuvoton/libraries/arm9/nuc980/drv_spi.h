@@ -9,10 +9,10 @@
 
 #include "rtconfig.h"
 
-#include <rtdevice.h>
 #include "NuMicro.h"
-#include "nu_bitutil.h"
 #include "drv_sys.h"
+#include "nu_bitutil.h"
+#include <rtdevice.h>
 
 #if defined(BSP_USING_SPI_PDMA)
     #include <drv_pdma.h>
@@ -49,4 +49,5 @@ void nu_spi_transfer(struct nu_spi *spi_bus, uint8_t *tx, uint8_t *rx, int lengt
     rt_err_t nu_hw_spi_pdma_allocate(struct nu_spi *spi_bus);
 #endif
 
-#endif // __DRV_SPI_H___
+#endif /* __DRV_SPI_H__ */
+

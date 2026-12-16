@@ -56,3 +56,4 @@ typedef nu_adc_cb *nu_adc_cb_t;
 #endif
 
 #endif /* __DRV_ADC_H__ */
+

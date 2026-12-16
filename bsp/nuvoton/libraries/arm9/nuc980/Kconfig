@@ -223,10 +223,12 @@ menuconfig BSP_USING_UART
 
         config BSP_USING_UART0_TX_DMA
             bool "Enable UART0 TX DMA"
+            select BSP_USING_PDMA
             depends on BSP_USING_UART0 && RT_SERIAL_USING_DMA
 
         config BSP_USING_UART0_RX_DMA
             bool "Enable UART0 RX DMA"
+            select BSP_USING_PDMA
             depends on BSP_USING_UART0 && RT_SERIAL_USING_DMA
 
         config BSP_USING_UART1
@@ -234,10 +236,12 @@ menuconfig BSP_USING_UART
 
         config BSP_USING_UART1_TX_DMA
             bool "Enable UART1 TX DMA"
+            select BSP_USING_PDMA
             depends on BSP_USING_UART1 && RT_SERIAL_USING_DMA
 
         config BSP_USING_UART1_RX_DMA
             bool "Enable UART1 RX DMA"
+            select BSP_USING_PDMA
             depends on BSP_USING_UART1 && RT_SERIAL_USING_DMA
 
         config BSP_USING_UART2
@@ -245,10 +249,12 @@ menuconfig BSP_USING_UART
 
         config BSP_USING_UART2_TX_DMA
             bool "Enable UART2 TX DMA"
+            select BSP_USING_PDMA
             depends on BSP_USING_UART2 && RT_SERIAL_USING_DMA
 
         config BSP_USING_UART2_RX_DMA
             bool "Enable UART2 RX DMA"
+            select BSP_USING_PDMA
             depends on BSP_USING_UART2 && RT_SERIAL_USING_DMA
 
         config BSP_USING_UART3
@@ -256,10 +262,12 @@ menuconfig BSP_USING_UART
 
         config BSP_USING_UART3_TX_DMA
             bool "Enable UART3 TX DMA"
+            select BSP_USING_PDMA
             depends on BSP_USING_UART3 && RT_SERIAL_USING_DMA
 
         config BSP_USING_UART3_RX_DMA
             bool "Enable UART3 RX DMA"
+            select BSP_USING_PDMA
             depends on BSP_USING_UART3 && RT_SERIAL_USING_DMA
 
         config BSP_USING_UART4
@@ -267,10 +275,12 @@ menuconfig BSP_USING_UART
 
         config BSP_USING_UART4_TX_DMA
             bool "Enable UART4 TX DMA"
+            select BSP_USING_PDMA
             depends on BSP_USING_UART4 && RT_SERIAL_USING_DMA
 
         config BSP_USING_UART4_RX_DMA
             bool "Enable UART4 RX DMA"
+            select BSP_USING_PDMA
             depends on BSP_USING_UART4 && RT_SERIAL_USING_DMA
 
         config BSP_USING_UART5
@@ -278,10 +288,12 @@ menuconfig BSP_USING_UART
 
         config BSP_USING_UART5_TX_DMA
             bool "Enable UART5 TX DMA"
+            select BSP_USING_PDMA
             depends on BSP_USING_UART5 && RT_SERIAL_USING_DMA
 
         config BSP_USING_UART5_RX_DMA
             bool "Enable UART5 RX DMA"
+            select BSP_USING_PDMA
             depends on BSP_USING_UART5 && RT_SERIAL_USING_DMA
 
         config BSP_USING_UART6
@@ -289,10 +301,12 @@ menuconfig BSP_USING_UART
 
         config BSP_USING_UART6_TX_DMA
             bool "Enable UART6 TX DMA"
+            select BSP_USING_PDMA
             depends on BSP_USING_UART6 && RT_SERIAL_USING_DMA
 
         config BSP_USING_UART6_RX_DMA
             bool "Enable UART6 RX DMA"
+            select BSP_USING_PDMA
             depends on BSP_USING_UART6 && RT_SERIAL_USING_DMA
 
         config BSP_USING_UART7
@@ -300,10 +314,12 @@ menuconfig BSP_USING_UART
 
         config BSP_USING_UART7_TX_DMA
             bool "Enable UART7 TX DMA"
+            select BSP_USING_PDMA
             depends on BSP_USING_UART7 && RT_SERIAL_USING_DMA
 
         config BSP_USING_UART7_RX_DMA
             bool "Enable UART7 RX DMA"
+            select BSP_USING_PDMA
             depends on BSP_USING_UART7 && RT_SERIAL_USING_DMA
 
         config BSP_USING_UART8
@@ -311,10 +327,12 @@ menuconfig BSP_USING_UART
 
         config BSP_USING_UART8_TX_DMA
             bool "Enable UART8 TX DMA"
+            select BSP_USING_PDMA
             depends on BSP_USING_UART8 && RT_SERIAL_USING_DMA
 
         config BSP_USING_UART8_RX_DMA
             bool "Enable UART8 RX DMA"
+            select BSP_USING_PDMA
             depends on BSP_USING_UART8 && RT_SERIAL_USING_DMA
 
         config BSP_USING_UART9
@@ -322,10 +340,12 @@ menuconfig BSP_USING_UART
 
         config BSP_USING_UART9_TX_DMA
             bool "Enable UART9 TX DMA"
+            select BSP_USING_PDMA
             depends on BSP_USING_UART9 && RT_SERIAL_USING_DMA
 
         config BSP_USING_UART9_RX_DMA
             bool "Enable UART9 RX DMA"
+            select BSP_USING_PDMA
             depends on BSP_USING_UART9 && RT_SERIAL_USING_DMA
 
     endif
@@ -417,6 +437,7 @@ menuconfig BSP_USING_SPI
     if BSP_USING_SPI
         config BSP_USING_SPI_PDMA
         bool
+        select BSP_USING_PDMA
         default n
 
         config BSP_USING_SPI0
@@ -481,16 +502,14 @@ menuconfig BSP_USING_QSPI
 
 menuconfig BSP_USING_SCUART
     bool "Enable Smart Card Host Interface - UART(SCUART)"
+    select RT_USING_SERIAL
 
-        if BSP_USING_SCUART
+    if BSP_USING_SCUART
         config BSP_USING_SCUART0
             bool "Enable SCUART0"
 
         config BSP_USING_SCUART1
             bool "Enable SCUART1"
-
-        config BSP_USING_SCUART2
-            bool "Enable SCUART2"
     endif
 
 menuconfig BSP_USING_CRYPTO
@@ -501,7 +520,6 @@ menuconfig BSP_USING_CRYPTO
     select RT_HWCRYPTO_USING_AES_CBC
     select RT_HWCRYPTO_USING_AES_CFB
     select RT_HWCRYPTO_USING_AES_CTR
-    select RT_HWCRYPTO_USING_AES_CFB
     select RT_HWCRYPTO_USING_AES_OFB
     select RT_HWCRYPTO_USING_SHA1
     select RT_HWCRYPTO_USING_SHA2

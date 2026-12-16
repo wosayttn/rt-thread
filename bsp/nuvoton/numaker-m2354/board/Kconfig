@@ -67,6 +67,7 @@ menu "Hardware Drivers Config"
             bool "LCD ILI9341 (over spi1)"
             select RT_USING_TOUCH
             select BSP_USING_SPI
+            select BSP_USING_SPI1
             select BSP_USING_EADC
             select BSP_USING_EADC0
             select NU_PKG_USING_ADC_TOUCH

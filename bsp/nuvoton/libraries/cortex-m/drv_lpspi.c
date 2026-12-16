@@ -5,17 +5,10 @@
  */
 
 /* Includes ------------------------------------------------------------------*/
-#include <rtconfig.h>
-
-#if defined(BSP_USING_LPSPI) && defined(RT_USING_SPI)
-
-#include "NuMicro.h"
-#include "nu_bitutil.h"
+#include "drv_sys.h"
 #if defined(BSP_USING_SPI_PDMA)
     #include "drv_pdma.h"
 #endif
-#include <rthw.h>
-#include <rtdevice.h>
 
 /* Defines / Macros ----------------------------------------------------------*/
 #undef LOG_TAG
@@ -48,14 +41,14 @@ struct nu_lpspi
     struct rt_spi_bus dev;
     char *name;
     LPSPI_T *spi_base;
-    uint32_t rstidx;
+    rt_uint32_t rstidx;
     struct rt_spi_configuration configuration;
-    uint32_t *dummy;
+    rt_uint32_t *dummy;
 #if defined(BSP_USING_SPI_PDMA)
-    int32_t pdma_perp_tx;
-    int32_t pdma_chanid_tx;
-    int32_t pdma_perp_rx;
-    int32_t pdma_chanid_rx;
+    rt_int32_t pdma_perp_tx;
+    rt_int32_t pdma_chanid_tx;
+    rt_int32_t pdma_perp_rx;
+    rt_int32_t pdma_chanid_rx;
     rt_sem_t m_psSemBus;
 #endif
 };
@@ -66,7 +59,7 @@ static rt_err_t nu_lpspi_bus_configure(struct rt_spi_device *device, struct rt_s
 static rt_ssize_t nu_lpspi_bus_xfer(struct rt_spi_device *device, struct rt_spi_message *message);
 
 /* Static Variables ----------------------------------------------------------*/
-static struct rt_spi_ops nu_lpspi_ops =
+static const struct rt_spi_ops nu_lpspi_ops =
 {
     .configure = nu_lpspi_bus_configure,
     .xfer      = nu_lpspi_bus_xfer,
@@ -97,11 +90,18 @@ static struct nu_lpspi nu_lpspi_arr[] =
 #endif
 };
 
+#define NU_LPSPI_POLL_TIMEOUT    (0x100000UL)
+
 /* Functions Implementation --------------------------------------------------*/
 static void nu_lpspi_drain_rxfifo(LPSPI_T *spi_base)
 {
-    while (LPSPI_IS_BUSY(spi_base));
-    while (!LPSPI_GET_RX_FIFO_EMPTY_FLAG(spi_base))
+    rt_uint32_t timeout = NU_LPSPI_POLL_TIMEOUT;
+
+    while (LPSPI_IS_BUSY(spi_base) && (timeout-- > 0U))
+    {
+    }
+    timeout = NU_LPSPI_POLL_TIMEOUT;
+    while (!LPSPI_GET_RX_FIFO_EMPTY_FLAG(spi_base) && (timeout-- > 0U))
     {
         LPSPI_READ_RX(spi_base);
     }
@@ -111,8 +111,8 @@ static rt_err_t nu_lpspi_bus_configure(struct rt_spi_device *device,
                                        struct rt_spi_configuration *configuration)
 {
     struct nu_lpspi *spi_bus;
-    uint32_t u32SPIMode;
-    uint32_t u32BusClock;
+    rt_uint32_t u32SPIMode;
+    rt_uint32_t u32BusClock;
     rt_err_t ret = RT_EOK;
     void *pvUserData;
 
@@ -203,7 +203,7 @@ exit_nu_lpspi_bus_configure:
 }
 
 #if defined(BSP_USING_SPI_PDMA)
-static void nu_pdma_lpspi_rx_cb_event(void *pvUserData, uint32_t u32EventFilter)
+static void nu_pdma_lpspi_rx_cb_event(void *pvUserData, rt_uint32_t u32EventFilter)
 {
     rt_err_t result;
     struct nu_lpspi *spi_bus = (struct nu_lpspi *)pvUserData;
@@ -213,24 +213,24 @@ static void nu_pdma_lpspi_rx_cb_event(void *pvUserData, uint32_t u32EventFilter)
     RT_ASSERT(result == RT_EOK);
 }
 
-static void nu_pdma_lpspi_tx_cb_trigger(void *pvUserData, uint32_t u32UserData)
+static void nu_pdma_lpspi_tx_cb_trigger(void *pvUserData, rt_uint32_t u32UserData)
 {
     LPSPI_TRIGGER_TX_RX_PDMA((LPSPI_T *)pvUserData);
 }
 
-static void nu_pdma_lpspi_rx_cb_disable(void *pvUserData, uint32_t u32UserData)
+static void nu_pdma_lpspi_rx_cb_disable(void *pvUserData, rt_uint32_t u32UserData)
 {
     LPSPI_DISABLE_TX_RX_PDMA((LPSPI_T *)pvUserData);
 }
 
-static rt_err_t nu_pdma_lpspi_rx_config(struct nu_lpspi *spi_bus, uint8_t *pu8Buf, int32_t i32RcvLen, uint8_t bytes_per_word)
+static rt_err_t nu_pdma_lpspi_rx_config(struct nu_lpspi *spi_bus, rt_uint8_t *pu8Buf, rt_int32_t i32RcvLen, rt_uint8_t bytes_per_word)
 {
     struct nu_pdma_chn_cb sChnCB;
     rt_err_t result;
     rt_uint8_t *dst_addr = RT_NULL;
     nu_pdma_memctrl_t memctrl = eMemCtl_Undefined;
     LPSPI_T *spi_base = spi_bus->spi_base;
-    int32_t spi_pdma_rx_chid = spi_bus->pdma_chanid_rx;
+    rt_int32_t spi_pdma_rx_chid = spi_bus->pdma_chanid_rx;
 
     nu_pdma_filtering_set(spi_pdma_rx_chid, NU_PDMA_EVENT_TRANSFER_DONE);
 
@@ -271,24 +271,27 @@ static rt_err_t nu_pdma_lpspi_rx_config(struct nu_lpspi *spi_bus, uint8_t *pu8Bu
 
     return nu_pdma_transfer(spi_pdma_rx_chid,
                             bytes_per_word * 8,
-                            (uint32_t)&spi_base->RX,
-                            (uint32_t)dst_addr,
+                            (rt_uint32_t)&spi_base->RX,
+                            (rt_uint32_t)dst_addr,
                             i32RcvLen / bytes_per_word,
                             0);
 }
 
-static rt_err_t nu_pdma_lpspi_tx_config(struct nu_lpspi *spi_bus, const uint8_t *pu8Buf, int32_t i32SndLen, uint8_t bytes_per_word)
+static rt_err_t nu_pdma_lpspi_tx_config(struct nu_lpspi *spi_bus, const rt_uint8_t *pu8Buf, rt_int32_t i32SndLen, rt_uint8_t bytes_per_word)
 {
     struct nu_pdma_chn_cb sChnCB;
     rt_err_t result;
     rt_uint8_t *src_addr = RT_NULL;
     nu_pdma_memctrl_t memctrl = eMemCtl_Undefined;
     LPSPI_T *spi_base = spi_bus->spi_base;
-    int32_t spi_pdma_tx_chid = spi_bus->pdma_chanid_tx;
+    rt_int32_t spi_pdma_tx_chid = spi_bus->pdma_chanid_tx;
 
     if (pu8Buf == RT_NULL)
     {
         *spi_bus->dummy = 0;
+#if defined(RT_USING_CACHE)
+        rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, (void *)spi_bus->dummy, RT_ALIGN_SIZE);
+#endif
         memctrl = eMemCtl_SrcFix_DstFix;
         src_addr = (rt_uint8_t *)spi_bus->dummy;
     }
@@ -315,13 +318,13 @@ static rt_err_t nu_pdma_lpspi_tx_config(struct nu_lpspi *spi_bus, const uint8_t 
 
     return nu_pdma_transfer(spi_pdma_tx_chid,
                             bytes_per_word * 8,
-                            (uint32_t)src_addr,
-                            (uint32_t)&spi_base->TX,
+                            (rt_uint32_t)src_addr,
+                            (rt_uint32_t)&spi_base->TX,
                             i32SndLen / bytes_per_word,
                             0);
 }
 
-static rt_size_t nu_lpspi_pdma_transmit(struct nu_lpspi *spi_bus, const uint8_t *send_addr, uint8_t *recv_addr, int length, uint8_t bytes_per_word)
+static rt_size_t nu_lpspi_pdma_transmit(struct nu_lpspi *spi_bus, const rt_uint8_t *send_addr, rt_uint8_t *recv_addr, int length, rt_uint8_t bytes_per_word)
 {
     rt_err_t result = RT_EOK;
 
@@ -329,10 +332,6 @@ static rt_size_t nu_lpspi_pdma_transmit(struct nu_lpspi *spi_bus, const uint8_t 
     if (send_addr != RT_NULL)
     {
         rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, (void *)send_addr, length);
-    }
-    else
-    {
-        rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, (void *)spi_bus->dummy, sizeof(uint32_t));
     }
     if (recv_addr != RT_NULL)
     {
@@ -374,19 +373,26 @@ static rt_err_t nu_hw_lpspi_pdma_allocate(struct nu_lpspi *spi_bus)
     }
 
     spi_bus->m_psSemBus = rt_sem_create("lpspi_sem", 0, RT_IPC_FLAG_FIFO);
-    RT_ASSERT(spi_bus->m_psSemBus != RT_NULL);
+    if (spi_bus->m_psSemBus == RT_NULL)
+    {
+        nu_pdma_channel_free(spi_bus->pdma_chanid_rx);
+        nu_pdma_channel_free(spi_bus->pdma_chanid_tx);
+        spi_bus->pdma_chanid_rx = -1;
+        spi_bus->pdma_chanid_tx = -1;
+        return -RT_ENOMEM;
+    }
 
     return RT_EOK;
 }
 #endif /* BSP_USING_SPI_PDMA */
 
-static int nu_lpspi_read(LPSPI_T *spi_base, uint8_t *recv_addr, uint8_t bytes_per_word)
+static int nu_lpspi_read(LPSPI_T *spi_base, rt_uint8_t *recv_addr, rt_uint8_t bytes_per_word)
 {
     int size = 0;
 
     if (!LPSPI_GET_RX_FIFO_EMPTY_FLAG(spi_base))
     {
-        uint32_t val;
+        rt_uint32_t val;
         switch (bytes_per_word)
         {
         case 4:
@@ -402,7 +408,7 @@ static int nu_lpspi_read(LPSPI_T *spi_base, uint8_t *recv_addr, uint8_t bytes_pe
             nu_set16_le(recv_addr, val);
             break;
         case 1:
-            *recv_addr = (uint8_t)LPSPI_READ_RX(spi_base);
+            *recv_addr = (rt_uint8_t)LPSPI_READ_RX(spi_base);
             break;
         default:
             LOG_E("Data length is not supported.");
@@ -414,9 +420,17 @@ static int nu_lpspi_read(LPSPI_T *spi_base, uint8_t *recv_addr, uint8_t bytes_pe
     return size;
 }
 
-static int nu_lpspi_write(LPSPI_T *spi_base, const uint8_t *send_addr, uint8_t bytes_per_word)
+static int nu_lpspi_write(LPSPI_T *spi_base, const rt_uint8_t *send_addr, rt_uint8_t bytes_per_word)
 {
-    while (LPSPI_GET_TX_FIFO_FULL_FLAG(spi_base));
+    rt_uint32_t timeout = NU_LPSPI_POLL_TIMEOUT;
+
+    while (LPSPI_GET_TX_FIFO_FULL_FLAG(spi_base))
+    {
+        if (timeout-- == 0U)
+        {
+            return 0;
+        }
+    }
 
     switch (bytes_per_word)
     {
@@ -430,7 +444,7 @@ static int nu_lpspi_write(LPSPI_T *spi_base, const uint8_t *send_addr, uint8_t b
         LPSPI_WRITE_TX(spi_base, nu_get16_le(send_addr));
         break;
     case 1:
-        LPSPI_WRITE_TX(spi_base, *((const uint8_t *)send_addr));
+        LPSPI_WRITE_TX(spi_base, *((const rt_uint8_t *)send_addr));
         break;
     default:
         LOG_E("Data length is not supported.");
@@ -441,16 +455,26 @@ static int nu_lpspi_write(LPSPI_T *spi_base, const uint8_t *send_addr, uint8_t b
 }
 
 static void nu_lpspi_transmission_with_poll(struct nu_lpspi *spi_bus,
-                                            uint8_t *send_addr, uint8_t *recv_addr, int length, uint8_t bytes_per_word)
+                                            rt_uint8_t *send_addr, rt_uint8_t *recv_addr, int length, rt_uint8_t bytes_per_word)
 {
     LPSPI_T *spi_base = spi_bus->spi_base;
+
+    if ((send_addr == RT_NULL) && (recv_addr == RT_NULL))
+    {
+        return;
+    }
 
     if ((send_addr != RT_NULL) && (recv_addr == RT_NULL))
     {
         while (length > 0)
         {
-            send_addr += nu_lpspi_write(spi_base, send_addr, bytes_per_word);
-            length -= bytes_per_word;
+            int written = nu_lpspi_write(spi_base, send_addr, bytes_per_word);
+            if (written == 0)
+            {
+                break;
+            }
+            send_addr += written;
+            length -= written;
         }
     }
     else if ((send_addr == RT_NULL) && (recv_addr != RT_NULL))
@@ -458,7 +482,12 @@ static void nu_lpspi_transmission_with_poll(struct nu_lpspi *spi_bus,
         *spi_bus->dummy = 0;
         while (length > 0)
         {
-            length -= nu_lpspi_write(spi_base, (const uint8_t *)spi_bus->dummy, bytes_per_word);
+            int written = nu_lpspi_write(spi_base, (const rt_uint8_t *)spi_bus->dummy, bytes_per_word);
+            if (written == 0)
+            {
+                break;
+            }
+            length -= written;
             recv_addr += nu_lpspi_read(spi_base, recv_addr, bytes_per_word);
         }
     }
@@ -466,15 +495,22 @@ static void nu_lpspi_transmission_with_poll(struct nu_lpspi *spi_bus,
     {
         while (length > 0)
         {
-            send_addr += nu_lpspi_write(spi_base, send_addr, bytes_per_word);
-            length -= bytes_per_word;
+            int written = nu_lpspi_write(spi_base, send_addr, bytes_per_word);
+            if (written == 0)
+            {
+                break;
+            }
+            send_addr += written;
+            length -= written;
             recv_addr += nu_lpspi_read(spi_base, recv_addr, bytes_per_word);
         }
     }
 
     if (recv_addr)
     {
-        while (LPSPI_IS_BUSY(spi_base))
+        rt_uint32_t timeout = NU_LPSPI_POLL_TIMEOUT;
+
+        while (LPSPI_IS_BUSY(spi_base) && (timeout-- > 0U))
         {
             while (!LPSPI_GET_RX_FIFO_EMPTY_FLAG(spi_base))
             {
@@ -482,7 +518,8 @@ static void nu_lpspi_transmission_with_poll(struct nu_lpspi *spi_bus,
             }
         }
 
-        while (!LPSPI_GET_RX_FIFO_EMPTY_FLAG(spi_base))
+        timeout = NU_LPSPI_POLL_TIMEOUT;
+        while (!LPSPI_GET_RX_FIFO_EMPTY_FLAG(spi_base) && (timeout-- > 0U))
         {
             recv_addr += nu_lpspi_read(spi_base, recv_addr, bytes_per_word);
         }
@@ -493,11 +530,29 @@ static void nu_lpspi_transmission_with_poll(struct nu_lpspi *spi_bus,
     }
 }
 
+static void nu_lpspi_cs_set(struct nu_lpspi *spi_bus, struct rt_spi_configuration *configuration, void *pvUserData, rt_bool_t active)
+{
+    rt_bool_t high = (configuration->mode & RT_SPI_CS_HIGH) ? active : !active;
+
+    if (pvUserData != RT_NULL)
+    {
+        rt_pin_write(*((rt_base_t *)pvUserData), high ? PIN_HIGH : PIN_LOW);
+    }
+    else if (high)
+    {
+        LPSPI_SET_SS_HIGH(spi_bus->spi_base);
+    }
+    else
+    {
+        LPSPI_SET_SS_LOW(spi_bus->spi_base);
+    }
+}
+
 static rt_ssize_t nu_lpspi_bus_xfer(struct rt_spi_device *device, struct rt_spi_message *message)
 {
     struct nu_lpspi *spi_bus;
     struct rt_spi_configuration *configuration;
-    uint8_t bytes_per_word;
+    rt_uint8_t bytes_per_word;
     void *pvUserData;
 
     RT_ASSERT(device != RT_NULL);
@@ -509,58 +564,38 @@ static rt_ssize_t nu_lpspi_bus_xfer(struct rt_spi_device *device, struct rt_spi_
     bytes_per_word = configuration->data_width / 8;
     pvUserData = device->parent.user_data;
 
-    if ((message->length % bytes_per_word) != 0)
+    if ((bytes_per_word == 0) || ((message->length % bytes_per_word) != 0))
     {
-        LOG_E("%s: error payload length(%d%%%d != 0).", spi_bus->name, message->length, bytes_per_word);
+        LOG_E("%s: error payload length(%d, bpw=%d).", spi_bus->name, message->length, bytes_per_word);
         return 0;
+    }
+
+    if (message->cs_take && !(configuration->mode & RT_SPI_NO_CS))
+    {
+        nu_lpspi_cs_set(spi_bus, configuration, pvUserData, RT_TRUE);
     }
 
     if (message->length > 0)
     {
-        if (message->cs_take && !(configuration->mode & RT_SPI_NO_CS))
-        {
-            if (pvUserData != RT_NULL)
-            {
-                rt_pin_write(*((rt_base_t *)pvUserData), (configuration->mode & RT_SPI_CS_HIGH) ? PIN_HIGH : PIN_LOW);
-            }
-            else if (configuration->mode & RT_SPI_CS_HIGH)
-            {
-                LPSPI_SET_SS_HIGH(spi_bus->spi_base);
-            }
-            else
-            {
-                LPSPI_SET_SS_LOW(spi_bus->spi_base);
-            }
-        }
-
 #if defined(BSP_USING_SPI_PDMA)
         if ((spi_bus->pdma_chanid_tx >= 0) && (spi_bus->pdma_chanid_rx >= 0) &&
+            !((rt_ubase_t)message->send_buf % bytes_per_word) &&
+            !((rt_ubase_t)message->recv_buf % bytes_per_word) &&
             (message->length >= NU_SPI_USE_PDMA_MIN_THRESHOLD) &&
             (bytes_per_word != 3))
         {
-            nu_lpspi_pdma_transmit(spi_bus, (const uint8_t *)message->send_buf, (uint8_t *)message->recv_buf, message->length, bytes_per_word);
+            nu_lpspi_pdma_transmit(spi_bus, (const rt_uint8_t *)message->send_buf, (rt_uint8_t *)message->recv_buf, message->length, bytes_per_word);
         }
         else
 #endif
         {
-            nu_lpspi_transmission_with_poll(spi_bus, (uint8_t *)message->send_buf, (uint8_t *)message->recv_buf, message->length, bytes_per_word);
+            nu_lpspi_transmission_with_poll(spi_bus, (rt_uint8_t *)message->send_buf, (rt_uint8_t *)message->recv_buf, message->length, bytes_per_word);
         }
+    }
 
-        if (message->cs_release && !(configuration->mode & RT_SPI_NO_CS))
-        {
-            if (pvUserData != RT_NULL)
-            {
-                rt_pin_write(*((rt_base_t *)pvUserData), (configuration->mode & RT_SPI_CS_HIGH) ? PIN_LOW : PIN_HIGH);
-            }
-            else if (configuration->mode & RT_SPI_CS_HIGH)
-            {
-                LPSPI_SET_SS_LOW(spi_bus->spi_base);
-            }
-            else
-            {
-                LPSPI_SET_SS_HIGH(spi_bus->spi_base);
-            }
-        }
+    if (message->cs_release && !(configuration->mode & RT_SPI_NO_CS))
+    {
+        nu_lpspi_cs_set(spi_bus, configuration, pvUserData, RT_FALSE);
     }
 
     return (rt_ssize_t)message->length;
@@ -569,15 +604,18 @@ static rt_ssize_t nu_lpspi_bus_xfer(struct rt_spi_device *device, struct rt_spi_
 static int rt_hw_lpspi_init(void)
 {
     int i;
+    rt_err_t ret = RT_EOK;
 
     for (i = (LPSPI_START + 1); i < LPSPI_CNT; i++)
     {
         SYS_ResetModule(nu_lpspi_arr[i].rstidx);
-        nu_lpspi_arr[i].dummy = rt_malloc_align(sizeof(uint32_t), 32);
-        RT_ASSERT(nu_lpspi_arr[i].dummy != RT_NULL);
-        *nu_lpspi_arr[i].dummy = 0;
-
-        rt_spi_bus_register(&nu_lpspi_arr[i].dev, nu_lpspi_arr[i].name, &nu_lpspi_ops);
+        nu_lpspi_arr[i].dummy = rt_malloc_align(RT_ALIGN_SIZE, RT_ALIGN_SIZE);
+        if (nu_lpspi_arr[i].dummy == RT_NULL)
+        {
+            LOG_E("Failed to allocate dummy buffer for %s.", nu_lpspi_arr[i].name);
+            return -RT_ENOMEM;
+        }
+        rt_memset(nu_lpspi_arr[i].dummy, 0, RT_ALIGN_SIZE);
 
 #if defined(BSP_USING_SPI_PDMA)
         nu_lpspi_arr[i].pdma_chanid_tx = -1;
@@ -590,10 +628,15 @@ static int rt_hw_lpspi_init(void)
             }
         }
 #endif
+
+        ret = rt_spi_bus_register(&nu_lpspi_arr[i].dev, nu_lpspi_arr[i].name, &nu_lpspi_ops);
+        if (ret != RT_EOK)
+        {
+            LOG_E("Failed to register %s (%d).", nu_lpspi_arr[i].name, ret);
+            return ret;
+        }
     }
 
     return 0;
 }
 INIT_DEVICE_EXPORT(rt_hw_lpspi_init);
-
-#endif /* BSP_USING_LPSPI && RT_USING_SPI */

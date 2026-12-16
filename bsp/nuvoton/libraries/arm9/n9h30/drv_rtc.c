@@ -21,7 +21,7 @@
 #define CONV_FROM_TM_YEAR(tm_year)      ((tm_year) + 1900)
 #define CONV_FROM_TM_MON(tm_mon)        ((tm_mon) + 1)
 
-/* rtc date upper bound reaches the year of 2099. */
+/* rtc date upper bound reaches the year of 2038 (32-bit time_t). */
 #define RTC_TM_UPPER_BOUND                                              \
 {   .tm_year = CONV_TO_TM_YEAR(2038),                                   \
     .tm_mon  = CONV_TO_TM_MON(1),                                       \
@@ -58,33 +58,48 @@ static rt_err_t nu_rtc_init(void);
 
 /* Private variables ------------------------------------------------------------*/
 static struct rt_device device_rtc;
+static struct rt_mutex s_rtc_lock;
+
+#ifdef RT_USING_DEVICE_OPS
+static const struct rt_device_ops nu_rtc_ops =
+{
+    .control = nu_rtc_control,
+};
+#endif
 
 static rt_err_t nu_rtc_init(void)
 {
     S_RTC_TIME_DATA_T sInitTime = {0};
+    rt_bool_t rtc_active;
 
     nu_sys_ipclk_enable(RTCCKEN);
 
-    /* Time Setting */
-    sInitTime.u32Year = 2015;
-    sInitTime.u32cMonth = 5;
-    sInitTime.u32cDay = 25;
-    sInitTime.u32cHour = 13;
-    sInitTime.u32cMinute = 30;
-    sInitTime.u32cSecond = 0;
-    sInitTime.u32cDayOfWeek = RTC_TUESDAY;
-    sInitTime.u8cClockDisplay = RTC_CLOCK_24;
+    rtc_active = (inp32(REG_RTC_INIT) & 0x01U) ? RT_TRUE : RT_FALSE;
 
-    /* hw rtc initialise */
-    if (RTC_Init() != E_RTC_SUCCESS)
+    /* Preserve battery-backed RTC time if already active. */
+    if (!rtc_active)
     {
-        LOG_E("[%s] failure!!", __func__);
-    }
+        /* Default time setting */
+        sInitTime.u32Year = 2015;
+        sInitTime.u32cMonth = 5;
+        sInitTime.u32cDay = 25;
+        sInitTime.u32cHour = 13;
+        sInitTime.u32cMinute = 30;
+        sInitTime.u32cSecond = 0;
+        sInitTime.u32cDayOfWeek = RTC_TUESDAY;
+        sInitTime.u8cClockDisplay = RTC_CLOCK_24;
 
-    /* Initialization the RTC timer */
-    if (RTC_Open(&sInitTime) != E_RTC_SUCCESS)
-    {
-        LOG_E("Open Fail!!");
+        /* Hardware RTC initialize */
+        if (RTC_Init() != E_RTC_SUCCESS)
+        {
+            LOG_E("[%s] failure!!", __func__);
+        }
+
+        /* Initialize the RTC timer */
+        if (RTC_Open(&sInitTime) != E_RTC_SUCCESS)
+        {
+            LOG_E("Open Fail!!");
+        }
     }
 
     /* Do RTC Calibration */
@@ -125,20 +140,27 @@ static void nu_rtc_alarm_reset(void)
 #endif
 
 /* rtc device driver initialise. */
-int rt_hw_rtc_init(void)
+static int rt_hw_rtc_init(void)
 {
     rt_err_t ret;
+
+    ret = rt_mutex_init(&s_rtc_lock, "rtc_lock", RT_IPC_FLAG_PRIO);
+    RT_ASSERT(ret == RT_EOK);
 
     nu_rtc_init();
 
     /* register rtc device IO operations */
     device_rtc.type = RT_Device_Class_RTC;
+#ifdef RT_USING_DEVICE_OPS
+    device_rtc.ops  = &nu_rtc_ops;
+#else
     device_rtc.init = NULL;
     device_rtc.open = NULL;
     device_rtc.close = NULL;
     device_rtc.control = nu_rtc_control;
     device_rtc.read = NULL;
     device_rtc.write = NULL;
+#endif
 
     device_rtc.user_data = RT_NULL;
     device_rtc.rx_indicate = RT_NULL;
@@ -166,7 +188,7 @@ static rt_err_t nu_rtc_is_date_valid(const time_t t)
 
     /* check the date is supported by rtc. */
     if ((t > t_upper) || (t < t_lower))
-        return -(RT_EINVAL);
+        return -RT_EINVAL;
 
     return RT_EOK;
 }
@@ -177,6 +199,7 @@ static rt_err_t nu_rtc_control(rt_device_t dev, int cmd, void *args)
     struct tm tm_out, tm_in;
     time_t *time;
     S_RTC_TIME_DATA_T hw_time = {0};
+    rt_err_t ret = RT_EOK;
 
 #if defined(RT_USING_ALARM)
     struct rt_rtc_wkalarm *wkalarm;
@@ -184,7 +207,9 @@ static rt_err_t nu_rtc_control(rt_device_t dev, int cmd, void *args)
 #endif
 
     if ((dev == NULL) || (args == NULL))
-        return -(RT_EINVAL);
+        return -RT_EINVAL;
+
+    rt_mutex_take(&s_rtc_lock, RT_WAITING_FOREVER);
 
     switch (cmd)
     {
@@ -193,7 +218,10 @@ static rt_err_t nu_rtc_control(rt_device_t dev, int cmd, void *args)
         time = (time_t *)args;
 
         if (RTC_Read(RTC_CURRENT_TIME, &hw_time) != E_RTC_SUCCESS)
-            return -(RT_ERROR);
+        {
+            ret = -RT_ERROR;
+            break;
+        }
 
         tm_out.tm_year = CONV_TO_TM_YEAR(hw_time.u32Year);
         tm_out.tm_mon = CONV_TO_TM_MON(hw_time.u32cMonth);
@@ -211,7 +239,10 @@ static rt_err_t nu_rtc_control(rt_device_t dev, int cmd, void *args)
         time = (time_t *) args;
 
         if (nu_rtc_is_date_valid(*time) != RT_EOK)
-            return -(RT_ERROR);
+        {
+            ret = -RT_EINVAL;
+            break;
+        }
 
         gmtime_r(time, &tm_in);
         hw_time.u32Year = CONV_FROM_TM_YEAR(tm_in.tm_year);
@@ -225,7 +256,9 @@ static rt_err_t nu_rtc_control(rt_device_t dev, int cmd, void *args)
         hw_time.u8cAmPm = 0;
 
         if (RTC_Write(RTC_CURRENT_TIME, &hw_time) != E_RTC_SUCCESS)
-            return -(RT_ERROR);
+        {
+            ret = -RT_ERROR;
+        }
 
         break;
 
@@ -234,7 +267,10 @@ static rt_err_t nu_rtc_control(rt_device_t dev, int cmd, void *args)
 
         wkalarm = (struct rt_rtc_wkalarm *) args;
         if (RTC_Read(RTC_ALARM_TIME, &hw_alarm) != E_RTC_SUCCESS)
-            return -(RT_ERROR);
+        {
+            ret = -RT_ERROR;
+            break;
+        }
 
         wkalarm->tm_hour = hw_alarm.u32cHour;
         wkalarm->tm_min = hw_alarm.u32cMinute;
@@ -245,29 +281,47 @@ static rt_err_t nu_rtc_control(rt_device_t dev, int cmd, void *args)
 
         wkalarm = (struct rt_rtc_wkalarm *) args;
 
-        /* Readback current ALARM time from RTC register for avoiding wrong parameter when next RTC_Write. */
-        if (RTC_Read(RTC_CURRENT_TIME, &hw_alarm) != E_RTC_SUCCESS)
-            return -(RT_ERROR);
+        if (wkalarm->enable)
+        {
+            /* Readback current time from RTC register for valid date fields. */
+            if (RTC_Read(RTC_CURRENT_TIME, &hw_alarm) != E_RTC_SUCCESS)
+            {
+                ret = -RT_ERROR;
+                break;
+            }
 
-        hw_alarm.u32AlarmMaskHour = 0;
-        hw_alarm.u32AlarmMaskMinute = 0;
-        hw_alarm.u32AlarmMaskSecond = 0;
+            hw_alarm.u32AlarmMaskHour = 0;
+            hw_alarm.u32AlarmMaskMinute = 0;
+            hw_alarm.u32AlarmMaskSecond = 0;
 
-        hw_alarm.u32cHour = wkalarm->tm_hour;
-        hw_alarm.u32cMinute = wkalarm->tm_min;
-        hw_alarm.u32cSecond = wkalarm->tm_sec;
+            hw_alarm.u32cHour = wkalarm->tm_hour;
+            hw_alarm.u32cMinute = wkalarm->tm_min;
+            hw_alarm.u32cSecond = wkalarm->tm_sec;
 
-        if (RTC_Write(RTC_ALARM_TIME, &hw_alarm) != E_RTC_SUCCESS)
-            return -(RT_ERROR);
+            if (RTC_Write(RTC_ALARM_TIME, &hw_alarm) != E_RTC_SUCCESS)
+            {
+                ret = -RT_ERROR;
+                break;
+            }
+            RTC_EnableInt(RTC_ALARM_INT);
+        }
+        else
+        {
+            RTC_DisableInt(RTC_ALARM_INT);
+            nu_rtc_alarm_reset();
+        }
 
         break;
+#endif
 
     default:
-        return -(RT_EINVAL);
-#endif
+        ret = -RT_EINVAL;
+        break;
     }
 
-    return RT_EOK;
+    rt_mutex_release(&s_rtc_lock);
+
+    return ret;
 }
 
 #if defined(RT_USING_ALARM)
@@ -289,4 +343,3 @@ static void nu_rtc_isr(int vector, void *param)
 
 }
 #endif
-

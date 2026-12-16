@@ -27,7 +27,9 @@ struct nu_adc
     E_SYS_IPRST rstidx;
     E_SYS_IPCLK clkidx;
     uint32_t chn_mask;
+    rt_bool_t is_opened;
     rt_sem_t m_psSem;
+    rt_mutex_t m_psLock;
 
 #if defined(BSP_USING_ADC_TOUCH)
     rt_touch_t psRtTouch;
@@ -84,6 +86,10 @@ static void nu_adc_isr(int vector, void *param)
     wkisr = adc->WKISR;
 
     adc->ISR = isr;
+    if (wkisr)
+    {
+        outpw(REG_ADC_WKISR, wkisr);
+    }
 
     while ((irqidx = nu_ctz(isr)) < eAdc_ISR_CNT)
     {
@@ -116,9 +122,10 @@ static rt_err_t _nu_adc_init(rt_device_t dev)
 {
     nu_adc_t psNuAdc = (nu_adc_t)dev;
 
-    /* Set ADC Engine Clock */
-    outpw(REG_CLK_DIVCTL7, inpw(REG_CLK_DIVCTL7) & ~((0x3 << 19) | (0x7 << 16) | (0xFFul << 24)));
-    outpw(REG_CLK_DIVCTL7, (0 << 19) | (0 << 16) | ((DEF_ADC_SRC_CLOCK_DIV - 1) << 24));
+    /* Set ADC Engine Clock (preserve low 16 bits of REG_CLK_DIVCTL7) */
+    outpw(REG_CLK_DIVCTL7,
+          (inpw(REG_CLK_DIVCTL7) & ~((0x3UL << 19) | (0x7UL << 16) | (0xFFUL << 24))) |
+          ((0UL << 19) | (0UL << 16) | ((DEF_ADC_SRC_CLOCK_DIV - 1UL) << 24)));
 
     /* Install interrupt service routine */
     rt_hw_interrupt_install(psNuAdc->irqn, nu_adc_isr, (void *)psNuAdc, psNuAdc->name);
@@ -151,11 +158,13 @@ static int32_t AdcMenuStartCallback(uint32_t status, uint32_t userData)
             /* Stop sampling procedure. */
             rt_timer_stop(g_sNuADC.psRtTouchMenuTimer);
 
-            /* Re-start pendown detection */
-            nu_adc_touch_detect(RT_TRUE);
+            /* Switch directly to PenDown mode without blocking delay in ISR */
+            ADC_DISABLE_INT(adc, ADC_IER_MIEN_Msk);
+            ADC_DETECT_PD_MODE(adc);
+            ADC_CLR_INT_FLAG(adc, adc->ISR);
+            ADC_ENABLE_INT(adc, ADC_IER_PEDEIEN_Msk);
 
             psNuAdc->bReset = 1;
-
             bDrop = RT_TRUE;
         }
         else
@@ -265,13 +274,14 @@ rt_err_t nu_adc_touch_enable(rt_touch_t psRtTouch)
     nu_adc_cb sNuAdcCb;
     ADC_T  *adc = psNuAdc->base;
 
-    /* Enable ADC to high speed mode */
-    adc->CONF = ADC_CONF_SPEED_Msk | ADC_CONF_REFSEL_Msk;
-
+    /* Enable ADC channels first so IP clock/reset completes before writing CONF */
     rt_adc_enable((rt_adc_device_t)psNuAdc, 4);  /* Channel number 4 */
     rt_adc_enable((rt_adc_device_t)psNuAdc, 5);  /* Channel number 5 */
     rt_adc_enable((rt_adc_device_t)psNuAdc, 6);  /* Channel number 6 */
     rt_adc_enable((rt_adc_device_t)psNuAdc, 7);  /* Channel number 7 */
+
+    /* Enable ADC to high speed mode */
+    adc->CONF |= ADC_CONF_SPEED_Msk | ADC_CONF_REFSEL_Msk;
 
     /* Register touch device. */
     psNuAdc->psRtTouch = psRtTouch;
@@ -289,8 +299,13 @@ rt_err_t nu_adc_touch_enable(rt_touch_t psRtTouch)
 rt_err_t nu_adc_touch_disable(void)
 {
     nu_adc_t psNuAdc = (nu_adc_t)&g_sNuADC;
+    ADC_T *adc = psNuAdc->base;
 
-    nu_adc_touch_detect(RT_FALSE);
+    rt_timer_stop(psNuAdc->psRtTouchMenuTimer);
+    ADC_DISABLE_INT(adc, ADC_IER_PEDEIEN_Msk | ADC_IER_MIEN_Msk);
+    psNuAdc->m_isr[eAdc_PEDEF].cbfunc = RT_NULL;
+    psNuAdc->psRtTouch = RT_NULL;
+    psNuAdc->bReset = 1;
 
     _nu_adc_control((rt_device_t)psNuAdc, T_OFF, RT_NULL);
     _nu_adc_control((rt_device_t)psNuAdc, Z_OFF, RT_NULL);
@@ -392,15 +407,15 @@ static rt_err_t _nu_adc_control(rt_device_t dev, int cmd, void *args)
     }
     break;
 
-    case TAVG_ON:   /* Enable Touch Mean average for X and Y function */
+    case TAVG_ON:   /* Enable Touch Mean average for X and Y function (TMAVDIS = 0) */
     {
-        adc->CONF |= ADC_CONF_TMAVDIS_Msk;
+        adc->CONF &= ~ADC_CONF_TMAVDIS_Msk;
     }
     break;
 
-    case TAVG_OFF:   /* Disable Touch Mean average for X and Y function */
+    case TAVG_OFF:   /* Disable Touch Mean average for X and Y function (TMAVDIS = 1) */
     {
-        adc->CONF &= ~ADC_CONF_TMAVDIS_Msk;
+        adc->CONF |= ADC_CONF_TMAVDIS_Msk;
     }
     break;
 
@@ -419,15 +434,22 @@ static rt_err_t _nu_adc_control(rt_device_t dev, int cmd, void *args)
     }
     break;
 
-    case TZAVG_ON:   /* Enable Pressure Mean average for Z1 and Z2 function */
+    case TZAVG_ON:   /* Enable Pressure Mean average for Z1 and Z2 function (ZMAVDIS = 0) */
+    {
+        adc->CONF &= ~ADC_CONF_ZMAVDIS_Msk;
+    }
+    break;
+
+    case TZAVG_OFF:   /* Disable Pressure Mean average for Z1 and Z2 function (ZMAVDIS = 1) */
     {
         adc->CONF |= ADC_CONF_ZMAVDIS_Msk;
     }
     break;
 
-    case TZAVG_OFF:   /* Disable Pressure Mean average for Z1 and Z2 function */
+    case PEDEF_OFF:
     {
-        adc->CONF &= ~ADC_CONF_ZMAVDIS_Msk;
+        ADC_DISABLE_INT(adc, ADC_IER_PEDEIEN_Msk);
+        psNuAdc->m_isr[eAdc_PEDEF].cbfunc = RT_NULL;
     }
     break;
 
@@ -445,13 +467,13 @@ static rt_err_t _nu_adc_control(rt_device_t dev, int cmd, void *args)
 
     case SWITCH_CH:
     {
-        int chn = (int)args;
-        if (chn >= ADC_CH_NUM)
+        int chn = (int)(intptr_t)args;
+        if ((chn < 0) || (chn >= ADC_CH_NUM))
         {
             return ret;
         }
         adc->CONF &= ~ADC_CONF_CHSEL_Msk;
-        adc->CONF |= (chn << ADC_CONF_CHSEL_Pos);
+        adc->CONF |= ((uint32_t)chn << ADC_CONF_CHSEL_Pos);
     }
     break;
 
@@ -525,44 +547,51 @@ static rt_err_t nu_adc_enabled(struct rt_adc_device *device, rt_int8_t channel, 
     nu_adc_t psNuADC = (nu_adc_t)device;
     RT_ASSERT(device);
 
-    if (channel >= ADC_CH_NUM)
-        return -(RT_EINVAL);
+    if ((channel < 0) || (channel >= ADC_CH_NUM))
+        return -RT_EINVAL;
+
+    rt_mutex_take(psNuADC->m_psLock, RT_WAITING_FOREVER);
 
     if (enabled)
     {
-        psNuADC->chn_mask |= (1 << channel);
+        psNuADC->chn_mask |= (1UL << channel);
     }
     else
     {
-        psNuADC->chn_mask &= ~(1 << channel);
+        psNuADC->chn_mask &= ~(1UL << channel);
     }
 
-    if (psNuADC->chn_mask > 0 && ((rt_device_t)device)->ref_count == 0)
+    if ((psNuADC->chn_mask > 0U) && !psNuADC->is_opened)
     {
         _nu_adc_open((rt_device_t)device, 0);
-        ((rt_device_t)device)->ref_count = 1;
+        psNuADC->is_opened = RT_TRUE;
     }
-    else if ((psNuADC->chn_mask == 0) && ((rt_device_t)device)->ref_count == 1)
+    else if ((psNuADC->chn_mask == 0U) && psNuADC->is_opened)
     {
         _nu_adc_close((rt_device_t)device);
-        ((rt_device_t)device)->ref_count = 0;
+        psNuADC->is_opened = RT_FALSE;
     }
+
+    rt_mutex_release(psNuADC->m_psLock);
     return RT_EOK;
 }
 
 static rt_err_t nu_adc_convert(struct rt_adc_device *device, rt_int8_t channel, rt_uint32_t *value)
 {
     rt_err_t ret = RT_EOK;
+    nu_adc_t psNuADC = (nu_adc_t)device;
 
     RT_ASSERT(device);
     RT_ASSERT(value);
 
-    if (channel >= ADC_CH_NUM)
+    if ((channel < 0) || (channel >= ADC_CH_NUM))
     {
-        ret = -RT_EINVAL;
-        goto exit_nu_adc_convert;
+        return -RT_EINVAL;
     }
-    else if ((ret = _nu_adc_control((rt_device_t)device, SWITCH_CH, (void *)(intptr_t)channel)) != RT_EOK)
+
+    rt_mutex_take(psNuADC->m_psLock, RT_WAITING_FOREVER);
+
+    if ((ret = _nu_adc_control((rt_device_t)device, SWITCH_CH, (void *)(intptr_t)channel)) != RT_EOK)
     {
         goto exit_nu_adc_convert;
     }
@@ -572,6 +601,7 @@ static rt_err_t nu_adc_convert(struct rt_adc_device *device, rt_int8_t channel, 
     }
 
 exit_nu_adc_convert:
+    rt_mutex_release(psNuADC->m_psLock);
 
     return ret;
 }
@@ -581,31 +611,35 @@ int rt_hw_adc_init(void)
     rt_err_t result;
     rt_device_t psDev = &g_sNuADC.dev.parent;
 
+    rt_memset(&g_sNuADC.m_isr, 0, sizeof(g_sNuADC.m_isr));
+    rt_memset(&g_sNuADC.m_wkisr, 0, sizeof(g_sNuADC.m_wkisr));
+
+    g_sNuADC.m_isr[eAdc_MF].cbfunc = AdcMenuStartCallback;
+    g_sNuADC.m_isr[eAdc_MF].private_data = (uint32_t)&g_sNuADC;
+
+    g_sNuADC.m_psSem = rt_sem_create("adc_mst_sem", 0, RT_IPC_FLAG_FIFO);
+    RT_ASSERT(g_sNuADC.m_psSem);
+
+    g_sNuADC.m_psLock = rt_mutex_create("adc_lock", RT_IPC_FLAG_PRIO);
+    RT_ASSERT(g_sNuADC.m_psLock);
+
     result = rt_hw_adc_register(&g_sNuADC.dev, g_sNuADC.name, &nu_adc_ops, &g_sNuADC);
     RT_ASSERT(result == RT_EOK);
 
     result = _nu_adc_init(psDev);
     RT_ASSERT(result == RT_EOK);
 
-    g_sNuADC.m_psSem = rt_sem_create("adc_mst_sem", 0, RT_IPC_FLAG_FIFO);
-    RT_ASSERT(g_sNuADC.m_psSem);
-
 #if defined(BSP_USING_ADC_TOUCH)
     g_sNuADC.m_pmqTouchXYZ = rt_mq_create("ADC_TOUCH_XYZ", sizeof(struct nu_adc_touch_data), TOUCH_MQ_LENGTH, RT_IPC_FLAG_FIFO);
     RT_ASSERT(g_sNuADC.m_pmqTouchXYZ);
 
-    g_sNuADC.psRtTouchMenuTimer = rt_timer_create("touch_smpl_tmr", nu_adc_touch_smpl, (void *)&g_sNuADC, DEF_ADC_TOUCH_SMPL_TICK, RT_TIMER_FLAG_PERIODIC);
+    g_sNuADC.psRtTouchMenuTimer = rt_timer_create("touch_smpl_tmr", nu_adc_touch_smpl, (void *)&g_sNuADC,
+                                                  DEF_ADC_TOUCH_SMPL_TICK, RT_TIMER_FLAG_PERIODIC | RT_TIMER_FLAG_SOFT_TIMER);
     RT_ASSERT(g_sNuADC.psRtTouchMenuTimer);
 
     result = rt_hw_adc_touch_init();
     RT_ASSERT(result == RT_EOK);
 #endif
-
-    rt_memset(&g_sNuADC.m_isr, 0, sizeof(g_sNuADC.m_isr));
-    rt_memset(&g_sNuADC.m_wkisr, 0, sizeof(g_sNuADC.m_wkisr));
-
-    g_sNuADC.m_isr[eAdc_MF].cbfunc = AdcMenuStartCallback;
-    g_sNuADC.m_isr[eAdc_MF].private_data = (uint32_t)&g_sNuADC;
 
     return (int)result;
 }

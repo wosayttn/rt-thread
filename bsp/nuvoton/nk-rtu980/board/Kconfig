@@ -24,14 +24,6 @@ menu "Hardware Drivers Config"
             select BSP_USING_QSPI0
             default y
 
-        config BOARD_USING_USB0_DEVICE_HOST
-            select BSP_USING_USBH
-            select BSP_USING_USBD
-            bool "Enable USB0 Device/Host"
-            help
-                Choose this option if you need USB device or host function mode.
-                    If you need USB host, please remember short to ground on JP1 jumper.
-
     endmenu
 
     menu "Board extended module drivers"

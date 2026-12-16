@@ -52,7 +52,7 @@ typedef enum
 
 typedef DSCT_T *nu_pdma_desc_t;
 
-typedef void (*nu_pdma_cb_handler_t)(void *, uint32_t);
+typedef void (*nu_pdma_cb_handler_t)(void *, rt_uint32_t);
 
 typedef enum
 {
@@ -66,11 +66,11 @@ typedef struct
 {
     union
     {
-        uint32_t u32ChID;
+        rt_uint32_t u32ChID;
         struct
         {
-            uint32_t u16ChnIdx : 16;
-            uint32_t u16ModIdx : 16;
+            rt_uint32_t u16ChnIdx : 16;
+            rt_uint32_t u16ModIdx : 16;
 
 #define NU_PDMA_CHN_IDX_Pos    (0)
 #define NU_PDMA_CHN_IDX_Msk    (0xFFFF<<NU_PDMA_CHN_IDX_Pos)
@@ -81,41 +81,41 @@ typedef struct
     };
 } pdma_chid_t;
 
-#define NU_PDMA_SET_REQ_SRC_ID(idx, x)    ((idx << NU_PDMA_IDX_Pos) | x)
-#define NU_PDMA_GET_REQ_SRC_ID(idx_x)     (idx_x & 0xFFFF)
+#define NU_PDMA_SET_REQ_SRC_ID(idx, x)    ((((rt_uint32_t)(idx)) << NU_PDMA_IDX_Pos) | ((rt_uint32_t)(x)))
+#define NU_PDMA_GET_REQ_SRC_ID(idx_x)     (((rt_uint32_t)(idx_x)) & 0xFFFFU)
 #define NU_PDMA_GET_CHN_ID                NU_PDMA_GET_REQ_SRC_ID
-#define NU_PDMA_GET_IDX(idx_x)            ((idx_x & NU_PDMA_IDX_Msk) >> NU_PDMA_IDX_Pos)
+#define NU_PDMA_GET_IDX(idx_x)            ((((rt_uint32_t)(idx_x)) & NU_PDMA_IDX_Msk) >> NU_PDMA_IDX_Pos)
 
 struct nu_pdma_chn_cb
 {
     nu_pdma_cbtype_t       m_eCBType;
     nu_pdma_cb_handler_t   m_pfnCBHandler;
     void                  *m_pvUserData;
-    uint32_t               m_u32Reserved;
+    rt_uint32_t               m_u32Reserved;
 };
 typedef struct nu_pdma_chn_cb *nu_pdma_chn_cb_t;
 
-int nu_pdma_channel_allocate(int32_t i32PeripType);
+int nu_pdma_channel_allocate(rt_int32_t i32PeripType);
 rt_err_t nu_pdma_channel_free(int i32ChannID);
 rt_err_t nu_pdma_callback_register(int i32ChannID, nu_pdma_chn_cb_t psChnCb);
-rt_err_t nu_pdma_transfer(int i32ChannID, uint32_t u32DataWidth, uint32_t u32AddrSrc, uint32_t u32AddrDst, uint32_t i32TransferCnt, uint32_t u32IdleTimeout_us);
-int nu_pdma_transferred_byte_get(int32_t i32ChannID, int32_t i32TriggerByteLen);
+rt_err_t nu_pdma_transfer(int i32ChannID, rt_uint32_t u32DataWidth, rt_uint32_t u32AddrSrc, rt_uint32_t u32AddrDst, rt_uint32_t i32TransferCnt, rt_uint32_t u32IdleTimeout_us);
+int nu_pdma_transferred_byte_get(rt_int32_t i32ChannID, rt_int32_t i32TriggerByteLen);
 void nu_pdma_channel_terminate(int i32ChannID);
 nu_pdma_memctrl_t nu_pdma_channel_memctrl_get(int i32ChannID);
 rt_err_t nu_pdma_channel_memctrl_set(int i32ChannID, nu_pdma_memctrl_t eMemCtrl);
 
 nu_pdma_cb_handler_t nu_pdma_callback_hijack(int i32ChannID, nu_pdma_cbtype_t eCBType, nu_pdma_chn_cb_t psChnCb_Hijack);
-rt_err_t nu_pdma_filtering_set(int i32ChannID, uint32_t u32EventFilter);
-uint32_t nu_pdma_filtering_get(int i32ChannID);
+rt_err_t nu_pdma_filtering_set(int i32ChannID, rt_uint32_t u32EventFilter);
+rt_uint32_t nu_pdma_filtering_get(int i32ChannID);
 
 // For scatter-gather DMA
-rt_err_t nu_pdma_desc_setup(int i32ChannID, nu_pdma_desc_t dma_desc, uint32_t u32DataWidth, uint32_t u32AddrSrc, uint32_t u32AddrDst, int32_t TransferCnt, nu_pdma_desc_t next, uint32_t u32BeSilent);
-rt_err_t nu_pdma_sg_transfer(int i32ChannID, nu_pdma_desc_t head, uint32_t u32IdleTimeout_us);
+rt_err_t nu_pdma_desc_setup(int i32ChannID, nu_pdma_desc_t dma_desc, rt_uint32_t u32DataWidth, rt_uint32_t u32AddrSrc, rt_uint32_t u32AddrDst, rt_int32_t TransferCnt, nu_pdma_desc_t next, rt_uint32_t u32BeSilent);
+rt_err_t nu_pdma_sg_transfer(int i32ChannID, nu_pdma_desc_t head, rt_uint32_t u32IdleTimeout_us);
 rt_err_t nu_pdma_sgtbls_allocate(int i32ChannID, nu_pdma_desc_t *ppsSgtbls, int num);
 void nu_pdma_sgtbls_free(int i32ChannID, nu_pdma_desc_t *ppsSgtbls, int num);
 
 // For memory actor
 void *nu_pdma_memcpy(void *dest, void *src, unsigned int count);
-rt_size_t nu_pdma_mempush(void *dest, void *src, uint32_t data_width, unsigned int transfer_count);
+rt_size_t nu_pdma_mempush(void *dest, void *src, rt_uint32_t data_width, unsigned int transfer_count);
 
 #endif /* __DRV_PDMA_H__ */

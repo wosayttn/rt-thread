@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <stdio.h>
 #include "drv_sys.h"
 
 /* Defines / Macros ----------------------------------------------------------*/
@@ -23,34 +24,28 @@ extern rt_atomic_t rt_interrupt_nest;
 rt_uint32_t rt_interrupt_from_thread, rt_interrupt_to_thread;
 rt_uint32_t rt_thread_switch_interrupt_flag;
 
-struct rt_irq_desc irq_desc[SYS_MAX_INT_SOURCE + 1];
+static struct rt_irq_desc irq_desc[SYS_MAX_INT_SOURCE + 1];
 
-void rt_hw_interrupt_dummy_handler(int vector, void *param)
+static void rt_hw_interrupt_dummy_handler(int vector, void *param)
 {
-    LOG_E("Unhandled interrupt %d occurred!!!", vector);
-
+    RT_UNUSED(vector);
+    RT_UNUSED(param);
     RT_ASSERT(0);
 }
 
 rt_uint32_t rt_hw_interrupt_get_active(rt_uint32_t fiq_irq)
 {
-    rt_uint32_t   active = 0;
-#if 0
-    rt_uint32_t volatile _mIPER, _mISNR;
+    rt_uint32_t active;
 
-    _mIPER = (inpw(REG_AIC_IPER) >> 2) & 0x3f;
-    _mISNR = inpw(REG_AIC_ISNR);
-    if ((_mISNR != 0) && (_mIPER == _mISNR))
-        active = _mISNR;
-
-#else
     if (fiq_irq != INT_FIQ)
     {
         active = inpw(REG_AIC_IRQNUM);
     }
     else
+    {
         active = inpw(REG_AIC_FIQNUM);
-#endif
+    }
+
     return active;
 }
 
@@ -85,17 +80,23 @@ void rt_interrupt_dispatch(rt_uint32_t fiq_irq)
     /* get irq number */
     irq = rt_hw_interrupt_get_active(fiq_irq);
 
-    /* get interrupt service routine */
-    isr_func = irq_desc[irq].handler;
-    param = irq_desc[irq].param;
+    if (irq >= SYS_MIN_INT_SOURCE && irq <= SYS_MAX_INT_SOURCE)
+    {
+        /* get interrupt service routine */
+        isr_func = irq_desc[irq].handler;
+        param = irq_desc[irq].param;
 
-    /* turn to interrupt service routine */
-    isr_func(irq, param);
+        if (isr_func != RT_NULL)
+        {
+            /* turn to interrupt service routine */
+            isr_func(irq, param);
+        }
+#ifdef RT_USING_INTERRUPT_INFO
+        irq_desc[irq].counter++;
+#endif
+    }
 
     rt_hw_interrupt_ack(fiq_irq, irq);
-#ifdef RT_USING_INTERRUPT_INFO
-    irq_desc[irq].counter ++;
-#endif
 }
 
 void rt_hw_interrupt_init(void)
@@ -119,7 +120,7 @@ rt_isr_handler_t rt_hw_interrupt_install(int vector, rt_isr_handler_t handler, v
 {
     rt_isr_handler_t    old_handler = RT_NULL;
 
-    if (vector > SYS_MAX_INT_SOURCE)
+    if ((vector < SYS_MIN_INT_SOURCE) || (vector > SYS_MAX_INT_SOURCE))
         return RT_NULL;
 
     /* Set default priority IRQ_LEVEL_7 */
@@ -142,11 +143,17 @@ rt_isr_handler_t rt_hw_interrupt_install(int vector, rt_isr_handler_t handler, v
 /* Disable interrupt */
 void rt_hw_interrupt_mask(int vector)
 {
+    if ((vector < SYS_MIN_INT_SOURCE) || (vector > SYS_MAX_INT_SOURCE))
+        return;
+
     sysDisableInterrupt((IRQn_Type)vector);
 }
 
 void rt_hw_interrupt_umask(int vector)
 {
+    if ((vector < SYS_MIN_INT_SOURCE) || (vector > SYS_MAX_INT_SOURCE))
+        return;
+
     sysEnableInterrupt((IRQn_Type)vector);
 }
 
@@ -172,17 +179,19 @@ void rt_hw_interrupt_set_type(int vector, int type)
 
 static void nu_sys_any_go(void)
 {
-#if defined(__CC_ARM)
+#if defined(__ARMCC_VERSION)
     extern uint32_t Entry_Point;
     volatile uint32_t *pu32EPAddr = &Entry_Point;
-#elif defined( __GNUC__ )
+#elif defined(__GNUC__)
     extern uint32_t system_vectors;
     volatile uint32_t *pu32EPAddr = &system_vectors;
+#else
+    return;
 #endif
     /*
-        Copy all arm926ejs exception entries function address to 0x0 from Entry_Point.
-    */
-    volatile uint32_t *pu32ExcepAddr = 0x0;
+     * Copy all arm926ejs exception entries function address to 0x0 from Entry_Point.
+     */
+    volatile uint32_t *pu32ExcepAddr = (volatile uint32_t *)0x0;
 
     if (pu32ExcepAddr == pu32EPAddr)
         return;
@@ -191,6 +200,14 @@ static void nu_sys_any_go(void)
     {
         pu32ExcepAddr[i] = pu32EPAddr[i];
     }
+
+#if defined(__GNUC__)
+    {
+        rt_uint32_t zero = 0;
+        /* Invalidate I-Cache after patching exception vector table at 0x0. */
+        __asm__ volatile ("mcr p15, 0, %0, c7, c5, 0" : : "r" (zero) : "memory");
+    }
+#endif
 }
 
 void rt_low_level_init(void)
@@ -253,25 +270,25 @@ void nu_sys_ip_reset(E_SYS_IPRST eIPRstIdx)
 {
     uint32_t volatile u32IPRSTRegAddr;
     uint32_t u32IPRSTRegBit;
-    rt_uint32_t level;
+    rt_base_t level;
 
-    if (eIPRstIdx >= SYS_IPRST_CNT)
+    if ((int)eIPRstIdx < 0 || eIPRstIdx >= SYS_IPRST_CNT)
         return;
 
-    u32IPRSTRegAddr = REG_SYS_AHBIPRST + (4ul * (eIPRstIdx / 32));
-    u32IPRSTRegBit  = eIPRstIdx % 32;
+    u32IPRSTRegAddr = REG_SYS_AHBIPRST + (4UL * ((uint32_t)eIPRstIdx / 32U));
+    u32IPRSTRegBit  = (uint32_t)eIPRstIdx % 32U;
 
     /* Enter critical section */
     level = rt_hw_interrupt_disable();
 
     /* Enable IP reset */
-    outpw(u32IPRSTRegAddr, inpw(u32IPRSTRegAddr) | (1 << u32IPRSTRegBit));
+    outpw(u32IPRSTRegAddr, inpw(u32IPRSTRegAddr) | (1UL << u32IPRSTRegBit));
 
     /* Disable IP reset */
-    outpw(u32IPRSTRegAddr, inpw(u32IPRSTRegAddr) & ~(1 << u32IPRSTRegBit));
+    outpw(u32IPRSTRegAddr, inpw(u32IPRSTRegAddr) & ~(1UL << u32IPRSTRegBit));
 
     /* Wait it done. */
-    while (inpw(u32IPRSTRegAddr) & (1 << u32IPRSTRegBit)) {}
+    while (inpw(u32IPRSTRegAddr) & (1UL << u32IPRSTRegBit)) {}
 
     /* Leave critical section */
     rt_hw_interrupt_enable(level);
@@ -281,13 +298,13 @@ static void _nu_sys_ipclk(E_SYS_IPCLK eIPClkIdx, uint32_t bEnable)
 {
     uint32_t volatile u32IPCLKRegAddr;
     uint32_t u32IPCLKRegBit;
-    rt_uint32_t level;
+    rt_base_t level;
 
-    if (eIPClkIdx >= SYS_IPCLK_CNT)
+    if ((int)eIPClkIdx < 0 || eIPClkIdx >= SYS_IPCLK_CNT)
         return;
 
-    u32IPCLKRegAddr = REG_CLK_HCLKEN + (4ul * (eIPClkIdx / 32));
-    u32IPCLKRegBit  = eIPClkIdx % 32;
+    u32IPCLKRegAddr = REG_CLK_HCLKEN + (4UL * ((uint32_t)eIPClkIdx / 32U));
+    u32IPCLKRegBit  = (uint32_t)eIPClkIdx % 32U;
 
     /* Enter critical section */
     level = rt_hw_interrupt_disable();
@@ -295,12 +312,12 @@ static void _nu_sys_ipclk(E_SYS_IPCLK eIPClkIdx, uint32_t bEnable)
     if (bEnable)
     {
         /* Enable IP CLK */
-        outpw(u32IPCLKRegAddr, inpw(u32IPCLKRegAddr) | (1 << u32IPCLKRegBit));
+        outpw(u32IPCLKRegAddr, inpw(u32IPCLKRegAddr) | (1UL << u32IPCLKRegBit));
     }
     else
     {
         /* Disable IP CLK */
-        outpw(u32IPCLKRegAddr, inpw(u32IPCLKRegAddr) & ~(1 << u32IPCLKRegBit));
+        outpw(u32IPCLKRegAddr, inpw(u32IPCLKRegAddr) & ~(1UL << u32IPCLKRegBit));
     }
 
     /* Leave critical section */
@@ -334,21 +351,21 @@ E_SYS_USB0_ID nu_sys_usb0_role(void)
 #include <finsh.h>
 
 #ifdef FINSH_USING_MSH
-int cmd_reset(int argc, char **argv)
+static int cmd_reset(int argc, char **argv)
 {
     rt_hw_cpu_reset();
     return 0;
 }
 MSH_CMD_EXPORT_ALIAS(cmd_reset, reset, restart the system);
 
-int cmd_shutdown(int argc, char **argv)
+static int cmd_shutdown(int argc, char **argv)
 {
     rt_hw_cpu_shutdown();
     return 0;
 }
 MSH_CMD_EXPORT_ALIAS(cmd_shutdown, shutdown, shutdown the system);
 
-int nu_clocks(int argc, char **argv)
+static int nu_clocks(int argc, char **argv)
 {
     rt_kprintf("SYS_UPLL = %d MHz\n", sysGetClock(SYS_UPLL));
     rt_kprintf("SYS_APLL = %d MHz\n", sysGetClock(SYS_APLL));
@@ -376,7 +393,7 @@ int nu_clocks(int argc, char **argv)
 MSH_CMD_EXPORT(nu_clocks, Get all system clocks);
 
 #ifdef RT_USING_INTERRUPT_INFO
-int list_interrupt(int argc, char **argv)
+static int list_interrupt(int argc, char **argv)
 {
     int i;
 
@@ -393,19 +410,9 @@ int list_interrupt(int argc, char **argv)
 MSH_CMD_EXPORT(list_interrupt, list registered interrupts);
 #endif
 
-void devmem(int argc, char *argv[])
+static int devmem(int argc, char *argv[])
 {
-    /**
-     * @brief  This function may interact with critical system registers. Use with caution.
-     *
-     * @details
-     * This function has the potential to access and modify important system registers
-     * as part of its operation. Ensure proper validation and system state checks
-     * before calling this function. Improper or careless usage may lead to system
-     * instability or unintended behavior.
-    */
-
-    volatile unsigned int u32Addr;
+    unsigned int u32Addr;
     unsigned int value = 0, mode = 0;
 
     if (argc < 2 || argc > 3)
@@ -417,42 +424,33 @@ void devmem(int argc, char *argv[])
     {
         if (sscanf(argv[2], "0x%x", &value) != 1)
             goto exit_devmem;
-        mode = 1; //Write
+        mode = 1; /* Write */
     }
 
     if (sscanf(argv[1], "0x%x", &u32Addr) != 1)
         goto exit_devmem;
-    else if (u32Addr & (4 - 1))
+    else if (u32Addr & (4U - 1U))
         goto exit_devmem;
 
     if (mode)
     {
         *((volatile uint32_t *)u32Addr) = value;
     }
-    LOG_I("0x%08x\n", *((volatile uint32_t *)u32Addr));
+    LOG_I("0x%08x", *((volatile uint32_t *)u32Addr));
 
-    return;
+    return 0;
 exit_devmem:
     rt_kprintf("Read: devmem <physical address in hex>\n");
     rt_kprintf("Write: devmem <physical address in hex> <value in hex format>\n");
-    return;
+    return -1;
 }
 MSH_CMD_EXPORT(devmem, dump device registers);
 
-void devmem2(int argc, char *argv[])
+static int devmem2(int argc, char *argv[])
 {
-    /**
-     * @brief  This function may interact with critical system registers. Use with caution.
-     *
-     * @details
-     * This function has the potential to access and modify important system registers
-     * as part of its operation. Ensure proper validation and system state checks
-     * before calling this function. Improper or careless usage may lead to system
-     * instability or unintended behavior.
-    */
-
-    volatile unsigned int u32Addr;
-    unsigned int value = 0, word_count = 1;
+    unsigned int u32Addr;
+    int value = 1;
+    unsigned int i, word_count = 1;
 
     if (argc < 2 || argc > 3)
     {
@@ -461,29 +459,38 @@ void devmem2(int argc, char *argv[])
 
     if (argc == 3)
     {
-        if (sscanf(argv[2], "%d", &value) != 1)
+        if (sscanf(argv[2], "%d", &value) != 1 || value <= 0)
             goto exit_devmem;
-        word_count = value;
+        word_count = (unsigned int)value;
     }
 
     if (sscanf(argv[1], "0x%x", &u32Addr) != 1)
         goto exit_devmem;
-    else if (u32Addr & (4 - 1))
+    else if (u32Addr & (4U - 1U))
         goto exit_devmem;
 
-    if (word_count > 0)
+    for (i = 0; i < word_count; i++)
     {
-        LOG_HEX("devmem", 16, (void *)u32Addr, word_count * sizeof(rt_base_t));
+        if ((i % 4U) == 0U)
+        {
+            rt_kprintf("0x%08x:", u32Addr + (i * 4U));
+        }
+        rt_kprintf(" %08x", *((volatile uint32_t *)(u32Addr + (i * 4U))));
+        if (((i % 4U) == 3U) || (i + 1U == word_count))
+        {
+            rt_kprintf("\n");
+        }
     }
 
-    return;
+    return 0;
 
 exit_devmem:
     rt_kprintf("devmem2: <physical address in hex> <count in dec>\n");
-    return;
+    return -1;
 }
 MSH_CMD_EXPORT(devmem2, dump device registers);
 
 #endif
 
 #endif
+

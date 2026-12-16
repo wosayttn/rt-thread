@@ -71,7 +71,7 @@ static rt_ssize_t nu_qspi_bus_xfer(struct rt_spi_device *device, struct rt_spi_m
 static int nu_qspi_register_bus(struct nu_spi *qspi_bus, const char *name);
 
 /* Static Variables ----------------------------------------------------------*/
-static struct rt_spi_ops nu_qspi_poll_ops =
+static const struct rt_spi_ops nu_qspi_poll_ops =
 {
     .configure = nu_qspi_bus_configure,
     .xfer      = nu_qspi_bus_xfer,
@@ -93,9 +93,9 @@ static struct nu_spi nu_qspi_arr [] =
   * @param[in] qspi       Pointer to QSPI module.
   * @return The current data width of the QSPI module.
   */
-static uint32_t QSPI_GetDataWidth(QSPI_T *qspi)
+static rt_uint32_t QSPI_GetDataWidth(QSPI_T *qspi)
 {
-    uint32_t u32RegWidth = (qspi->CTL & QSPI_CTL_DWIDTH_Msk) >> QSPI_CTL_DWIDTH_Pos;
+    rt_uint32_t u32RegWidth = (qspi->CTL & QSPI_CTL_DWIDTH_Msk) >> QSPI_CTL_DWIDTH_Pos;
 
     if (u32RegWidth == 0UL)
     {
@@ -105,11 +105,34 @@ static uint32_t QSPI_GetDataWidth(QSPI_T *qspi)
     return u32RegWidth;
 }
 
+static void nu_qspi_cs_set(struct rt_spi_device *device, QSPI_T *qspi_base, rt_uint8_t mode, rt_bool_t active)
+{
+    rt_bool_t high = (mode & RT_SPI_CS_HIGH) ? active : !active;
+
+    if (device->cs_pin != PIN_NONE)
+    {
+        rt_pin_write(device->cs_pin, high ? PIN_HIGH : PIN_LOW);
+    }
+    else if (device->parent.user_data != RT_NULL)
+    {
+        rt_pin_write(*((rt_base_t *)device->parent.user_data), high ? PIN_HIGH : PIN_LOW);
+    }
+    else if (high)
+    {
+        QSPI_SET_SS_HIGH(qspi_base);
+    }
+    else
+    {
+        QSPI_SET_SS_LOW(qspi_base);
+    }
+}
+
 static rt_err_t nu_qspi_bus_configure(struct rt_spi_device *device,
                                       struct rt_spi_configuration *configuration)
 {
     struct nu_spi *spi_bus;
     struct rt_qspi_configuration *qspi_cfg;
+    struct rt_spi_configuration *cfg;
     rt_uint32_t u32SPIMode;
     rt_uint32_t u32BusClock;
     rt_err_t ret = RT_EOK;
@@ -119,10 +142,10 @@ static rt_err_t nu_qspi_bus_configure(struct rt_spi_device *device,
 
     spi_bus = (struct nu_spi *) device->bus;
 
-    /* rt_qspi_configure() stores settings in rt_qspi_device.config.parent, while
-       rt_spi_configure() stores them in the passed configuration parameter. */
+    /* rt_spi_configure() passes non-zero data_width in configuration, while
+       rt_qspi_configure() stores settings in rt_qspi_device.config.parent. */
     qspi_cfg = &((struct rt_qspi_device *)device)->config;
-    struct rt_spi_configuration *cfg = (qspi_cfg->parent.data_width != 0) ? &qspi_cfg->parent : configuration;
+    cfg = (configuration->data_width != 0) ? configuration : &qspi_cfg->parent;
 
     /* Check mode */
     switch (cfg->mode & RT_SPI_MODE_3)
@@ -160,16 +183,7 @@ static rt_err_t nu_qspi_bus_configure(struct rt_spi_device *device,
 
     QSPI_Open((QSPI_T *)spi_bus->m_module.base, SPI_MASTER, u32SPIMode, cfg->data_width, u32BusClock);
 
-    if (cfg->mode & RT_SPI_CS_HIGH)
-    {
-        /* Set CS pin to LOW */
-        SPI_SET_SS_LOW((SPI_T *)spi_bus->m_module.base);
-    }
-    else
-    {
-        /* Set CS pin to HIGH */
-         SPI_SET_SS_HIGH((SPI_T *)spi_bus->m_module.base);
-    }
+    nu_qspi_cs_set(device, (QSPI_T *)spi_bus->m_module.base, cfg->mode, RT_FALSE);
 
     if (cfg->mode & RT_SPI_MSB)
     {
@@ -239,6 +253,35 @@ static int nu_qspi_mode_config(struct nu_spi *qspi_bus, rt_uint8_t *tx, rt_uint8
     return qspi_lines;
 }
 
+static rt_uint8_t nu_qspi_send_be_field(struct nu_spi *qspi_bus, rt_uint32_t content, rt_uint8_t size_bits, rt_uint8_t qspi_lines)
+{
+    rt_uint32_t reversed = 0;
+    rt_uint32_t num_bytes = size_bits / 8U;
+
+    switch (num_bytes)
+    {
+    case 1:
+        reversed = (content & 0xffU);
+        break;
+    case 2:
+        nu_set16_be((rt_uint8_t *)&reversed, content);
+        break;
+    case 3:
+        nu_set24_be((rt_uint8_t *)&reversed, content);
+        break;
+    case 4:
+        nu_set32_be((rt_uint8_t *)&reversed, content);
+        break;
+    default:
+        return 1;
+    }
+
+    nu_qspi_mode_config(qspi_bus, (rt_uint8_t *)&reversed, RT_NULL, qspi_lines);
+    nu_spi_transfer(qspi_bus, (rt_uint8_t *)&reversed, RT_NULL, num_bytes, 1);
+
+    return qspi_lines;
+}
+
 static rt_ssize_t nu_qspi_bus_xfer(struct rt_spi_device *device, struct rt_spi_message *message)
 {
     struct nu_spi *qspi_bus;
@@ -257,111 +300,55 @@ static rt_ssize_t nu_qspi_bus_xfer(struct rt_spi_device *device, struct rt_spi_m
     qspi_configuration = &((struct rt_qspi_device *)device)->config;
 
     bytes_per_word = QSPI_GetDataWidth(qspi_base) / 8;
+    if ((bytes_per_word == 0) || ((message->length > 0) && ((message->length % bytes_per_word) != 0)))
+    {
+        LOG_E("%s: invalid payload length %d (bpw=%d).", qspi_bus->m_module.name, message->length, bytes_per_word);
+        return 0;
+    }
 
     if (message->cs_take && !(qspi_configuration->parent.mode & RT_SPI_NO_CS))
     {
-        if (qspi_configuration->parent.mode & RT_SPI_CS_HIGH)
-        {
-            QSPI_SET_SS_HIGH(qspi_base);
-        }
-        else
-        {
-            QSPI_SET_SS_LOW(qspi_base);
-        }
+        nu_qspi_cs_set(device, qspi_base, qspi_configuration->parent.mode, RT_TRUE);
     }
 
     qspi_message = (struct rt_qspi_message *)message;
 
-    /* Command + Address + Dummy + Data */
-    /* Command stage */
-    if (qspi_message->instruction.content != 0)
+    /* Command + Address + Alternate + Dummy + Data */
+    if (qspi_message->instruction.qspi_lines != 0)
     {
-        u8last = nu_qspi_mode_config(qspi_bus, (rt_uint8_t *) &qspi_message->instruction.content, RT_NULL, qspi_message->instruction.qspi_lines);
-        nu_spi_transfer((struct nu_spi *)qspi_bus,
-                        (rt_uint8_t *) &qspi_message->instruction.content,
-                        RT_NULL,
-                        1,
-                        1);
+        u8last = nu_qspi_mode_config(qspi_bus, (rt_uint8_t *)&qspi_message->instruction.content, RT_NULL, qspi_message->instruction.qspi_lines);
+        nu_spi_transfer(qspi_bus, (rt_uint8_t *)&qspi_message->instruction.content, RT_NULL, 1, 1);
     }
-    if (qspi_message->address.size > 0)
+    if ((qspi_message->address.size > 0) && (qspi_message->address.size <= 32) &&
+        ((qspi_message->address.size % 8) == 0))
     {
-        rt_uint32_t u32ReversedAddr = 0;
-        rt_uint32_t u32AddrNumOfByte = qspi_message->address.size / 8;
-        switch (u32AddrNumOfByte)
-        {
-        case 1:
-            u32ReversedAddr = (qspi_message->address.content & 0xff);
-            break;
-        case 2:
-            nu_set16_be((rt_uint8_t *)&u32ReversedAddr, qspi_message->address.content);
-            break;
-        case 3:
-            nu_set24_be((rt_uint8_t *)&u32ReversedAddr, qspi_message->address.content);
-            break;
-        case 4:
-            nu_set32_be((rt_uint8_t *)&u32ReversedAddr, qspi_message->address.content);
-            break;
-        default:
-            RT_ASSERT(0);
-            break;
-        }
-        u8last = nu_qspi_mode_config(qspi_bus, (rt_uint8_t *)&u32ReversedAddr, RT_NULL, qspi_message->address.qspi_lines);
-        nu_spi_transfer((struct nu_spi *)qspi_bus,
-                        (rt_uint8_t *) &u32ReversedAddr,
-                        RT_NULL,
-                        u32AddrNumOfByte,
-                        1);
+        u8last = nu_qspi_send_be_field(qspi_bus, qspi_message->address.content, qspi_message->address.size, qspi_message->address.qspi_lines);
     }
-    if ((qspi_message->alternate_bytes.size > 0) && (qspi_message->alternate_bytes.size <= 4))
+    if ((qspi_message->alternate_bytes.size > 0) && (qspi_message->alternate_bytes.size <= 32) &&
+        ((qspi_message->alternate_bytes.size % 8) == 0))
     {
-        rt_uint32_t u32AlternateByte = 0;
-        rt_uint32_t u32NumOfByte = qspi_message->alternate_bytes.size / 8;
-        switch (u32NumOfByte)
-        {
-        case 1:
-            u32AlternateByte = (qspi_message->alternate_bytes.content & 0xff);
-            break;
-        case 2:
-            nu_set16_be((rt_uint8_t *)&u32AlternateByte, qspi_message->alternate_bytes.content);
-            break;
-        case 3:
-            nu_set24_be((rt_uint8_t *)&u32AlternateByte, qspi_message->alternate_bytes.content);
-            break;
-        case 4:
-            nu_set32_be((rt_uint8_t *)&u32AlternateByte, qspi_message->alternate_bytes.content);
-            break;
-        default:
-            RT_ASSERT(0);
-            break;
-        }
-        u8last = nu_qspi_mode_config(qspi_bus, (rt_uint8_t *)&u32AlternateByte, RT_NULL, qspi_message->alternate_bytes.qspi_lines);
-        nu_spi_transfer((struct nu_spi *)qspi_bus,
-                        (rt_uint8_t *) &u32AlternateByte,
-                        RT_NULL,
-                        u32NumOfByte,
-                        1);
+        u8last = nu_qspi_send_be_field(qspi_bus, qspi_message->alternate_bytes.content, qspi_message->alternate_bytes.size, qspi_message->alternate_bytes.qspi_lines);
     }
     if (qspi_message->dummy_cycles > 0)
     {
-        qspi_bus->dummy[0] = 0x00;
+        rt_uint8_t lines = ((u8last == 1) || (u8last == 2) || (u8last == 4)) ? u8last : 1;
+        rt_uint32_t dummy_bytes = qspi_message->dummy_cycles / (8 / lines);
+        rt_memset(qspi_bus->dummy, 0x00, RT_ALIGN_SIZE);
 
-        u8last = nu_qspi_mode_config(qspi_bus, (rt_uint8_t *) &qspi_bus->dummy[0], RT_NULL, u8last);
-        nu_spi_transfer((struct nu_spi *)qspi_bus,
-                        (rt_uint8_t *) &qspi_bus->dummy[0],
-                        RT_NULL,
-                        qspi_message->dummy_cycles / (8 / u8last),
-                        1);
+        u8last = nu_qspi_mode_config(qspi_bus, (rt_uint8_t *)&qspi_bus->dummy[0], RT_NULL, lines);
+        while (dummy_bytes > 0)
+        {
+            rt_uint32_t chunk = (dummy_bytes > RT_ALIGN_SIZE) ? RT_ALIGN_SIZE : dummy_bytes;
+            nu_spi_transfer(qspi_bus, (rt_uint8_t *)&qspi_bus->dummy[0], RT_NULL, chunk, 1);
+            dummy_bytes -= chunk;
+        }
     }
 
     if (message->length > 0)
     {
         /* Data stage */
-        nu_qspi_mode_config(qspi_bus, (rt_uint8_t *) message->send_buf, (rt_uint8_t *) message->recv_buf, qspi_message->qspi_data_lines);
-        nu_spi_transfer((struct nu_spi *)qspi_bus,
-                        (rt_uint8_t *) message->send_buf,
-                        (rt_uint8_t *) message->recv_buf,
-                        message->length,
-                        bytes_per_word);
+        nu_qspi_mode_config(qspi_bus, (rt_uint8_t *)message->send_buf, (rt_uint8_t *)message->recv_buf, qspi_message->qspi_data_lines);
+        nu_spi_transfer(qspi_bus, (rt_uint8_t *)message->send_buf, (rt_uint8_t *)message->recv_buf, message->length, bytes_per_word);
         u32len = message->length;
     }
     else
@@ -371,14 +358,7 @@ static rt_ssize_t nu_qspi_bus_xfer(struct rt_spi_device *device, struct rt_spi_m
 
     if (message->cs_release && !(qspi_configuration->parent.mode & RT_SPI_NO_CS))
     {
-        if (qspi_configuration->parent.mode & RT_SPI_CS_HIGH)
-        {
-            QSPI_SET_SS_LOW(qspi_base);
-        }
-        else
-        {
-            QSPI_SET_SS_HIGH(qspi_base);
-        }
+        nu_qspi_cs_set(device, qspi_base, qspi_configuration->parent.mode, RT_FALSE);
     }
 
     return u32len;
@@ -395,14 +375,19 @@ static int nu_qspi_register_bus(struct nu_spi *qspi_bus, const char *name)
 static int rt_hw_qspi_init(void)
 {
     rt_uint8_t i;
+    rt_err_t ret = RT_EOK;
 
     for (i = (QSPI_START + 1); i < QSPI_CNT; i++)
     {
         SYS_ResetModule(nu_qspi_arr[i].m_module.RstId);
 
-        nu_qspi_arr[i].dummy = rt_malloc_align(8, RT_ALIGN_SIZE);
-        RT_ASSERT(nu_qspi_arr[i].dummy);
-        rt_memset(nu_qspi_arr[i].dummy, 0, 8);
+        nu_qspi_arr[i].dummy = rt_malloc_align(RT_ALIGN_SIZE, RT_ALIGN_SIZE);
+        if (nu_qspi_arr[i].dummy == RT_NULL)
+        {
+            LOG_E("Failed to allocate dummy buffer for %s.", nu_qspi_arr[i].m_module.name);
+            return -RT_ENOMEM;
+        }
+        rt_memset(nu_qspi_arr[i].dummy, 0, RT_ALIGN_SIZE);
 #if defined(BSP_USING_SPI_PDMA)
         nu_qspi_arr[i].pdma_chanid_tx = -1;
         nu_qspi_arr[i].pdma_chanid_rx = -1;
@@ -416,14 +401,19 @@ static int rt_hw_qspi_init(void)
             }
         }
 #endif
-        nu_qspi_register_bus(&nu_qspi_arr[i], nu_qspi_arr[i].m_module.name);
+        ret = nu_qspi_register_bus(&nu_qspi_arr[i], nu_qspi_arr[i].m_module.name);
+        if (ret != RT_EOK)
+        {
+            LOG_E("Failed to register %s (%d).", nu_qspi_arr[i].m_module.name, ret);
+            return ret;
+        }
     }
 
     return 0;
 }
 INIT_DEVICE_EXPORT(rt_hw_qspi_init);
 
-rt_err_t nu_qspi_bus_attach_device(const char *bus_name, const char *device_name, rt_uint8_t data_line_width, void (*enter_qspi_mode)(), void (*exit_qspi_mode)())
+rt_err_t nu_qspi_bus_attach_device(const char *bus_name, const char *device_name, rt_uint8_t data_line_width, void (*enter_qspi_mode)(struct rt_qspi_device *device), void (*exit_qspi_mode)(struct rt_qspi_device *device))
 {
     struct rt_qspi_device *qspi_device = RT_NULL;
     rt_err_t result = RT_EOK;

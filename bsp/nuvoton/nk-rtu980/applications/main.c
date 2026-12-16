@@ -1,71 +1,80 @@
-/**************************************************************************//**
-*
-* @copyright (C) 2019 Nuvoton Technology Corp. All rights reserved.
-*
-* SPDX-License-Identifier: Apache-2.0
-*
-* Change Logs:
-* Date            Author       Notes
-* 2020-12-12      Wayne        First version
-*
-******************************************************************************/
+/*
+ * @copyright (C) 2026 Nuvoton Technology Corp. All rights reserved.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 
 #include <rtconfig.h>
 #include <rtdevice.h>
 
 #if defined(RT_USING_PIN)
-#include <drv_gpio.h>
 
 /* defined the LED_G1 pin: PC3 */
-#define LED_G1   NU_GET_PININDEX(NU_PC, 3)
+#define LED_G1   "PC.3"
 
 /* defined the LED_G2 pin: PC11 */
-#define LED_G2   NU_GET_PININDEX(NU_PC, 11)
+#define LED_G2   "PC.11"
 
 /* defined the BUTTON pin: PC15 */
-#define BUTTON   NU_GET_PININDEX(NU_PC, 15)
+#define BUTTON   "PC.15"
 
-static uint32_t u32Button = BUTTON;
+static rt_base_t s_led_g1_pin = -1;
+static rt_base_t s_button_pin = -1;
 
-void nu_button_cb(void *args)
+static void nu_button_cb(void *args)
 {
-    static int u32ToggleFlag = 0;
-    uint32_t u32Key = *((uint32_t *)(args));
+    static rt_bool_t toggle = RT_FALSE;
+    rt_base_t key_pin = *((rt_base_t *)args);
 
-    switch (u32Key)
+    if ((key_pin == s_button_pin) && (s_led_g1_pin >= 0))
     {
-    case BUTTON:
-        u32ToggleFlag = ~u32ToggleFlag;
-        rt_pin_write(LED_G1, u32ToggleFlag);
-        break;
+        toggle = !toggle;
+        rt_pin_write(s_led_g1_pin, toggle ? PIN_HIGH : PIN_LOW);
     }
 }
 #endif
 
-int main(int argc, char **argv)
+int main(void)
 {
 #if defined(RT_USING_PIN)
     int counter = 1000;
+    rt_base_t led_g2_pin = rt_pin_get(LED_G2);
 
-    /* set LED_G1 pin mode to output */
-    rt_pin_mode(LED_G1, PIN_MODE_OUTPUT);
+    s_led_g1_pin = rt_pin_get(LED_G1);
+    s_button_pin = rt_pin_get(BUTTON);
 
-    /* set LED_G2 pin mode to output */
-    rt_pin_mode(LED_G2, PIN_MODE_OUTPUT);
+    if (s_led_g1_pin >= 0)
+    {
+        rt_pin_mode(s_led_g1_pin, PIN_MODE_OUTPUT);
+    }
 
-    /* set BUTTON pin mode to input */
-    rt_pin_mode(BUTTON, PIN_MODE_INPUT_PULLUP);
-    rt_pin_attach_irq(BUTTON, PIN_IRQ_MODE_FALLING, nu_button_cb, &u32Button);
-    rt_pin_irq_enable(BUTTON, PIN_IRQ_ENABLE);
+    if (led_g2_pin >= 0)
+    {
+        rt_pin_mode(led_g2_pin, PIN_MODE_OUTPUT);
+    }
+
+    if (s_button_pin >= 0)
+    {
+        rt_pin_mode(s_button_pin, PIN_MODE_INPUT_PULLUP);
+        rt_pin_attach_irq(s_button_pin, PIN_IRQ_MODE_FALLING, nu_button_cb, &s_button_pin);
+        rt_pin_irq_enable(s_button_pin, PIN_IRQ_ENABLE);
+    }
 
     while (counter--)
     {
-        rt_pin_write(LED_G2, PIN_HIGH);
+        if (led_g2_pin >= 0)
+        {
+            rt_pin_write(led_g2_pin, PIN_HIGH);
+        }
         rt_thread_mdelay(200);
-        rt_pin_write(LED_G2, PIN_LOW);
+        if (led_g2_pin >= 0)
+        {
+            rt_pin_write(led_g2_pin, PIN_LOW);
+        }
         rt_thread_mdelay(200);
     }
 #endif
 
     return 0;
 }
+

@@ -4,8 +4,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include <rtdevice.h>
 #include "drv_sys.h"
+#include <rtdevice.h>
+
+#undef LOG_TAG
+#define LOG_TAG "board.dev"
+#define DBG_TAG LOG_TAG
+#include "drv_log.h"
 
 #if defined(BOARD_USING_QSPI_FLASH)
 #include "qspinor.h"
@@ -19,58 +24,61 @@ static int rt_hw_spiflash_init(void)
     LOG_I("Initializing QSPI Flash ...");
     /* Here, we use Dual I/O to drive the SPI flash by default. */
     /* If you want to use Quad I/O, you can modify to 4 from 2 and crossover D2/D3 pin of SPI flash. */
-
     if (rt_hw_qspi_device_attach("qspi0", "qspi01", PIN_NONE, 2, SpiFlash_EnterQspiMode, SpiFlash_ExitQspiMode) != RT_EOK)
-        return -1;
+    {
+        return -RT_ERROR;
+    }
     LOG_I("QSPI Flash initialized successfully.");
 
 #if defined(RT_USING_SFUD)
     LOG_I("Probing QSPI Flash ...");
     if (rt_sfud_flash_probe(FAL_USING_NOR_FLASH_DEV_NAME, "qspi01") == RT_NULL)
     {
-        return -(RT_ERROR);
+        return -RT_ERROR;
     }
     LOG_I("QSPI Flash probed successfully.");
 #endif
 
-    return 0;
+    return RT_EOK;
 }
 INIT_COMPONENT_EXPORT(rt_hw_spiflash_init);
 #endif /* BOARD_USING_QSPI_FLASH */
 
 #if defined(BOARD_USING_MAX31875)
 #include <sensor_max31875.h>
-int rt_hw_max31875_port(void)
+
+static int rt_hw_max31875_port(void)
 {
     struct rt_sensor_config cfg;
 
+    rt_memset(&cfg, 0, sizeof(cfg));
     cfg.intf.dev_name = "i2c1";
     cfg.intf.arg = (void *)MAX31875_I2C_SLAVE_ADR_R0;
     cfg.irq_pin.pin = PIN_IRQ_PIN_NONE;
 
-    rt_hw_max31875_init("max31875", &cfg);
-    return 0;
+    return rt_hw_max31875_init("max31875", &cfg);
 }
 INIT_APP_EXPORT(rt_hw_max31875_port);
 #endif /* BOARD_USING_MAX31875 */
 
-
 #if defined(BOARD_USING_BMX055)
 #include <sensor_bmx055.h>
-int rt_hw_bmx055_port(void)
+
+static int rt_hw_bmx055_port(void)
 {
     struct rt_sensor_config cfg;
+
+    rt_memset(&cfg, 0, sizeof(cfg));
     cfg.intf.dev_name = "i2c2";
-    cfg.intf.arg = (void *)0;
+    cfg.intf.arg = RT_NULL;
     cfg.irq_pin.pin = PIN_IRQ_PIN_NONE;
 
-    rt_hw_bmx055_init("bmx055", &cfg);
-    return 0;
+    return rt_hw_bmx055_init("bmx055", &cfg);
 }
 INIT_APP_EXPORT(rt_hw_bmx055_port);
-#endif /* BOARD_USING_BMX055  */
+#endif /* BOARD_USING_BMX055 */
 
-#if defined(BOARD_USING_ESP8266)
+#if defined(BOARD_USING_ESP8266) && defined(RT_USING_PIN)
 
 static int rt_hw_esp8266_port(void)
 {
@@ -78,32 +86,32 @@ static int rt_hw_esp8266_port(void)
 
     /* ESP8266 reset pin PH.3 */
     rt_pin_mode(esp_rst_pin, PIN_MODE_OUTPUT);
-    rt_pin_write(esp_rst_pin, 1);
+    rt_pin_write(esp_rst_pin, PIN_HIGH);
 
-    return 0;
+    return RT_EOK;
 }
-INIT_APP_EXPORT(rt_hw_esp8266_port);
-#endif /* BOARD_USING_ESP8266  */
+INIT_COMPONENT_EXPORT(rt_hw_esp8266_port);
+#endif /* BOARD_USING_ESP8266 && RT_USING_PIN */
 
 #if defined(BOARD_USING_NAU88L25) && defined(NU_PKG_USING_NAU88L25)
 #include "acodec_nau88l25.h"
-S_NU_NAU88L25_CONFIG sCodecConfig =
+
+static S_NU_NAU88L25_CONFIG s_codec_config =
 {
     .i2c_bus_name = "i2c2",
-
     .i2s_bus_name = "sound0",
-
     .pin_phonejack_en = NU_GET_PININDEX(NU_PE, 13),
-
-    .pin_phonejack_det = 0,
+    .pin_phonejack_det = PIN_NONE,
 };
 
-int rt_hw_nau88l25_port(void)
+static int rt_hw_nau88l25_port(void)
 {
-    if (nu_hw_nau88l25_init(&sCodecConfig) != RT_EOK)
-        return -1;
+    if (nu_hw_nau88l25_init(&s_codec_config) != RT_EOK)
+    {
+        return -RT_ERROR;
+    }
 
-    return 0;
+    return RT_EOK;
 }
 INIT_COMPONENT_EXPORT(rt_hw_nau88l25_port);
-#endif /* BOARD_USING_NAU88L25 */
+#endif /* BOARD_USING_NAU88L25 && NU_PKG_USING_NAU88L25 */

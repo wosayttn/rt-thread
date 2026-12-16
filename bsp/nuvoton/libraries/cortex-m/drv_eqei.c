@@ -62,7 +62,7 @@ struct nu_qei
 
     rt_uint32_t max_cntval;
     rt_uint32_t cmp_val;
-    rt_uint8_t  qei_flag;
+    volatile rt_uint8_t qei_flag;
 };
 typedef struct nu_qei *nu_eqei_t;
 
@@ -158,9 +158,11 @@ void nu_eqei_set_cmpval(rt_device_t pulse_encoder, rt_uint32_t u32val)
         EQEI_SET_CNT_CMP((EQEI_T *)psNuEqei->m_module.base, u32val);
         EQEI_ENABLE_CNT_CMP((EQEI_T *)psNuEqei->m_module.base);
         EQEI_EnableInt((EQEI_T *)psNuEqei->m_module.base, EQEI_CTL_CMPIEN_Msk);
+        NVIC_EnableIRQ(psNuEqei->m_module.eIRQn);
     }
     else
     {
+        NVIC_DisableIRQ(psNuEqei->m_module.eIRQn);
         EQEI_DisableInt((EQEI_T *)psNuEqei->m_module.base, EQEI_CTL_CMPIEN_Msk);
         EQEI_DISABLE_CNT_CMP((EQEI_T *)psNuEqei->m_module.base);
         EQEI_SET_CNT_CMP((EQEI_T *)psNuEqei->m_module.base, 0);
@@ -220,7 +222,9 @@ static rt_err_t nu_eqei_control(struct rt_pulse_encoder_device *pulse_encoder, r
         break;
     case PULSE_ENCODER_CMD_DISABLE:
         EQEI_Stop((EQEI_T *)psNuEqei->m_module.base);
-        nu_eqei_set_cmpval((rt_device_t)pulse_encoder, 0);
+        NVIC_DisableIRQ(psNuEqei->m_module.eIRQn);
+        EQEI_DisableInt((EQEI_T *)psNuEqei->m_module.base, EQEI_CTL_CMPIEN_Msk);
+        EQEI_DISABLE_CNT_CMP((EQEI_T *)psNuEqei->m_module.base);
         break;
     default:
         result = -RT_ENOSYS;
@@ -236,7 +240,6 @@ static void nu_eqei_isr(nu_eqei_t psNuEqei)
     {
         psNuEqei->qei_flag = 1;
         EQEI_CLR_INT_FLAG((EQEI_T *)psNuEqei->m_module.base, EQEI_STATUS_CMPF_Msk);
-        LOG_D("%s: CMP flag rising", psNuEqei->m_module.name);
     }
 }
 
@@ -297,4 +300,4 @@ static int rt_hw_qei_init(void)
     return (int)result;
 }
 
-INIT_APP_EXPORT(rt_hw_qei_init);
+INIT_DEVICE_EXPORT(rt_hw_qei_init);

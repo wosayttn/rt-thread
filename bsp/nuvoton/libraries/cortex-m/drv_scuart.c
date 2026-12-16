@@ -77,39 +77,23 @@ static struct nu_scuart nu_scuart_arr[] =
 #endif
 }; /* scuart nu_scuart */
 
-#if defined(BSP_USING_SCUART0)
-
 /* Functions Implementation --------------------------------------------------*/
-void SC0_IRQHandler(void)
-{
-    rt_interrupt_enter();
-
-    nu_scuart_isr((void *)&nu_scuart_arr[SCUART0_IDX]);
-
-    rt_interrupt_leave();
+#define DEFINE_SCUART_IRQ_HANDLER(_idx)                         \
+void SC##_idx##_IRQHandler(void)                                \
+{                                                               \
+    rt_interrupt_enter();                                       \
+    nu_scuart_isr(&nu_scuart_arr[SCUART##_idx##_IDX]);          \
+    rt_interrupt_leave();                                       \
 }
-#endif
 
+#if defined(BSP_USING_SCUART0)
+DEFINE_SCUART_IRQ_HANDLER(0)
+#endif
 #if defined(BSP_USING_SCUART1)
-void SC1_IRQHandler(void)
-{
-    rt_interrupt_enter();
-
-    nu_scuart_isr((void *)&nu_scuart_arr[SCUART1_IDX]);
-
-    rt_interrupt_leave();
-}
+DEFINE_SCUART_IRQ_HANDLER(1)
 #endif
-
 #if defined(BSP_USING_SCUART2)
-void SC2_IRQHandler(void)
-{
-    rt_interrupt_enter();
-
-    nu_scuart_isr((void *)&nu_scuart_arr[SCUART2_IDX]);
-
-    rt_interrupt_leave();
-}
+DEFINE_SCUART_IRQ_HANDLER(2)
 #endif
 
 /**
@@ -137,14 +121,13 @@ static rt_err_t nu_scuart_configure(struct rt_serial_device *serial,
                                     struct serial_configure *cfg)
 {
     rt_err_t ret = RT_EOK;
-    uint32_t scuart_word_len = 0;
-    uint32_t scuart_stop_bit = 0;
-    uint32_t scuart_parity = 0;
+    rt_uint32_t scuart_word_len = 0;
+    rt_uint32_t scuart_stop_bit = 0;
+    rt_uint32_t scuart_parity = 0;
     nu_scuart_t psNuSCUart = (nu_scuart_t)serial;
     RT_ASSERT(psNuSCUart != RT_NULL);
 
-    /* Check baud rate */    RT_ASSERT(cfg->baud_rate != 0);
-
+    /* Check baud rate */
     RT_ASSERT(cfg->baud_rate != 0);
 
     /* Check word len */
@@ -334,7 +317,7 @@ static int rt_hw_scuart_init(void)
         CLK_EnableModuleClock(nu_scuart_arr[i].m_module.ModId);
         SYS_ResetModule(nu_scuart_arr[i].m_module.RstId);
 
-        ret = rt_hw_serial_register(&nu_scuart_arr[i].dev, nu_scuart_arr[i].m_module.name, flag, NULL);
+        ret = rt_hw_serial_register(&nu_scuart_arr[i].dev, nu_scuart_arr[i].m_module.name, flag, RT_NULL);
         RT_ASSERT(ret == RT_EOK);
     }
 

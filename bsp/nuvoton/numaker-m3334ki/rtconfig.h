@@ -7,17 +7,6 @@
 
 /* rt_vsnprintf options */
 
-#define RT_KLIBC_USING_VSNPRINTF_LONGLONG
-#define RT_KLIBC_USING_VSNPRINTF_STANDARD
-#define RT_KLIBC_USING_VSNPRINTF_DECIMAL_SPECIFIERS
-#define RT_KLIBC_USING_VSNPRINTF_EXPONENTIAL_SPECIFIERS
-#define RT_KLIBC_USING_VSNPRINTF_WRITEBACK_SPECIFIER
-#define RT_KLIBC_USING_VSNPRINTF_CHECK_NUL_IN_FORMAT_SPECIFIER
-#define RT_KLIBC_USING_VSNPRINTF_INTEGER_BUFFER_SIZE 32
-#define RT_KLIBC_USING_VSNPRINTF_DECIMAL_BUFFER_SIZE 32
-#define RT_KLIBC_USING_VSNPRINTF_FLOAT_PRECISION 6
-#define RT_KLIBC_USING_VSNPRINTF_MAX_INTEGRAL_DIGITS_FOR_DECIMAL 9
-#define RT_KLIBC_USING_VSNPRINTF_LOG10_TAYLOR_TERMS 4
 /* end of rt_vsnprintf options */
 
 /* rt_vsscanf options */
@@ -126,7 +115,7 @@
 #define ARCH_ARM
 #define ARCH_ARM_CORTEX_M
 #define ARCH_ARM_CORTEX_SECURE
-#define ARCH_ARM_CORTEX_M33
+#define ARCH_ARM_ARMV8M
 #define RT_USING_CPU_FFS
 
 /* RT-Thread Components */
@@ -152,40 +141,7 @@
 
 /* DFS: device virtual file system */
 
-#define RT_USING_DFS
-#define DFS_USING_POSIX
-#define DFS_USING_WORKDIR
-#define RT_USING_DFS_MNTTABLE
-#define DFS_FD_MAX 16
-#define RT_USING_DFS_V1
-#define DFS_FILESYSTEMS_MAX 4
-#define DFS_FILESYSTEM_TYPES_MAX 4
-#define RT_USING_DFS_ELMFAT
-
-/* elm-chan's FatFs, Generic FAT Filesystem Module */
-
-#define RT_DFS_ELM_CODE_PAGE 437
-#define RT_DFS_ELM_WORD_ACCESS
-#define RT_DFS_ELM_USE_LFN_3
-#define RT_DFS_ELM_USE_LFN 3
-#define RT_DFS_ELM_LFN_UNICODE_0
-#define RT_DFS_ELM_LFN_UNICODE 0
-#define RT_DFS_ELM_MAX_LFN 255
-#define RT_DFS_ELM_DRIVES 2
-#define RT_DFS_ELM_MAX_SECTOR_SIZE 4096
-#define RT_DFS_ELM_REENTRANT
-#define RT_DFS_ELM_MUTEX_TIMEOUT 3000
-/* end of elm-chan's FatFs, Generic FAT Filesystem Module */
-#define RT_USING_DFS_DEVFS
-#define RT_USING_DFS_ROMFS
 /* end of DFS: device virtual file system */
-#define RT_USING_FAL
-#define FAL_USING_DEBUG
-#define FAL_PART_HAS_TABLE_CFG
-#define FAL_USING_SFUD_PORT
-#define FAL_USING_NOR_FLASH_DEV_NAME "norflash0"
-#define FAL_DEV_NAME_MAX 24
-#define FAL_DEV_BLK_MAX 6
 
 /* Device Drivers */
 
@@ -195,54 +151,7 @@
 #define RT_USING_SERIAL_V1
 #define RT_SERIAL_USING_DMA
 #define RT_SERIAL_RB_BUFSZ 64
-#define RT_USING_CAN
-#define RT_CANMSG_BOX_SZ 16
-#define RT_CANSND_BOX_NUM 1
-#define RT_CANSND_MSG_TIMEOUT 100
-#define RT_CAN_NB_TX_FIFO_SIZE 256
-#define RT_USING_ADC
-#define RT_USING_ADC_V1
-#define RT_USING_I2C
-#define RT_USING_I2C_BITOPS
-#define RT_USING_PWM
-#define RT_USING_PULSE_ENCODER
-#define RT_USING_SDIO
-#define RT_SDIO_STACK_SIZE 2048
-#define RT_SDIO_THREAD_PRIORITY 15
-#define RT_MMCSD_STACK_SIZE 2048
-#define RT_MMCSD_THREAD_PRIORITY 22
-#define RT_MMCSD_MAX_PARTITION 16
-#define RT_USING_SPI
-#define RT_USING_SPI_ISR
-#define RT_USING_QSPI
-#define RT_USING_SFUD
-#define RT_SFUD_USING_SFDP
-#define RT_SFUD_USING_FLASH_INFO_TABLE
-#define RT_SFUD_USING_QSPI
-#define RT_SFUD_SPI_MAX_HZ 50000000
-#define RT_USING_AUDIO
-#define RT_AUDIO_REPLAY_MP_BLOCK_SIZE 4096
-#define RT_AUDIO_REPLAY_MP_BLOCK_COUNT 2
-#define RT_AUDIO_RECORD_PIPE_SIZE 2048
-#define RT_USING_SENSOR
-#define RT_USING_SENSOR_CMD
-#define RT_USING_TOUCH
-#define RT_USING_BLK
-
-/* Partition Types */
-
-#define RT_BLK_PARTITION_DFS
-#define RT_BLK_PARTITION_EFI
-/* end of Partition Types */
 #define RT_USING_PIN
-#define RT_USING_CHERRYUSB
-#define RT_CHERRYUSB_DEVICE
-#define RT_CHERRYUSB_DEVICE_SPEED_HS
-#define RT_CHERRYUSB_DEVICE_CUSTOM
-#define RT_CHERRYUSB_DEVICE_HID
-#define CONFIG_USBDEV_REQUEST_BUFFER_LEN 512
-#define CONFIG_USBDEV_MSC_MAX_BUFSIZE 512
-#define RT_CHERRYUSB_DEVICE_TEMPLATE_HID_MOUSE
 /* end of Device Drivers */
 
 /* C/C++ and POSIX layer */
@@ -280,10 +189,6 @@
 
 /* Utilities */
 
-#define RT_USING_UTEST
-#define UTEST_THR_STACK_SIZE 4096
-#define UTEST_THR_PRIORITY 20
-#define RT_UTEST_MAX_OPTIONS 64
 /* end of Utilities */
 
 /* Using USB legacy version */
@@ -447,14 +352,6 @@
 /* touch drivers */
 
 /* end of touch drivers */
-#define PKG_USING_AT24CXX
-
-/* Select the Type of AT24CXX EEPROM */
-
-#define PKG_AT24CXX_EE_TYPE_AT24C02
-#define PKG_AT24CXX_EE_TYPE 1
-/* end of Select the Type of AT24CXX EEPROM */
-#define PKG_USING_AT24CXX_LATEST_VERSION
 /* end of peripheral libraries and drivers */
 
 /* AI packages */
@@ -532,113 +429,42 @@
 
 #define SOC_FAMILY_NUMICRO
 #define SOC_SERIES_M3331
-#define BSP_USING_BPWM
-#define BSP_USING_BPWM0
-#define BSP_USING_CANFD
-#define BSP_USING_CANFD0
-#define BSP_USING_EADC
-#define BSP_USING_EADC0
-#define BSP_USING_EPWM
-#define BSP_USING_EPWM1
-#define BSP_USING_EQEI
-#define BSP_USING_EQEI0
 #define BSP_USING_GPIO
-#define BSP_USING_I2C
-#define BSP_USING_I2C0
-#define BSP_USING_I2C1
-#define BSP_USING_I2C2
-#define BSP_USING_I3C
-#define BSP_USING_I3C0
-#define BSP_USING_I2S
-#define BSP_USING_I2S0
-#define NU_I2S_DMA_FIFO_SIZE 2048
-#define BSP_USING_LLSI
-#define BSP_USING_PDMA_LLSI_TX
-#define BSP_USING_LLSI0
 #define BSP_USING_PDMA
 #define BSP_USING_PDMA0
 #define NU_PDMA_SGTBL_POOL_SIZE 16
 #define NU_PDMA_MEMFUN_ACTOR_MAX 2
-#define BSP_USING_QSPI
-#define BSP_USING_QSPI0
-#define BSP_USING_QSPI0_PDMA
-#define BSP_USING_SDH
-#define BSP_USING_SDH0
-#define BSP_USING_SPI
-#define BSP_USING_SPI_PDMA
-#define BSP_USING_SPI1
-#define BSP_USING_SPI1_PDMA
-#define BSP_USING_SPI2
 #define BSP_USING_UART
 #define BSP_USING_UART0
-#define BSP_USING_UART2
-#define BSP_USING_USB
-#define BSP_USING_HSUSBD
 /* end of On-chip Peripheral Drivers */
 
 /* On-board Peripheral Drivers */
 
 #define BOARD_USING_NULINKME
-#define BOARD_USING_HSUSBD
+#define BOARD_USING_HSUSB_NONE
 /* end of On-board Peripheral Drivers */
 
 /* Board extended module drivers */
 
-#define BOARD_USING_NUFUN
-#define BOARD_USING_QSPI_FLASH
-#define BOARD_USING_NUFUN_I2C_EEPROM
-#define BOARD_USING_NUFUN_I2C_TEMPERATURE_SENSOR
-#define BOARD_USING_NUFUN_I2C_3AXIS_SENSOR
-#define BOARD_USING_NUFUN_I3C_BAROMETER_SENSOR
-#define BOARD_USING_NUFUN_PWM_RGB_LED
-#define BOARD_USING_NUFUN_LLSI_RGB_LED
-#define BOARD_USING_LCD_ILI9341
-#define BOARD_USING_ILI9341_SPI_INTERFACE
-#define BOARD_USING_ILI9341_PIN_BACKLIGHT 0x7b
-#define BOARD_USING_ILI9341_PIN_RESET 0x3e
-#define BOARD_USING_ILI9341_PIN_DC 0x7a
-#define BOARD_USING_NUFUN_ADC_TOUCH
-#define BOARD_USING_EQEI_MAGNETIC_ENCODER
-#define BOARD_USING_NUFUN_FAN
-#define BOARD_USING_NUFUN_LED
-#define BOARD_USING_NUFUN_BUTTON
-#define BOARD_USING_SDCARD
-#define BOARD_USING_CANFD
-#define BOARD_USING_RS485
-#define BOARD_USING_AUDIO_CODEC
+#define BOARD_USING_NONE
 /* end of Board extended module drivers */
 
 /* Nuvoton Packages Config */
 
 /* Sensors */
 
-#define NU_PKG_USING_TMP112
-#define NU_PKG_USING_LIS3DH
-#define NU_PKG_USING_LPS22HH
 /* end of Sensors */
 
 /* Audio Codecs */
 
-#define NU_PKG_USING_NAU8822
 /* end of Audio Codecs */
 
 /* Displays */
 
-#define NU_PKG_USING_ILI9341
-#define NU_PKG_USING_ILI9341_SPI
-#define NU_PKG_USING_ILI9341_SPI_CLK_FREQ 45000000
-#define NU_PKG_ILI9341_WITH_OFFSCREEN_FRAMEBUFFER
-#define NU_PKG_ILI9341_LINE_BUFFER_NUMBER 240
-#define NU_PKG_ILI9341_HORIZONTAL
-#define BSP_LCD_BPP 16
-#define BSP_LCD_WIDTH 320
-#define BSP_LCD_HEIGHT 240
 /* end of Displays */
 
 /* Touch */
 
-#define NU_PKG_USING_ADC_TOUCH
-#define NU_PKG_USING_ADC_TOUCH_SW
 /* end of Touch */
 
 /* Storages */
@@ -652,11 +478,8 @@
 
 /* Demo */
 
-#define NU_PKG_USING_DEMO
 /* end of Demo */
 /* end of Nuvoton Packages Config */
 /* end of Hardware Drivers Config */
-#define UTEST_CMD_PREFIX "numicro.bsp.utest."
-#define BOARD_USE_UTEST
 
 #endif

@@ -6,7 +6,10 @@
 
 #include "board.h"
 #include "drv_sys.h"
+#include "drv_common.h"
+#if defined(BSP_USING_UART) && defined(RT_USING_SERIAL)
 #include "drv_uart.h"
+#endif
 
 /* Defines / Macros ----------------------------------------------------------*/
 #undef LOG_TAG
@@ -20,25 +23,32 @@
 #endif
 static struct mem_desc hw_mem_desc[] =
 {
+#if (BOARD_SDRAM_SIZE > BOARD_SDRAM_NCNB_SIZE)
     {
         /* BOARD_SDRAM_SIZE cached DDR memory */
-        0x00000000,
-        BOARD_SDRAM_SIZE - BOARD_SDRAM_NCNB_SIZE - 1,
-        0x00000000,
+        0x00000000UL,
+        (rt_uint32_t)(BOARD_SDRAM_SIZE - BOARD_SDRAM_NCNB_SIZE - 1UL),
+        0x00000000UL,
         RW_CB
     },
+#endif
     {
-        /* Non-cacheable memory */
-        BOARD_SDRAM_SIZE - BOARD_SDRAM_NCNB_SIZE,
-        0xFFFFFFFF - (BOARD_SDRAM_SIZE - BOARD_SDRAM_NCNB_SIZE) + 1,
-        BOARD_SDRAM_SIZE - BOARD_SDRAM_NCNB_SIZE,
+        /* Non-cacheable memory and peripheral space */
+        (rt_uint32_t)(BOARD_SDRAM_SIZE - BOARD_SDRAM_NCNB_SIZE),
+        0xFFFFFFFFUL,
+        (rt_uint32_t)(BOARD_SDRAM_SIZE - BOARD_SDRAM_NCNB_SIZE),
         RW_NCNB
     },
 };
+#else
+extern void mmu_disable_dcache(void);
+extern void mmu_disable_icache(void);
+extern void mmu_disable(void);
+extern void mmu_invalidate_tlb(void);
 #endif
 
 /**
- * This function will initial M487 board.
+ * This function will initialize NUC980 board.
  */
 rt_weak void rt_hw_board_init(void)
 {
@@ -70,8 +80,10 @@ rt_weak void rt_hw_board_init(void)
     rt_system_heap_init((void *)BOARD_HEAP_START, (void *)BOARD_HEAP_END);
 #endif
 
+#if defined(BSP_USING_UART) && defined(RT_USING_SERIAL)
     /* initialize uart */
     rt_hw_uart_init();
+#endif
 
 #if defined(RT_USING_CONSOLE) && defined(RT_USING_DEVICE)
     rt_console_set_device(RT_CONSOLE_DEVICE_NAME);
@@ -88,22 +100,38 @@ rt_weak void rt_hw_board_init(void)
   */
 rt_err_t rt_hw_spi_device_attach(const char *bus_name, const char *device_name, rt_base_t pin)
 {
-    RT_ASSERT(bus_name != RT_NULL);
-    RT_ASSERT(device_name != RT_NULL);
-
     rt_err_t ret = RT_EOK;
-    struct rt_spi_device *spi_device = (struct rt_spi_device *)rt_malloc(sizeof(struct rt_spi_device));
-    RT_ASSERT(spi_device != RT_NULL);
+    struct rt_spi_device *spi_device;
+    rt_base_t *cs_pin;
 
-    rt_uint32_t *cs_pin = (rt_uint32_t *)rt_malloc(sizeof(rt_uint32_t));
-    RT_ASSERT(cs_pin != RT_NULL);
+    if (bus_name == RT_NULL || device_name == RT_NULL)
+    {
+        return -RT_EINVAL;
+    }
+
+    spi_device = (struct rt_spi_device *)rt_malloc(sizeof(struct rt_spi_device));
+    if (spi_device == RT_NULL)
+    {
+        return -RT_ENOMEM;
+    }
+
+    cs_pin = (rt_base_t *)rt_malloc(sizeof(rt_base_t));
+    if (cs_pin == RT_NULL)
+    {
+        rt_free(spi_device);
+        return -RT_ENOMEM;
+    }
 
     *cs_pin = pin;
     rt_pin_mode(pin, PIN_MODE_OUTPUT);
     rt_pin_write(pin, PIN_HIGH);
 
     ret = rt_spi_bus_attach_device(spi_device, device_name, bus_name, (void *)cs_pin);
-    RT_ASSERT(ret == RT_EOK);
+    if (ret != RT_EOK)
+    {
+        rt_free(cs_pin);
+        rt_free(spi_device);
+    }
 
     return ret;
 }
@@ -112,6 +140,11 @@ rt_err_t rt_hw_spi_device_attach(const char *bus_name, const char *device_name, 
 rt_weak void rt_hw_cpu_dcache_ops(int ops, void *addr, int size)
 {
 #if defined(RT_USING_CACHE)
+    if (addr == RT_NULL || size <= 0)
+    {
+        return;
+    }
+
     if ((ops & (RT_HW_CACHE_FLUSH | RT_HW_CACHE_INVALIDATE)) == (RT_HW_CACHE_FLUSH | RT_HW_CACHE_INVALIDATE))
     {
         mmu_clean_invalidated_dcache((rt_uint32_t)addr, (rt_uint32_t)size);
@@ -124,9 +157,17 @@ rt_weak void rt_hw_cpu_dcache_ops(int ops, void *addr, int size)
     {
         mmu_invalidate_dcache((rt_uint32_t)addr, (rt_uint32_t)size);
     }
+
+    if (ops & RT_HW_CACHE_FLUSH)
+    {
+        rt_uint32_t zero = 0;
+        /* Drain ARM926EJ-S write buffer so DMA sees cleaned cache lines in RAM. */
+        __asm__ volatile ("mcr p15, 0, %0, c7, c10, 4" : : "r" (zero) : "memory");
+    }
 #else
     RT_UNUSED(ops);
     RT_UNUSED(addr);
     RT_UNUSED(size);
 #endif
 }
+

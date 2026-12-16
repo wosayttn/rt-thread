@@ -87,4 +87,5 @@ struct nu_i2s
 };
 typedef struct nu_i2s *nu_i2s_t;
 
-#endif // __DRV_I2S_H___
+#endif /* __DRV_I2S_H__ */
+

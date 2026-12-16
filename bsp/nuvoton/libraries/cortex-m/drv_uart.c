@@ -101,10 +101,10 @@ enum
 
 struct nu_rxbuf_ctx
 {
-    uint8_t *pu8RxBuf;
-    uint32_t bufsize;
-    uint32_t put_index;
-    uint32_t reserved;
+    rt_uint8_t *pu8RxBuf;
+    rt_uint32_t bufsize;
+    rt_uint32_t put_index;
+    rt_uint32_t reserved;
 };
 typedef struct nu_rxbuf_ctx *nu_rxbuf_ctx_t;
 struct nu_uart
@@ -112,12 +112,12 @@ struct nu_uart
     rt_serial_t dev;
     const struct nu_module m_module;
 #if defined(RT_SERIAL_USING_DMA)
-    uint32_t dma_flag;
-    uint32_t pdma_perp_tx;
-    uint32_t pdma_chanid_tx;
+    rt_uint32_t dma_flag;
+    rt_int32_t pdma_perp_tx;
+    rt_int32_t pdma_chanid_tx;
 
-    uint32_t pdma_perp_rx;
-    uint32_t pdma_chanid_rx;
+    rt_int32_t pdma_perp_rx;
+    rt_int32_t pdma_chanid_rx;
 
     nu_pdma_desc_t pdma_rx_desc;
     struct nu_rxbuf_ctx dmabuf;
@@ -126,9 +126,9 @@ struct nu_uart
 };
 typedef struct nu_uart *nu_uart_t;
 
-rt_inline uint32_t nu_uart_frame_bits_get(nu_uart_t psNuUart)
+rt_inline rt_uint32_t nu_uart_frame_bits_get(nu_uart_t psNuUart)
 {
-    uint32_t frame_bits;
+    rt_uint32_t frame_bits;
 
     RT_ASSERT(psNuUart);
 
@@ -139,12 +139,12 @@ rt_inline uint32_t nu_uart_frame_bits_get(nu_uart_t psNuUart)
         frame_bits += 1U;
     }
 
-    frame_bits += (uint32_t)(psNuUart->dev.config.stop_bits + 1);
+    frame_bits += (rt_uint32_t)(psNuUart->dev.config.stop_bits + 1);
 
     return frame_bits;
 }
 
-rt_inline uint32_t nu_uart_pdma_idle_timeout_us_get(nu_uart_t psNuUart)
+rt_inline rt_uint32_t nu_uart_pdma_idle_timeout_us_get(nu_uart_t psNuUart)
 {
     RT_ASSERT(psNuUart);
     RT_ASSERT(psNuUart->dev.config.baud_rate != 0);
@@ -160,8 +160,8 @@ static int nu_uart_receive(struct rt_serial_device *serial);
 static void nu_uart_isr(nu_uart_t serial);
 #if defined(RT_SERIAL_USING_DMA)
     static rt_ssize_t nu_uart_dma_transmit(struct rt_serial_device *serial, rt_uint8_t *buf, rt_size_t size, int direction);
-    static void nu_pdma_uart_rx_cb(void *pvOwner, uint32_t u32Events);
-    static void nu_pdma_uart_tx_cb(void *pvOwner, uint32_t u32Events);
+    static void nu_pdma_uart_rx_cb(void *pvOwner, rt_uint32_t u32Events);
+    static void nu_pdma_uart_tx_cb(void *pvOwner, rt_uint32_t u32Events);
 #endif
 
 /* Static Variables ----------------------------------------------------------*/
@@ -393,14 +393,14 @@ static void nu_uart_isr(nu_uart_t psNuUart)
     UART_T *base = (UART_T *)psNuUart->m_module.base;
 
     /* Get interrupt event */
-    uint32_t u32IntSts = base->INTSTS;
-    uint32_t u32FIFOSts = base->FIFOSTS;
+    rt_uint32_t u32IntSts = base->INTSTS;
+    rt_uint32_t u32FIFOSts = base->FIFOSTS;
 #if defined(RT_SERIAL_USING_DMA)
     if (u32IntSts & UART_INTSTS_HWRLSIF_Msk)
     {
         /* Drain RX FIFO to remove remain FEF frames in FIFO. */
         base->FIFO |= UART_FIFO_RXRST_Msk;
-        base->FIFOSTS |= (UART_FIFOSTS_BIF_Msk | UART_FIFOSTS_FEF_Msk | UART_FIFOSTS_PEF_Msk);
+        base->FIFOSTS = (UART_FIFOSTS_BIF_Msk | UART_FIFOSTS_FEF_Msk | UART_FIFOSTS_PEF_Msk);
         return;
     }
 #if defined(CONFIG_UART_USE_IDLE_TIMER)
@@ -463,7 +463,7 @@ static rt_err_t nu_uart_configure(struct rt_serial_device *serial, struct serial
 {
     nu_uart_t psNuUart = (nu_uart_t)serial;
     rt_err_t ret = RT_EOK;
-    uint32_t uart_word_len, uart_stop_bit, uart_parity;
+    rt_uint32_t uart_word_len, uart_stop_bit, uart_parity;
 
     RT_ASSERT(serial);
     RT_ASSERT(cfg);
@@ -572,7 +572,7 @@ static void nu_pdma_uart_rxbuf_free(nu_uart_t psNuUart)
     psNuUart->dmabuf.put_index = 0;
 }
 
-static rt_err_t nu_pdma_uart_rx_config(nu_uart_t psNuUart, uint8_t *pu8Buf, int32_t i32TriggerLen)
+static rt_err_t nu_pdma_uart_rx_config(nu_uart_t psNuUart, rt_uint8_t *pu8Buf, rt_int32_t i32TriggerLen)
 {
     struct rt_serial_device *serial = (struct rt_serial_device *)psNuUart;
 
@@ -610,8 +610,8 @@ static rt_err_t nu_pdma_uart_rx_config(nu_uart_t psNuUart, uint8_t *pu8Buf, int3
 
         result = nu_pdma_transfer(psNuUart->pdma_chanid_rx,
                                   8,
-                                  (uint32_t)&base->DAT,
-                                  (uint32_t)pu8Buf,
+                                  (rt_uint32_t)&base->DAT,
+                                  (rt_uint32_t)pu8Buf,
                                   i32TriggerLen,
                                   CONFIG_PDMA_IDLE_TIMEOUT_VALUE);  //Idle-timeout
         if (result != RT_EOK)
@@ -623,12 +623,14 @@ static rt_err_t nu_pdma_uart_rx_config(nu_uart_t psNuUart, uint8_t *pu8Buf, int3
     {
         struct rt_serial_rx_fifo *rx_fifo = (struct rt_serial_rx_fifo *)serial->serial_rx;
 #if defined(RT_USING_CACHE)
+        nu_pdma_uart_rxbuf_free(psNuUart);
         /* Allocate aligned and align-up DMA buffer for cache coherence. */
         psNuUart->dmabuf.pu8RxBuf = rt_malloc_align(RT_ALIGN(i32TriggerLen, 32), 32);
         psNuUart->dmabuf.bufsize = 0;
         if (psNuUart->dmabuf.pu8RxBuf == RT_NULL)
         {
             LOG_E("Failed to allocate dma memory %d.", i32TriggerLen);
+            result = -RT_ENOMEM;
             goto exit_nu_pdma_uart_rx_config;
         }
         rx_fifo->buffer = (rt_uint8_t *) psNuUart->dmabuf.pu8RxBuf;
@@ -641,8 +643,8 @@ static rt_err_t nu_pdma_uart_rx_config(nu_uart_t psNuUart, uint8_t *pu8Buf, int3
         result = nu_pdma_desc_setup(psNuUart->pdma_chanid_rx,
                                     psNuUart->pdma_rx_desc,
                                     8,
-                                    (uint32_t)&base->DAT,
-                                    (uint32_t)rx_fifo->buffer,
+                                    (rt_uint32_t)&base->DAT,
+                                    (rt_uint32_t)rx_fifo->buffer,
                                     i32TriggerLen,
                                     psNuUart->pdma_rx_desc,
                                     0);
@@ -667,22 +669,36 @@ static rt_err_t nu_pdma_uart_rx_config(nu_uart_t psNuUart, uint8_t *pu8Buf, int3
     UART_ENABLE_INT(base, CONFIG_UART_USE_RXDMA_IT);
 
 exit_nu_pdma_uart_rx_config:
+    if ((result != RT_EOK) && (serial->config.bufsz != 0))
+    {
+        nu_pdma_uart_rxbuf_free(psNuUart);
+    }
 
     return result;
 }
 
-static void nu_pdma_uart_rx_cb(void *pvOwner, uint32_t u32Events)
+static void nu_pdma_uart_rx_cb(void *pvOwner, rt_uint32_t u32Events)
 {
     nu_uart_t psNuUart = (nu_uart_t)pvOwner;
     struct rt_serial_device *serial = (struct rt_serial_device *)psNuUart;
     rt_size_t recv_len = 0;
-    uint32_t dma_put_index = 0;
+    rt_int32_t xferred = 0;
+    rt_uint32_t dma_put_index = 0;
 
     RT_ASSERT(psNuUart);
 
     nu_rxbuf_ctx_t psNuRxBufCtx = &psNuUart->dmabuf;
 
-    dma_put_index = nu_pdma_transferred_byte_get(psNuUart->pdma_chanid_rx, psNuRxBufCtx->bufsize);
+    if (psNuRxBufCtx->bufsize == 0)
+    {
+        return;
+    }
+
+    xferred = nu_pdma_transferred_byte_get(psNuUart->pdma_chanid_rx, psNuRxBufCtx->bufsize);
+    if (xferred >= 0)
+    {
+        dma_put_index = (rt_uint32_t)xferred;
+    }
     if (u32Events & (NU_PDMA_EVENT_TRANSFER_DONE | NU_PDMA_EVENT_TIMEOUT))
     {
         if (u32Events & NU_PDMA_EVENT_TRANSFER_DONE)
@@ -690,7 +706,14 @@ static void nu_pdma_uart_rx_cb(void *pvOwner, uint32_t u32Events)
             dma_put_index = psNuRxBufCtx->bufsize;
         }
 
-        recv_len = dma_put_index - psNuRxBufCtx->put_index;
+        if (dma_put_index >= psNuRxBufCtx->put_index)
+        {
+            recv_len = dma_put_index - psNuRxBufCtx->put_index;
+        }
+        else
+        {
+            recv_len = psNuRxBufCtx->bufsize - psNuRxBufCtx->put_index + dma_put_index;
+        }
 
         if (recv_len > 0)
         {
@@ -702,12 +725,6 @@ static void nu_pdma_uart_rx_cb(void *pvOwner, uint32_t u32Events)
     {
         recv_len = psNuRxBufCtx->bufsize;
     }
-
-    LOG_D("[%s] RXDMA cb: events=0x%08x, dma_put_index=%u, recv_len=%u",
-          psNuUart->m_module.name,
-          (unsigned int)u32Events,
-          (unsigned int)dma_put_index,
-          (unsigned int)recv_len);
 
     if (recv_len > 0)
     {
@@ -737,7 +754,7 @@ static rt_err_t nu_pdma_uart_tx_config(nu_uart_t psNuUart)
     return nu_pdma_callback_register(psNuUart->pdma_chanid_tx, &sChnCB);
 }
 
-static void nu_pdma_uart_tx_cb(void *pvOwner, uint32_t u32Events)
+static void nu_pdma_uart_tx_cb(void *pvOwner, rt_uint32_t u32Events)
 {
     nu_uart_t psNuUart = (nu_uart_t)pvOwner;
     RT_ASSERT(psNuUart);
@@ -746,12 +763,6 @@ static void nu_pdma_uart_tx_cb(void *pvOwner, uint32_t u32Events)
 
     if (u32Events & NU_PDMA_EVENT_TRANSFER_DONE)
     {
-        /* Get base address of uart register */
-        UART_T *base = (UART_T *)psNuUart->m_module.base;
-
-        /* Waiting if TX-FIFO is empty. */
-        while (!(UART_IS_TX_EMPTY(base)));
-
         rt_hw_serial_isr(&psNuUart->dev, RT_SERIAL_EVENT_TX_DMADONE);
     }
 }
@@ -773,12 +784,15 @@ static rt_ssize_t nu_uart_dma_transmit(struct rt_serial_device *serial, rt_uint8
     {
         result = nu_pdma_transfer(psNuUart->pdma_chanid_tx,
                                   8,
-                                  (uint32_t)buf,
-                                  (uint32_t)base,
+                                  (rt_uint32_t)buf,
+                                  (rt_uint32_t)base,
                                   size,
                                   0);  // wait-forever
-        // Start DMA TX transfer
-        UART_ENABLE_INT(base, CONFIG_UART_USE_TXDMA_IT);
+        if (result == RT_EOK)
+        {
+            // Start DMA TX transfer
+            UART_ENABLE_INT(base, CONFIG_UART_USE_TXDMA_IT);
+        }
     }
     else if (direction == RT_SERIAL_DMA_RX)
     {
@@ -789,7 +803,7 @@ static rt_ssize_t nu_uart_dma_transmit(struct rt_serial_device *serial, rt_uint8
     }
     else
     {
-        result = RT_ERROR;
+        result = -RT_EINVAL;
     }
 
     return result;
@@ -798,6 +812,9 @@ static rt_ssize_t nu_uart_dma_transmit(struct rt_serial_device *serial, rt_uint8
 static int nu_hw_uart_dma_allocate(nu_uart_t psNuUart)
 {
     RT_ASSERT(psNuUart);
+
+    psNuUart->pdma_chanid_tx = NU_PDMA_UNUSED;
+    psNuUart->pdma_chanid_rx = NU_PDMA_UNUSED;
 
     /* Allocate UART_TX nu_dma channel */
     if (psNuUart->pdma_perp_tx != NU_PDMA_UNUSED)
@@ -816,9 +833,16 @@ static int nu_hw_uart_dma_allocate(nu_uart_t psNuUart)
         if (psNuUart->pdma_chanid_rx >= 0)
         {
             rt_err_t ret = RT_EOK;
-            psNuUart->dma_flag |= RT_DEVICE_FLAG_DMA_RX;
             ret = nu_pdma_sgtbls_allocate(psNuUart->pdma_chanid_rx, &psNuUart->pdma_rx_desc, 1);
-            RT_ASSERT(ret == RT_EOK);
+            if (ret == RT_EOK)
+            {
+                psNuUart->dma_flag |= RT_DEVICE_FLAG_DMA_RX;
+            }
+            else
+            {
+                nu_pdma_channel_free(psNuUart->pdma_chanid_rx);
+                psNuUart->pdma_chanid_rx = NU_PDMA_UNUSED;
+            }
         }
     }
 
@@ -828,7 +852,7 @@ static int nu_hw_uart_dma_allocate(nu_uart_t psNuUart)
     return RT_EOK;
 }
 
-int8_t nu_uart_get_rx_pdma_chnid(struct rt_serial_device *serial)
+rt_int32_t nu_uart_get_rx_pdma_chnid(struct rt_serial_device *serial)
 {
     nu_uart_t psNuUart = (nu_uart_t)serial;
 
@@ -846,7 +870,7 @@ struct nu_rxbuf_ctx *nu_uart_get_rx_pdma_bufaddr(struct rt_serial_device *serial
     return &psNuUart->dmabuf;
 }
 
-int8_t nu_uart_get_tx_pdma_chnid(struct rt_serial_device *serial)
+rt_int32_t nu_uart_get_tx_pdma_chnid(struct rt_serial_device *serial)
 {
     nu_uart_t psNuUart = (nu_uart_t)serial;
 
@@ -930,8 +954,14 @@ static rt_err_t nu_uart_control(struct rt_serial_device *serial, int cmd, void *
 
         if (psNuUart->dma_flag != 0)
         {
-            nu_pdma_channel_terminate(psNuUart->pdma_chanid_tx);
-            nu_pdma_channel_terminate(psNuUart->pdma_chanid_rx);
+            if (psNuUart->pdma_chanid_tx >= 0)
+            {
+                nu_pdma_channel_terminate(psNuUart->pdma_chanid_tx);
+            }
+            if (psNuUart->pdma_chanid_rx >= 0)
+            {
+                nu_pdma_channel_terminate(psNuUart->pdma_chanid_rx);
+            }
             nu_pdma_uart_rxbuf_free(psNuUart);
         }
 #endif
@@ -942,8 +972,6 @@ static rt_err_t nu_uart_control(struct rt_serial_device *serial, int cmd, void *
         break;
 
     default:
-        /* Flush TX FIFO */
-        UART_WAIT_TX_EMPTY(base);
         result = -RT_EINVAL;
         break;
 
@@ -993,6 +1021,8 @@ static int nu_uart_receive(struct rt_serial_device *serial)
     return UART_READ(base);
 }
 
+#define NU_UART_MODEM_LOOPBACK_Msk    (0x10UL)
+
 void nu_uart_set_loopback(struct rt_serial_device *serial, rt_bool_t bOn)
 {
     nu_uart_t psNuUart = (nu_uart_t)serial;
@@ -1002,7 +1032,7 @@ void nu_uart_set_loopback(struct rt_serial_device *serial, rt_bool_t bOn)
     /* Get base address of uart register */
     UART_T *base = (UART_T *)psNuUart->m_module.base;
 
-    bOn ? (base->MODEM |= 0x10) : (base->MODEM &= ~0x10);
+    bOn ? (base->MODEM |= NU_UART_MODEM_LOOPBACK_Msk) : (base->MODEM &= ~NU_UART_MODEM_LOOPBACK_Msk);
 }
 
 /**
@@ -1028,7 +1058,7 @@ rt_err_t rt_hw_uart_init(void)
         rt_memset(&nu_uart_arr[i].dmabuf, 0, sizeof(struct nu_rxbuf_ctx));
 #endif
 
-        ret = rt_hw_serial_register(&nu_uart_arr[i].dev, nu_uart_arr[i].m_module.name, flag, NULL);
+        ret = rt_hw_serial_register(&nu_uart_arr[i].dev, nu_uart_arr[i].m_module.name, flag, RT_NULL);
         RT_ASSERT(ret == RT_EOK);
     }
 

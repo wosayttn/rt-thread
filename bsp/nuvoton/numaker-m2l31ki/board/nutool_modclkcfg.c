@@ -368,6 +368,20 @@ void nutool_modclkcfg_deinit_i2c2(void)
     return;
 }
 
+void nutool_modclkcfg_init_i2c3(void)
+{
+    CLK_EnableModuleClock(I2C3_MODULE);
+
+    return;
+}
+
+void nutool_modclkcfg_deinit_i2c3(void)
+{
+    CLK_DisableModuleClock(I2C3_MODULE);
+
+    return;
+}
+
 void nutool_modclkcfg_init_isp(void)
 {
     CLK_EnableModuleClock(ISP_MODULE);
@@ -804,8 +818,7 @@ void nutool_modclkcfg_deinit_usbd(void)
 void nutool_modclkcfg_init_usbh(void)
 {
     CLK_EnableModuleClock(USBH_MODULE);
-    //CLK_SetModuleClock(USBD_MODULE, CLK_CLKSEL0_USBSEL_HIRC48M, CLK_CLKDIV0_USB(1));
-    CLK_SetModuleClock(USBD_MODULE, CLK_CLKSEL0_USBSEL_PLL, CLK_CLKDIV0_USB(3)); // PLL must be (48*(1+N)) MHz
+    CLK_SetModuleClock(USBH_MODULE, CLK_CLKSEL0_USBSEL_PLL, CLK_CLKDIV0_USB(3)); /* PLL must be (48*(1+N)) MHz */
 
     return;
 }
@@ -963,6 +976,36 @@ void nutool_modclkcfg_deinit_lpuart0(void)
     return;
 }
 
+void nutool_modclkcfg_init_ttmr0(void)
+{
+    CLK_EnableModuleClock(TTMR0_MODULE);
+    CLK_SetModuleClock(TTMR0_MODULE, LPSCC_CLKSEL0_TTMR0SEL_HIRC, MODULE_NoMsk);
+
+    return;
+}
+
+void nutool_modclkcfg_deinit_ttmr0(void)
+{
+    CLK_DisableModuleClock(TTMR0_MODULE);
+
+    return;
+}
+
+void nutool_modclkcfg_init_ttmr1(void)
+{
+    CLK_EnableModuleClock(TTMR1_MODULE);
+    CLK_SetModuleClock(TTMR1_MODULE, LPSCC_CLKSEL0_TTMR1SEL_HIRC, MODULE_NoMsk);
+
+    return;
+}
+
+void nutool_modclkcfg_deinit_ttmr1(void)
+{
+    CLK_DisableModuleClock(TTMR1_MODULE);
+
+    return;
+}
+
 void nutool_modclkcfg_init_base(void)
 {
     /* Enable HIRC/HXT/LXT/LIRC/HIRC48M clocks */
@@ -1066,11 +1109,16 @@ void nutool_modclkcfg_init(void)
 #if defined(BSP_USING_I2C2)
     nutool_modclkcfg_init_i2c2();
 #endif
+#if defined(BSP_USING_I2C3)
+    nutool_modclkcfg_init_i2c3();
+#endif
 #if defined(BSP_USING_OTG)
     nutool_modclkcfg_init_otg();
 #endif
 #if defined(BSP_USING_PDMA)
     nutool_modclkcfg_init_pdma0();
+#endif
+#if defined(BSP_USING_LPPDMA) || defined(BSP_USING_PDMA)
     nutool_modclkcfg_init_lppdma0();
 #endif
 #if defined(BSP_USING_EQEI0)
@@ -1082,11 +1130,11 @@ void nutool_modclkcfg_init(void)
 #if defined(BSP_USING_QSPI0)
     nutool_modclkcfg_init_qspi0();
 #endif
+#if defined(BSP_USING_RMC)
+    nutool_modclkcfg_init_isp();
+#endif
 #if defined(BSP_USING_RTC)
     nutool_modclkcfg_init_rtc();
-#endif
-#if defined(BSP_USING_SCUART0)
-    nutool_modclkcfg_init_sc0();
 #endif
 #if defined(BSP_USING_SPI0) || defined(BSP_USING_SPII2S0)
     nutool_modclkcfg_init_spi0();
@@ -1174,6 +1222,12 @@ void nutool_modclkcfg_init(void)
 #endif
 #if defined(BSP_USING_LPUART0)
     nutool_modclkcfg_init_lpuart0();
+#endif
+#if defined(BSP_USING_TTMR0)
+    nutool_modclkcfg_init_ttmr0();
+#endif
+#if defined(BSP_USING_TTMR1)
+    nutool_modclkcfg_init_ttmr1();
 #endif
 
     /* Update System Core Clock */

@@ -28,3 +28,4 @@
 #define NU_I2C_SLAVE_STATUS_RECEIVE_DATA_ACK              0x80UL
 
 #endif /* __DRV_I2C_H__ */
+

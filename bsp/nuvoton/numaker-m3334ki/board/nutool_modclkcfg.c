@@ -975,7 +975,7 @@ void nutool_modclkcfg_init(void)
     nutool_modclkcfg_init_pdma0();
 #endif
 
-#if defined(BSP_USING_ISP)
+#if defined(BSP_USING_ISP) || defined(BSP_USING_FMC)
     nutool_modclkcfg_init_isp();
 #endif
 
@@ -997,18 +997,16 @@ void nutool_modclkcfg_init(void)
 
 #if defined(BSP_USING_CANFD0)
     nutool_modclkcfg_init_canfd0();
+    nutool_modclkcfg_init_canram0();
 #endif
 
 #if defined(BSP_USING_CANFD1)
     nutool_modclkcfg_init_canfd1();
+    nutool_modclkcfg_init_canram1();
 #endif
 
 #if defined(BSP_USING_HSUSBD)
     nutool_modclkcfg_init_hsusbd();
-#endif
-
-#if defined(BSP_USING_SPB)
-    nutool_modclkcfg_init_spb();
 #endif
 
 #if defined(BSP_USING_FMCIDLE)
@@ -1031,7 +1029,7 @@ void nutool_modclkcfg_init(void)
     nutool_modclkcfg_init_trace();
 #endif
 
-#if defined(BSP_USING_WDT0)
+#if defined(BSP_USING_WDT) || defined(BSP_USING_WDT0)
     nutool_modclkcfg_init_wdt0();
 #endif
 
@@ -1241,7 +1239,7 @@ void nutool_modclkcfg_deinit(void)
     nutool_modclkcfg_deinit_pdma0();
 #endif
 
-#if defined(BSP_USING_ISP)
+#if defined(BSP_USING_ISP) || defined(BSP_USING_FMC)
     nutool_modclkcfg_deinit_isp();
 #endif
 
@@ -1269,15 +1267,8 @@ void nutool_modclkcfg_deinit(void)
     nutool_modclkcfg_deinit_canfd1();
 #endif
 
-#if defined(BSP_USING_HSOTG)
-    nutool_modclkcfg_init_hsotg();
-#endif
 #if defined(BSP_USING_HSUSBD)
-    nutool_modclkcfg_init_hsusbd();
-#endif
-
-#if defined(BSP_USING_SPB)
-    nutool_modclkcfg_deinit_spb();
+    nutool_modclkcfg_deinit_hsusbd();
 #endif
 
 #if defined(BSP_USING_FMCIDLE)

@@ -13,9 +13,6 @@
 #define DBG_TAG LOG_TAG
 #include "drv_log.h"
 
-/* First rising and falling edge should be ignore */
-#define NU_DUMMY_DATA   2
-
 #define NU_NO_EDGE      0
 #define NU_RISING_EDGE  1
 #define NU_FALLING_EDGE 2
@@ -82,12 +79,14 @@ struct nu_bpwmcap
     struct rt_inputcapture_device   parent;
     const struct nu_module   m_module;
     float       fUsPerTick;
-    uint8_t     u8Channel;
-    uint8_t     u8DummyData;
-    uint32_t    u32CurrentRisingCnt;
-    uint32_t    u32CurrentFallingCnt;
-    uint32_t    u32LastRisingCnt;
-    uint32_t    u32LastFallingCnt;
+    rt_uint8_t     u8Channel;
+    rt_uint8_t     u8DummyData;
+    rt_uint32_t    u32CurrentRisingCnt;
+    rt_uint32_t    u32CurrentFallingCnt;
+    rt_uint32_t    u32LastRisingCnt;
+    rt_uint32_t    u32LastFallingCnt;
+    rt_bool_t   bRisingCaptured;
+    rt_bool_t   bFallingCaptured;
     rt_bool_t   input_data_level;
 };
 typedef struct nu_bpwmcap *nu_bpwmcap_t;
@@ -113,7 +112,7 @@ static struct nu_bpwmcap nu_bpwmcap_arr [] =
 
 static struct rt_inputcapture_ops nu_bpwmcap_ops =
 {
-    .init   =   NULL,
+    .init   =   RT_NULL,
     .open   =   nu_bpwmcap_open,
     .close  =   nu_bpwmcap_close,
     .get_pulsewidth =   nu_bpwmcap_get_pulsewidth,
@@ -123,7 +122,7 @@ static struct rt_inputcapture_ops nu_bpwmcap_ops =
 static void nu_bpwmcap_isr(nu_bpwmcap_t psNuBpwmCapBase)
 {
     int i;
-    uint32_t u32Status;
+    rt_uint32_t u32Status;
 
     for (i = 0; i < BPWM_CHANNEL_NUM; i++)
     {
@@ -143,8 +142,13 @@ static void nu_bpwmcap_isr(nu_bpwmcap_t psNuBpwmCapBase)
                                      psNuBpwmCap->u8Channel,
                                      BPWM_CAPTURE_INT_RISING_LATCH);
             psNuBpwmCap->u32CurrentRisingCnt = BPWM_GET_CAPTURE_RISING_DATA((BPWM_T *)psNuBpwmCap->m_module.base, psNuBpwmCap->u8Channel);
+            psNuBpwmCap->bRisingCaptured = RT_TRUE;
+            psNuBpwmCap->input_data_level = RT_TRUE;
 
-            rt_hw_inputcapture_isr(&psNuBpwmCap->parent, psNuBpwmCap->input_data_level);
+            if (psNuBpwmCap->parent.ringbuff != RT_NULL)
+            {
+                rt_hw_inputcapture_isr(&psNuBpwmCap->parent, psNuBpwmCap->input_data_level);
+            }
 
             break;
 
@@ -153,8 +157,13 @@ static void nu_bpwmcap_isr(nu_bpwmcap_t psNuBpwmCapBase)
                                      psNuBpwmCap->u8Channel,
                                      BPWM_CAPTURE_INT_FALLING_LATCH);
             psNuBpwmCap->u32CurrentFallingCnt = BPWM_GET_CAPTURE_FALLING_DATA((BPWM_T *)psNuBpwmCap->m_module.base, psNuBpwmCap->u8Channel);
+            psNuBpwmCap->bFallingCaptured = RT_TRUE;
+            psNuBpwmCap->input_data_level = RT_FALSE;
 
-            rt_hw_inputcapture_isr(&psNuBpwmCap->parent, psNuBpwmCap->input_data_level);
+            if (psNuBpwmCap->parent.ringbuff != RT_NULL)
+            {
+                rt_hw_inputcapture_isr(&psNuBpwmCap->parent, psNuBpwmCap->input_data_level);
+            }
 
             break;
 
@@ -189,29 +198,29 @@ static rt_err_t nu_bpwmcap_get_pulsewidth(struct rt_inputcapture_device *inputca
 
     RT_ASSERT(inputcapture);
 
-    if (psNuBpwmCap->u32CurrentFallingCnt)
+    if (psNuBpwmCap->bFallingCaptured)
     {
-        if (psNuBpwmCap->u32CurrentFallingCnt > psNuBpwmCap->u32LastRisingCnt)
-            fTempCnt = psNuBpwmCap->u32CurrentFallingCnt - psNuBpwmCap->u32LastRisingCnt;
+        if (psNuBpwmCap->u32CurrentFallingCnt >= psNuBpwmCap->u32LastRisingCnt)
+            fTempCnt = (float)(psNuBpwmCap->u32CurrentFallingCnt - psNuBpwmCap->u32LastRisingCnt);
         else    /* Overrun case */
-            fTempCnt = psNuBpwmCap->u32CurrentFallingCnt + (0x10000 - psNuBpwmCap->u32LastRisingCnt);
+            fTempCnt = (float)(psNuBpwmCap->u32CurrentFallingCnt + (0x10000U - psNuBpwmCap->u32LastRisingCnt));
 
-        *pulsewidth_us = fTempCnt * psNuBpwmCap->fUsPerTick;
-        psNuBpwmCap->input_data_level = RT_FALSE;
+        *pulsewidth_us = (rt_uint32_t)(fTempCnt * psNuBpwmCap->fUsPerTick);
         psNuBpwmCap->u32LastFallingCnt = psNuBpwmCap->u32CurrentFallingCnt;
         psNuBpwmCap->u32CurrentFallingCnt = 0;
+        psNuBpwmCap->bFallingCaptured = RT_FALSE;
     }
-    else if (psNuBpwmCap->u32CurrentRisingCnt)
+    else if (psNuBpwmCap->bRisingCaptured)
     {
-        if (psNuBpwmCap->u32CurrentRisingCnt > psNuBpwmCap->u32LastFallingCnt)
-            fTempCnt = psNuBpwmCap->u32CurrentRisingCnt - psNuBpwmCap->u32LastFallingCnt;
+        if (psNuBpwmCap->u32CurrentRisingCnt >= psNuBpwmCap->u32LastFallingCnt)
+            fTempCnt = (float)(psNuBpwmCap->u32CurrentRisingCnt - psNuBpwmCap->u32LastFallingCnt);
         else    /* Overrun case */
-            fTempCnt = psNuBpwmCap->u32CurrentRisingCnt + (0x10000 - psNuBpwmCap->u32LastFallingCnt);
+            fTempCnt = (float)(psNuBpwmCap->u32CurrentRisingCnt + (0x10000U - psNuBpwmCap->u32LastFallingCnt));
 
-        *pulsewidth_us = fTempCnt * psNuBpwmCap->fUsPerTick;
-        psNuBpwmCap->input_data_level = RT_TRUE;
+        *pulsewidth_us = (rt_uint32_t)(fTempCnt * psNuBpwmCap->fUsPerTick);
         psNuBpwmCap->u32LastRisingCnt = psNuBpwmCap->u32CurrentRisingCnt;
         psNuBpwmCap->u32CurrentRisingCnt = 0;
+        psNuBpwmCap->bRisingCaptured = RT_FALSE;
     }
     else
     {
@@ -227,6 +236,8 @@ static void nu_bpwmcap_reset(nu_bpwmcap_t psNuBpwmCap)
     psNuBpwmCap->u32CurrentRisingCnt = 0;
     psNuBpwmCap->u32LastRisingCnt = 0;
     psNuBpwmCap->u32LastFallingCnt = 0;
+    psNuBpwmCap->bRisingCaptured = RT_FALSE;
+    psNuBpwmCap->bFallingCaptured = RT_FALSE;
 }
 
 static rt_err_t nu_bpwmcap_open(struct rt_inputcapture_device *inputcapture)
@@ -280,12 +291,12 @@ static rt_err_t nu_bpwmcap_close(struct rt_inputcapture_device *inputcapture)
                              psNuBpwmCap->u8Channel,
                              BPWM_CAPTURE_INT_RISING_LATCH | BPWM_CAPTURE_INT_FALLING_LATCH);
 
-    /* Disable BPWM Timer */
-    BPWM_Stop((BPWM_T *)psNuBpwmCap->m_module.base, (0x1 << psNuBpwmCap->u8Channel));
-
-    /* Disable BPWM NVIC interrupt */
-    if ((((BPWM_T *)psNuBpwmCap->m_module.base)->CAPCTL & ((0x1 << BPWM_CHANNEL_NUM) - 1)) == 0u)
+    /* Stop BPWM Timer & disable NVIC only when all capture channels are inactive */
+    if ((((BPWM_T *)psNuBpwmCap->m_module.base)->CAPCTL & ((0x1U << BPWM_CHANNEL_NUM) - 1U)) == 0u)
+    {
+        BPWM_Stop((BPWM_T *)psNuBpwmCap->m_module.base, (0x1U << psNuBpwmCap->u8Channel));
         NVIC_DisableIRQ(psNuBpwmCap->m_module.eIRQn);
+    }
 
     nu_bpwmcap_reset(psNuBpwmCap);
 

@@ -12,8 +12,9 @@
 #define DBG_TAG LOG_TAG
 #include "drv_log.h"
 
-/* Private definition ---------------------------------------------------------------*/
-#define DBG_ENABLE
+#if defined(BSP_USING_SCUART0) || defined(BSP_USING_SCUART1)
+#define NU_SCUART_HAS_INSTANCE 1
+#endif
 
 enum
 {
@@ -37,6 +38,8 @@ struct nu_scuart
     IRQn_Type irqn;
     E_SYS_IPRST rstidx;
     E_SYS_IPCLK clkidx;
+    rt_bool_t inited;
+    rt_bool_t rx_int_enabled;
 };
 typedef struct nu_scuart *nu_scuart_t;
 
@@ -62,6 +65,7 @@ static const struct rt_uart_ops nu_scuart_ops =
 static const struct serial_configure nu_scuart_default_config =
         RT_SERIAL_CONFIG_DEFAULT;
 
+#if defined(NU_SCUART_HAS_INSTANCE)
 static struct nu_scuart nu_scuart_arr[] =
 {
 #if defined(BSP_USING_SCUART0)
@@ -84,6 +88,7 @@ static struct nu_scuart nu_scuart_arr[] =
     },
 #endif
 }; /* scuart nu_scuart */
+#endif /* NU_SCUART_HAS_INSTANCE */
 
 /**
  * All SCUART interrupt service routine
@@ -111,16 +116,15 @@ static void nu_scuart_isr(int vector, void *param)
 static rt_err_t nu_scuart_configure(struct rt_serial_device *serial,
                                     struct serial_configure *cfg)
 {
-    rt_err_t ret = RT_EOK;
     uint32_t scuart_word_len = 0;
     uint32_t scuart_stop_bit = 0;
     uint32_t scuart_parity = 0;
     nu_scuart_t psNuSCUart = (nu_scuart_t)serial;
-    RT_ASSERT(psNuSCUart != RT_NULL);
 
-    /* Check baud rate */    RT_ASSERT(cfg->baud_rate != 0);
-
-    RT_ASSERT(cfg->baud_rate != 0);
+    if ((psNuSCUart == RT_NULL) || (cfg == RT_NULL) || (cfg->baud_rate == 0U))
+    {
+        return -RT_EINVAL;
+    }
 
     /* Check word len */
     switch (cfg->data_bits)
@@ -143,8 +147,7 @@ static rt_err_t nu_scuart_configure(struct rt_serial_device *serial,
 
     default:
         LOG_E("Unsupported data length");
-        ret = -RT_EINVAL;
-        goto exit_nu_scuart_configure;
+        return -RT_EINVAL;
     }
 
     /* Check stop bit */
@@ -160,8 +163,7 @@ static rt_err_t nu_scuart_configure(struct rt_serial_device *serial,
 
     default:
         LOG_E("Unsupported stop bit");
-        ret = -RT_EINVAL;
-        goto exit_nu_scuart_configure;
+        return -RT_EINVAL;
     }
 
     /* Check parity */
@@ -181,28 +183,32 @@ static rt_err_t nu_scuart_configure(struct rt_serial_device *serial,
 
     default:
         LOG_E("Unsupported parity");
-        ret = -RT_EINVAL;
-        goto exit_nu_scuart_configure;
+        return -RT_EINVAL;
     }
 
-    nu_sys_ip_reset(psNuSCUart->rstidx);
-
-    /* Open SCUART and set SCUART baud rate */
-    SCUART_Open(psNuSCUart->idx, cfg->baud_rate);
-
-    /* Set line configuration. */
-    SCUART_SetLineConfig(psNuSCUart->idx, 0, scuart_word_len, scuart_parity,
-                         scuart_stop_bit);
+    if (!psNuSCUart->inited)
+    {
+        nu_sys_ip_reset(psNuSCUart->rstidx);
+        SCUART_Open(psNuSCUart->idx, cfg->baud_rate);
+        SCUART_SetLineConfig(psNuSCUart->idx, 0, scuart_word_len, scuart_parity,
+                             scuart_stop_bit);
+        SCUART_SetTimeoutCnt(psNuSCUart->idx, 40U);
+        psNuSCUart->inited = RT_TRUE;
+    }
+    else
+    {
+        SCUART_SetLineConfig(psNuSCUart->idx, cfg->baud_rate, scuart_word_len, scuart_parity,
+                             scuart_stop_bit);
+        if (psNuSCUart->rx_int_enabled)
+        {
+            SCUART_ENABLE_INT(psNuSCUart->idx, SC_INTEN_RDAIEN_Msk | SC_INTEN_RXTOIEN_Msk);
+        }
+    }
 
     /* Enable interrupt. */
     rt_hw_interrupt_umask(psNuSCUart->irqn);
 
-exit_nu_scuart_configure:
-
-    if (ret != RT_EOK)
-        SCUART_Close(psNuSCUart->idx);
-
-    return ret;
+    return RT_EOK;
 }
 
 /**
@@ -225,6 +231,7 @@ static rt_err_t nu_scuart_control(struct rt_serial_device *serial, int cmd,
         {
             flag = SC_INTEN_RDAIEN_Msk | SC_INTEN_RXTOIEN_Msk;
             SCUART_DISABLE_INT(psNuSCUart->idx, flag);
+            psNuSCUart->rx_int_enabled = RT_FALSE;
         }
         break;
 
@@ -233,7 +240,9 @@ static rt_err_t nu_scuart_control(struct rt_serial_device *serial, int cmd,
         if (ctrl_arg == RT_DEVICE_FLAG_INT_RX) /* Enable INT-RX */
         {
             flag = SC_INTEN_RDAIEN_Msk | SC_INTEN_RXTOIEN_Msk;
+            SCUART_SetTimeoutCnt(psNuSCUart->idx, 40U);
             SCUART_ENABLE_INT(psNuSCUart->idx, flag);
+            psNuSCUart->rx_int_enabled = RT_TRUE;
         }
         break;
 
@@ -244,6 +253,8 @@ static rt_err_t nu_scuart_control(struct rt_serial_device *serial, int cmd,
 
         /* Close SCUART port */
         SCUART_Close(psNuSCUart->idx);
+        psNuSCUart->inited = RT_FALSE;
+        psNuSCUart->rx_int_enabled = RT_FALSE;
 
         break;
 
@@ -295,9 +306,10 @@ static int nu_scuart_receive(struct rt_serial_device *serial)
  */
 static int rt_hw_scuart_init(void)
 {
+    rt_err_t ret = RT_EOK;
+#if defined(NU_SCUART_HAS_INSTANCE)
     int i;
     rt_uint32_t flag;
-    rt_err_t ret = RT_EOK;
 
     for (i = (SCUART_START + 1); i < SCUART_CNT; i++)
     {
@@ -305,14 +317,17 @@ static int rt_hw_scuart_init(void)
 
         nu_scuart_arr[i].dev.ops = &nu_scuart_ops;
         nu_scuart_arr[i].dev.config = nu_scuart_default_config;
+        nu_scuart_arr[i].inited = RT_FALSE;
+        nu_scuart_arr[i].rx_int_enabled = RT_FALSE;
 
         rt_hw_interrupt_install(nu_scuart_arr[i].irqn, nu_scuart_isr, &nu_scuart_arr[i], nu_scuart_arr[i].name);
 
         nu_sys_ipclk_enable(nu_scuart_arr[i].clkidx);
 
-        ret = rt_hw_serial_register(&nu_scuart_arr[i].dev, nu_scuart_arr[i].name, flag, NULL);
+        ret = rt_hw_serial_register(&nu_scuart_arr[i].dev, nu_scuart_arr[i].name, flag, RT_NULL);
         RT_ASSERT(ret == RT_EOK);
     }
+#endif /* NU_SCUART_HAS_INSTANCE */
 
     return (int)ret;
 }

@@ -52,6 +52,9 @@ void nutool_pincfg_init_eadc0(void)
     SYS->GPB_MFPL &= ~(SYS_GPB_MFPL_PB2MFP_Msk);
     SYS->GPB_MFPL |= (SYS_GPB_MFPL_PB2MFP_EADC0_CH2);
 
+    /* Disable digital path on these EADC pins */
+    GPIO_DISABLE_DIGITAL_PATH(PB, BIT2 | BIT8 | BIT9 | BIT14);
+
     return;
 }
 
@@ -59,6 +62,9 @@ void nutool_pincfg_deinit_eadc0(void)
 {
     SYS->GPB_MFPH &= ~(SYS_GPB_MFPH_PB14MFP_Msk | SYS_GPB_MFPH_PB9MFP_Msk | SYS_GPB_MFPH_PB8MFP_Msk);
     SYS->GPB_MFPL &= ~(SYS_GPB_MFPL_PB2MFP_Msk);
+
+    /* Re-enable digital path on these EADC pins */
+    GPIO_ENABLE_DIGITAL_PATH(PB, BIT2 | BIT8 | BIT9 | BIT14);
 
     return;
 }
@@ -106,6 +112,9 @@ void nutool_pincfg_init_emac(void)
     SYS->GPC_MFPL |= (SYS_GPC_MFPL_PC7MFP_EMAC_RMII_RXD0 | SYS_GPC_MFPL_PC6MFP_EMAC_RMII_RXD1);
     SYS->GPE_MFPH &= ~(SYS_GPE_MFPH_PE12MFP_Msk | SYS_GPE_MFPH_PE11MFP_Msk | SYS_GPE_MFPH_PE10MFP_Msk | SYS_GPE_MFPH_PE9MFP_Msk | SYS_GPE_MFPH_PE8MFP_Msk);
     SYS->GPE_MFPH |= (SYS_GPE_MFPH_PE12MFP_EMAC_RMII_TXEN | SYS_GPE_MFPH_PE11MFP_EMAC_RMII_TXD1 | SYS_GPE_MFPH_PE10MFP_EMAC_RMII_TXD0 | SYS_GPE_MFPH_PE9MFP_EMAC_RMII_MDIO | SYS_GPE_MFPH_PE8MFP_EMAC_RMII_MDC);
+
+    /* Enable high slew rate on all RMII TX output pins */
+    GPIO_SetSlewCtl(PE, BIT10 | BIT11 | BIT12, GPIO_SLEWCTL_HIGH);
 
     return;
 }
@@ -475,7 +484,7 @@ void nutool_pincfg_init(void)
 #if defined(BSP_USING_I2C2)
     nutool_pincfg_init_i2c2();
 #endif
-#if defined(BSP_USING_I2S0)
+#if defined(BSP_USING_I2S0) || defined(BSP_USING_I2S)
     nutool_pincfg_init_i2s0();
 #endif
     nutool_pincfg_init_ice();
@@ -537,7 +546,7 @@ void nutool_pincfg_deinit(void)
 #if defined(BSP_USING_I2C2)
     nutool_pincfg_deinit_i2c2();
 #endif
-#if defined(BSP_USING_I2S0)
+#if defined(BSP_USING_I2S0) || defined(BSP_USING_I2S)
     nutool_pincfg_deinit_i2s0();
 #endif
     nutool_pincfg_deinit_ice();

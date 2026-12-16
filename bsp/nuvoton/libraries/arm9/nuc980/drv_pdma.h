@@ -25,7 +25,7 @@
 #define NU_PDMA_UNUSED               (-1)
 
 #define NU_PDMA_SG_LIMITED_DISTANCE  (BOARD_SDRAM_SIZE)
-#define NU_PDMA_MAX_TXCNT            ((PDMA_DSCT_CTL_TXCNT_Msk>>PDMA_DSCT_CTL_TXCNT_Pos) + 1)
+#define NU_PDMA_MAX_TXCNT            (65536UL)
 
 typedef enum
 {
@@ -84,4 +84,5 @@ void nu_pdma_sgtbls_free(nu_pdma_desc_t *ppsSgtbls, int num);
 void *nu_pdma_memcpy(void *dest, void *src, unsigned int count);
 rt_size_t nu_pdma_mempush(void *dest, void *src, uint32_t data_width, unsigned int transfer_count);
 
-#endif // __DRV_PDMA_H___
+#endif /* __DRV_PDMA_H__ */
+

@@ -5,9 +5,6 @@
  */
 
 /* Includes ------------------------------------------------------------------*/
-#include <rtthread.h>
-#include <rtdevice.h>
-#include <rthw.h>
 #include "drv_sys.h"
 #include "sys/time.h"
 
@@ -66,13 +63,16 @@ static const struct rt_rtc_ops nu_rtc_ops =
 };
 
 static rt_rtc_dev_t device_rtc;
+#if defined(RT_USING_ALARM)
+static rt_bool_t s_alarm_enabled = RT_FALSE;
+#endif
 
 /* Functions Implementation --------------------------------------------------*/
 
 static rt_err_t nu_rtc_init(void)
 {
     /* hw rtc initialise */
-    if (RTC_Open(NULL) < 0)
+    if (RTC_Open(RT_NULL) < 0)
         return -RT_ERROR;
 
     RTC_DisableInt(RTC_INTEN_ALMIEN_Msk | RTC_INTEN_TICKIEN_Msk);
@@ -134,11 +134,12 @@ static rt_err_t nu_rtc_get_secs(time_t *sec)
     struct tm tm_out;
     S_RTC_TIME_DATA_T hw_time;
 
-    if (sec == NULL)
+    if (sec == RT_NULL)
         return -(RT_EINVAL);
 
     RTC_GetDateAndTime(&hw_time);
 
+    rt_memset(&tm_out, 0, sizeof(tm_out));
     tm_out.tm_year = CONV_TO_TM_YEAR(hw_time.u32Year);
     tm_out.tm_mon  = CONV_TO_TM_MON(hw_time.u32Month);
     tm_out.tm_mday = hw_time.u32Day;
@@ -155,7 +156,7 @@ static rt_err_t nu_rtc_set_secs(time_t *sec)
     struct tm tm_in;
     S_RTC_TIME_DATA_T hw_time;
 
-    if (sec == NULL)
+    if (sec == RT_NULL)
         return -(RT_EINVAL);
 
     if (nu_rtc_is_date_valid(*sec) != RT_EOK)
@@ -180,17 +181,18 @@ static rt_err_t nu_rtc_get_alarm(struct rt_rtc_wkalarm *alarm)
 #if defined(RT_USING_ALARM)
     S_RTC_TIME_DATA_T hw_alarm;
 
-    if (alarm == NULL)
-        return -(RT_EINVAL);
+    if (alarm == RT_NULL)
+        return -RT_EINVAL;
 
     RTC_GetAlarmDateAndTime(&hw_alarm);
 
+    alarm->enable  = s_alarm_enabled;
     alarm->tm_hour = hw_alarm.u32Hour;
     alarm->tm_min  = hw_alarm.u32Minute;
     alarm->tm_sec  = hw_alarm.u32Second;
     return RT_EOK;
 #else
-    return -(RT_ENOSYS);
+    return -RT_ENOSYS;
 #endif
 }
 
@@ -199,22 +201,34 @@ static rt_err_t nu_rtc_set_alarm(struct rt_rtc_wkalarm *alarm)
 #if defined(RT_USING_ALARM)
     S_RTC_TIME_DATA_T hw_alarm;
 
-    if (alarm == NULL)
-        return -(RT_EINVAL);
+    if (alarm == RT_NULL)
+        return -RT_EINVAL;
 
-    hw_alarm.u32Year       = RTC_YEAR2000;
-    hw_alarm.u32Month      = 0;
-    hw_alarm.u32Day        = 0;
-    hw_alarm.u32Hour       = alarm->tm_hour;
-    hw_alarm.u32Minute     = alarm->tm_min;
-    hw_alarm.u32Second     = alarm->tm_sec;
-    hw_alarm.u32TimeScale  = RTC_CLOCK_24;
+    if (alarm->enable)
+    {
+        hw_alarm.u32Year       = RTC_YEAR2000;
+        hw_alarm.u32Month      = 0;
+        hw_alarm.u32Day        = 0;
+        hw_alarm.u32Hour       = alarm->tm_hour;
+        hw_alarm.u32Minute     = alarm->tm_min;
+        hw_alarm.u32Second     = alarm->tm_sec;
+        hw_alarm.u32TimeScale  = RTC_CLOCK_24;
 
-    RTC_SetAlarmDateMask(1, 1, 1, 1, 1, 1);
-    RTC_SetAlarmDateAndTime(&hw_alarm);
+        RTC_SetAlarmDateMask(1, 1, 1, 1, 1, 1);
+        RTC_SetAlarmDateAndTime(&hw_alarm);
+        RTC_CLEAR_ALARM_INT_FLAG(RTC);
+        RTC_EnableInt(RTC_INTEN_ALMIEN_Msk);
+        s_alarm_enabled = RT_TRUE;
+    }
+    else
+    {
+        RTC_DisableInt(RTC_INTEN_ALMIEN_Msk);
+        nu_rtc_alarm_reset();
+        s_alarm_enabled = RT_FALSE;
+    }
     return RT_EOK;
 #else
-    return -(RT_ENOSYS);
+    return -RT_ENOSYS;
 #endif
 }
 

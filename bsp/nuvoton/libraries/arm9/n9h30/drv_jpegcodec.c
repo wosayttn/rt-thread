@@ -4,10 +4,6 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include <rtconfig.h>
-
-#if defined(BSP_USING_JPEG)
-
 #include "drv_sys.h"
 #include "nu_jpeg.h"
 
@@ -19,15 +15,25 @@
 
 struct nu_jpeg
 {
-    struct rt_device  dev;
-    char              *name;
-    IRQn_Type         irqn;
-    E_SYS_IPRST       rstidx;
-    E_SYS_IPCLK       clkidx;
+    struct rt_device     dev;
+    char                *name;
+    IRQn_Type            irqn;
+    E_SYS_IPRST          rstidx;
+    E_SYS_IPCLK          clkidx;
 
-    struct rt_mutex   lock;
+    struct rt_mutex      lock;
+    struct rt_completion done;
 };
 typedef struct nu_jpeg *nu_jpeg_t;
+
+static VOID _jpegInit(void);
+static int32_t jpegCalScalingFactor(uint8_t u8Mode, uint16_t u16Height, uint16_t u16Width,
+                                    uint16_t u16ScalingHeight, uint16_t u16ScalingWidth,
+                                    uint16_t *pu16RatioH, uint16_t *pu16RatioW);
+static int32_t jpegSetScalingFactor(uint8_t u8Mode, uint16_t u16FactorH, uint16_t u16FactorW);
+static VOID jpegGetDecodedDimension(uint16_t *pu16Height, uint16_t *pu16Width);
+static VOID jpegSetDimension(uint16_t u16Height, uint16_t u16Width);
+static VOID jpegGetDimension(uint16_t *pu16Height, uint16_t *pu16Width);
 
 static rt_bool_t volatile g_bWait = FALSE, g_jpegError = FALSE, g_bScale = FALSE, g_OutputWait = FALSE, g_InputWait = FALSE, g_u32WindowDec = FALSE, g_bEncThumbnailDownScale = FALSE, g_bEncPrimaryDownScale = FALSE;
 static uint32_t volatile g_u32Stride, g_u32ScaleWidth, g_u32ScaleHeight, g_u32OpMode, g_u32EncRotate = 0;
@@ -44,8 +50,8 @@ static PFN_JPEG_DECWAIT_CALLBACK pfnJpegDecOutputWait = NULL;
 
 static JPEG_INFO_T jpegInfo;
 
-/* Default Quantization-Table 0 ~ 2 */
-rt_align(32) static uint8_t g_au8QTable0[64] = 
+/* Default Quantization-Table 0 ~ 1 */
+rt_align(32) static const uint8_t g_au8QTable0[64] =
 {
     0x06, 0x04, 0x04, 0x05, 0x04, 0x04, 0x06, 0x05,
     0x05, 0x05, 0x06, 0x06, 0x06, 0x07, 0x08, 0x0E,
@@ -57,7 +63,7 @@ rt_align(32) static uint8_t g_au8QTable0[64] =
     0x29, 0x26, 0x22, 0x28, 0x1F, 0x22, 0x23, 0x21
 };
 
-rt_align(32) static uint8_t g_au8QTable1[64] =
+rt_align(32) static const uint8_t g_au8QTable1[64] =
 {
     0x06, 0x06, 0x06, 0x08, 0x07, 0x08, 0x10, 0x09,
     0x09, 0x10, 0x21, 0x16, 0x13, 0x16, 0x21, 0x21,
@@ -105,8 +111,10 @@ static void nu_jpeg_isr(int vector, void *param)
         {
             if (!pfnJpegHeaderDecode())
             {
-                jpegInit();
+                JPEG_CLEAR_INT(DHE_INTS);
+                _jpegInit();
                 g_bWait = FALSE;
+                rt_completion_done(&g_sNuJpeg.done);
                 return;
             }
         }
@@ -116,17 +124,21 @@ static void nu_jpeg_isr(int vector, void *param)
             uint16_t u16RatioH, u16RatioW;
 
             if (jpegCalScalingFactor(
-                        g_u32OpMode,         //Up / Down Scaling
-                        u16Height,               //Original Height
-                        u16Width,                //Original Width
-                        g_u32ScaleHeight,            //Scaled Height
-                        g_u32ScaleWidth,         //Scaled Width
-                        &u16RatioH,              //Horizontal Ratio
-                        &u16RatioW               //Vertical Ratio
+                        g_u32OpMode,
+                        u16Height,
+                        u16Width,
+                        g_u32ScaleHeight,
+                        g_u32ScaleWidth,
+                        &u16RatioH,
+                        &u16RatioW
                     ) != E_SUCCESS)
             {
+                JPEG_CLEAR_INT(DHE_INTS);
+                _jpegInit();
                 g_bWait = FALSE;
                 g_jpegError = TRUE;
+                rt_completion_done(&g_sNuJpeg.done);
+                return;
             }
             else
             {
@@ -294,8 +306,9 @@ static void nu_jpeg_isr(int vector, void *param)
         /* Clear interrupt status */
         JPEG_CLEAR_INT(DHE_INTS);
     }
-    /* It's Decode Output Wait Interrupt */
-    else if (u32interruptStatus & JPG_DOW_INTS)
+
+    /* Decode Output Wait Interrupt */
+    if (u32interruptStatus & JPG_DOW_INTS)
     {
         if (pfnJpegDecOutputWait != NULL)
         {
@@ -304,10 +317,10 @@ static void nu_jpeg_isr(int vector, void *param)
         JPEG_CLEAR_INT(JPG_DOW_INTS);
 
         outp32(JITCR, inp32(JITCR) | Dec_Scatter_Gather);
-
     }
-    /* It's Encode Complete Interrupt */
-    else if (u32interruptStatus & ENC_INTS)
+
+    /* Encode Complete Interrupt */
+    if (u32interruptStatus & ENC_INTS)
     {
         /* Get the Encode Bit stream length */
         jpegInfo.image_size[0] = JPEG_GET_ENC_PRIMARY_BITSTREAM_SIZE();
@@ -316,12 +329,14 @@ static void nu_jpeg_isr(int vector, void *param)
         JPEG_CLEAR_INT(ENC_INTS);
 
         g_bWait = FALSE;
+        rt_completion_done(&g_sNuJpeg.done);
 
         if (pfnJpegEncodeComplete != NULL)
             pfnJpegEncodeComplete();
     }
-    /* It's Decode Complete Interrupt */
-    else if (u32interruptStatus & DEC_INTS)
+
+    /* Decode Complete Interrupt */
+    if (u32interruptStatus & DEC_INTS)
     {
         uint16_t imageWidth, imageHeight;
 
@@ -341,23 +356,28 @@ static void nu_jpeg_isr(int vector, void *param)
         JPEG_CLEAR_INT(JPG_DOW_INTS);
 
         g_bWait = FALSE;
+        rt_completion_done(&g_sNuJpeg.done);
 
         if (pfnJpegDecodeComplete != NULL)
             pfnJpegDecodeComplete();
     }
-    /* It's Decode Error Interrupt */
-    else if (u32interruptStatus & DER_INTS)
+
+    /* Decode Error Interrupt */
+    if (u32interruptStatus & DER_INTS)
     {
         /* Clear interrupt status */
         JPEG_CLEAR_INT(DER_INTS);
 
         g_bWait = FALSE;
         g_jpegError = TRUE;
+        rt_completion_done(&g_sNuJpeg.done);
 
         if (pfnJpegDecodeError != NULL)
             pfnJpegDecodeError();
     }
-    else if (u32interruptStatus & IPW_INTS)
+
+    /* Input Wait Interrupt */
+    if (u32interruptStatus & IPW_INTS)
     {
         /* Clear interrupt status */
         JPEG_CLEAR_INT(IPW_INTS);
@@ -368,17 +388,21 @@ static void nu_jpeg_isr(int vector, void *param)
         {
             if (!pfnJpegDecInputWait((g_u32DecInputWaitAddr + (g_u32BufferCount % 2) * g_u16BufferSize), g_u16BufferSize))
             {
-                jpegInit();
+                _jpegInit();
                 g_bWait = FALSE;
+                rt_completion_done(&g_sNuJpeg.done);
                 return;
             }
             g_u32BufferCount++;
         }
         else
-            while (1);
-
+        {
+            _jpegInit();
+            g_bWait = FALSE;
+            g_jpegError = TRUE;
+            rt_completion_done(&g_sNuJpeg.done);
+        }
     }
-
 }
 
 static int32_t jpegAdjustQTAB(uint8_t u8Mode, uint8_t u8Qadjust, uint8_t u8Qscaling)
@@ -394,50 +418,6 @@ static int32_t jpegAdjustQTAB(uint8_t u8Mode, uint8_t u8Qadjust, uint8_t u8Qscal
     outp32(u32Addr, ((u8Qadjust & 0xF) << 4) | (u8Qscaling & 0xF));
     return E_SUCCESS;
 }
-
-#if 0
-//Poll the interrupt status and get if the interrupt is generated
-static rt_bool_t jpegPollInt(uint32_t u32Intflag)
-{
-    if (JPEG_GET_INT_STATUS() & u32Intflag)
-        return 1;
-    else
-        return 0;
-}
-
-static uint32_t jpegPower(uint32_t u32Index, uint32_t u32Exp)
-{
-    if (u32Exp == 0)
-        return 1;
-    else
-    {
-        uint32_t u32Idx;
-        for (u32Idx = 1; u32Idx < u32Exp; u32Idx = u32Idx + 1)
-        {
-            u32Index = 2 * u32Index;
-        }
-    }
-    return u32Index;
-}
-
-static VOID jpegGetScalingFactor(
-    uint8_t   u8Mode,             //Up / Down Scaling
-    uint16_t * pu16FactorH,        //Vertical Scaling Factor
-    uint16_t * pu16FactorW         //Horizontal Scaling Factor
-)
-{
-    if (u8Mode == JPEG_DEC_PLANAR_DOWNSCALE_MODE)
-    {
-        *pu16FactorH = inp32(REG_JPSCALD) & 0x3F;
-        *pu16FactorW = (inp32(REG_JPSCALD) >> 8) & 0x1F;
-    }
-    else
-    {
-        *pu16FactorH = (inp32(REG_JUPRAT) >> 16) & 0x3FFF;
-        *pu16FactorW = inp32(REG_JUPRAT) & 0x3FFF;
-    }
-}
-#endif
 
 static int32_t jpegSetEncodeMode(uint8_t u8SourceFormat, uint16_t u16JpegFormat)
 {
@@ -521,6 +501,7 @@ static VOID jpegDecodeTrigger(void)
 {
     g_bWait = TRUE;
     g_jpegError = FALSE;
+    rt_completion_init(&g_sNuJpeg.done);
 
     rt_memset(&jpegInfo, 0, sizeof(jpegInfo));
 
@@ -551,6 +532,7 @@ static VOID jpegEncodeTrigger(void)
 {
     g_bWait = TRUE;
     g_jpegError = FALSE;
+    rt_completion_init(&g_sNuJpeg.done);
 
     g_u32OpMode = JPEG_ENC_UPSCALE_MODE;
 
@@ -637,44 +619,44 @@ static VOID jpegEncodeTrigger(void)
 }
 
 static int32_t jpegCalScalingFactor(
-    uint8_t   u8Mode,             //Up / Down Scaling
-    uint16_t  u16Height,          //Original Height
-    uint16_t  u16Width,           //Original Width
-    uint16_t  u16ScalingHeight,   //Scaled Height
-    uint16_t  u16ScalingWidth,    //Scaled Width
-    uint16_t * pu16RatioH,         //Horizontal Ratio
-    uint16_t * pu16RatioW          //Vertical Ratio
+    uint8_t   u8Mode,
+    uint16_t  u16Height,
+    uint16_t  u16Width,
+    uint16_t  u16ScalingHeight,
+    uint16_t  u16ScalingWidth,
+    uint16_t *pu16RatioH,
+    uint16_t *pu16RatioW
 )
 {
+    if (pu16RatioH == NULL || pu16RatioW == NULL)
+        return E_JPEG_INVALID_PARAM;
+
     if (u8Mode == JPEG_ENC_UPSCALE_MODE)
     {
-        if (u16ScalingHeight < u16Height || u16ScalingWidth < u16Width)
+        if (u16Width <= 2 || u16Height <= 2 || u16ScalingHeight < u16Height || u16ScalingWidth < u16Width)
             return E_JPEG_INVALID_PARAM;
 
-        *pu16RatioW = (uint32_t)((float)(u16ScalingWidth - 1) / (float)(u16Width - 2) * 1024);
-        *pu16RatioH = (uint32_t)((float)(u16ScalingHeight - 1) / (float)(u16Height - 2) * 1024);
-
+        *pu16RatioW = (uint16_t)((float)(u16ScalingWidth - 1) / (float)(u16Width - 2) * 1024);
+        *pu16RatioH = (uint16_t)((float)(u16ScalingHeight - 1) / (float)(u16Height - 2) * 1024);
     }
     else if (u8Mode == JPEG_DEC_PACKET_DOWNSCALE_MODE)
     {
-        if (u16ScalingHeight > u16Height || u16ScalingWidth > u16Width)
+        if (u16Width <= 1 || u16Height <= 1 || u16ScalingHeight > u16Height || u16ScalingWidth > u16Width)
             return E_JPEG_INVALID_PARAM;
 
-        *pu16RatioW = (uint32_t)(((float)(u16ScalingWidth) / (u16Width - 1) * 8192));
-
+        *pu16RatioW = (uint16_t)((float)(u16ScalingWidth) / (float)(u16Width - 1) * 8192);
         if (*pu16RatioW > 8192)
             *pu16RatioW = 8192;
 
-        *pu16RatioH = (uint32_t)((float)(u16ScalingHeight) / (u16Height - 1) * 8192);
-
+        *pu16RatioH = (uint16_t)((float)(u16ScalingHeight) / (float)(u16Height - 1) * 8192);
         if (*pu16RatioH > 8192)
             *pu16RatioH = 8192;
-
     }
     else if (u8Mode == JPEG_DEC_PLANAR_DOWNSCALE_MODE || u8Mode == JPEG_ENC_PLANAR_PRIMARY_DOWNSCALE_MODE || u8Mode == JPEG_ENC_PLANAR_THUMBNAIL_DOWNSCALE_MODE)
     {
         uint16_t u16RatioW, u16RatioH;
-        if (u16ScalingHeight > u16Height || u16ScalingWidth > u16Width)
+        if (u16ScalingHeight == 0 || u16ScalingWidth == 0 ||
+            u16ScalingHeight > u16Height || u16ScalingWidth > u16Width)
             return E_JPEG_INVALID_PARAM;
         if (u16Height % u16ScalingHeight)
             return E_JPEG_INVALID_PARAM;
@@ -682,13 +664,15 @@ static int32_t jpegCalScalingFactor(
             return E_JPEG_INVALID_PARAM;
 
         u16RatioW = u16Width / u16ScalingWidth;
+        if (u16RatioW < 2)
+            return E_JPEG_INVALID_PARAM;
 
-        u16RatioW = u16RatioW / 2 - 1;
+        u16RatioW = (u16RatioW / 2) - 1;
 
         if ((u16RatioW != 0) && (u16RatioW != 1) && (u16RatioW != 3))
             return E_JPEG_INVALID_PARAM;
 
-        u16RatioH = u16Height / u16ScalingHeight - 1;
+        u16RatioH = (u16Height / u16ScalingHeight) - 1;
 
         if ((u16RatioH != 0) && (u16RatioH != 1) && (u16RatioH != 3) && (u16RatioH != 7))
             return E_JPEG_INVALID_PARAM;
@@ -700,7 +684,6 @@ static int32_t jpegCalScalingFactor(
         return E_JPEG_INVALID_PARAM;
 
     return E_SUCCESS;
-
 }
 
 static int32_t jpegSetScalingFactor(
@@ -797,16 +780,19 @@ static int32_t jpegSetWindowDecode(
   * @return   E_JPEG_TIMEOUT:  Time-out \n
   *           E_SUCCESS: success
   */
-static int32_t _jpegSetQTAB(uint8_t * puQTable0, uint8_t * puQTable1, uint8_t * puQTable2, uint8_t u8num)
+static int32_t _jpegSetQTAB(const uint8_t *puQTable0, const uint8_t *puQTable1, const uint8_t *puQTable2, uint8_t u8num)
 {
     uint32_t u32value;
     uint32_t u32TimeOut;
     int i;
 
+    if (puQTable0 == NULL || puQTable1 == NULL || (u8num >= 3 && puQTable2 == NULL))
+        return E_JPEG_INVALID_PARAM;
+
     u32TimeOut = 0xFFFFFF;
     for (i = 0; i < 64; i = i + 4)
     {
-        while ((inp32(REG_JMCR) & QT_BUSY) & u32TimeOut)
+        while ((inp32(REG_JMCR) & QT_BUSY) && u32TimeOut)
             u32TimeOut--;
 
         if (!u32TimeOut)
@@ -819,7 +805,7 @@ static int32_t _jpegSetQTAB(uint8_t * puQTable0, uint8_t * puQTable1, uint8_t * 
     u32TimeOut = 0xFFFFFF;
     for (i = 0; i < 64; i = i + 4)
     {
-        while ((inp32(REG_JMCR) & QT_BUSY) & u32TimeOut)
+        while ((inp32(REG_JMCR) & QT_BUSY) && u32TimeOut)
             u32TimeOut--;
 
         if (!u32TimeOut)
@@ -838,7 +824,7 @@ static int32_t _jpegSetQTAB(uint8_t * puQTable0, uint8_t * puQTable1, uint8_t * 
 
     for (i = 0; i < 64; i = i + 4)
     {
-        while ((inp32(REG_JMCR) & QT_BUSY) & u32TimeOut)
+        while ((inp32(REG_JMCR) & QT_BUSY) && u32TimeOut)
             u32TimeOut--;
 
         if (!u32TimeOut)
@@ -849,14 +835,13 @@ static int32_t _jpegSetQTAB(uint8_t * puQTable0, uint8_t * puQTable1, uint8_t * 
     }
 
     u32TimeOut = 0xFFFFFF;
-    while ((inp32(REG_JMCR) & QT_BUSY) & u32TimeOut)
+    while ((inp32(REG_JMCR) & QT_BUSY) && u32TimeOut)
         u32TimeOut--;
 
     if (!u32TimeOut)
         return E_JPEG_TIMEOUT;
     else
         return E_SUCCESS;
-
 }
 
 int32_t jpegSetQTAB(uint8_t * puQTable0, uint8_t * puQTable1, uint8_t * puQTable2, uint8_t u8num)
@@ -989,14 +974,28 @@ VOID jpegGetInfo(JPEG_INFO_T *info)
   */
 static int32_t _jpegWait(void)
 {
-    while (1)
+    if (g_bWait)
     {
-        if (g_bWait == FALSE)
-            break;
+        if (rt_completion_wait(&g_sNuJpeg.done, rt_tick_from_millisecond(5000)) != RT_EOK)
+        {
+            return E_JPEG_TIMEOUT;
+        }
     }
 
     if (g_jpegError)
         return E_FAIL;
+
+    if (g_u16ReserveSize >= 4)
+    {
+        uint32_t u32Addr = JPEG_GET_BITSTREAM_ADDR();
+        if (u32Addr != 0)
+        {
+            outp8(u32Addr + 2, 0xFF);
+            outp8(u32Addr + 3, 0xE0);
+            outp8(u32Addr + 4, ((g_u16ReserveSize - 4) & 0xFF00) >> 8);
+            outp8(u32Addr + 5, (g_u16ReserveSize - 4) & 0xFF);
+        }
+    }
 
     return E_SUCCESS;
 }
@@ -1060,28 +1059,26 @@ VOID jpegClose(void)
 static rt_err_t nu_jpeg_init(rt_device_t dev)
 {
     uint32_t u32JPGDiv = 0;
-    uint32_t u32JPGSource;
     uint32_t u32HclkHz;
     nu_jpeg_t psNuJpeg = (nu_jpeg_t)dev;
 
     RT_ASSERT(dev != RT_NULL);
 
-    /* Set JPEG engine clock */
-    u32HclkHz = sysGetClock(SYS_HCLK234) * 1000000;
-    u32JPGSource = u32HclkHz / (((inp32(REG_CLK_DIVCTL3) & 0xf0000000) >> 28) + 1);
-
-    if (u32JPGSource > 75000000)
+    /* Set JPEG engine clock (<= 75 MHz) directly from HCLK234 */
+    u32HclkHz = sysGetClock(SYS_HCLK234) * 1000000U;
+    if (u32HclkHz > 75000000U)
     {
-        if (u32JPGSource % 75000000)
+        u32JPGDiv = (u32HclkHz + 74999999U) / 75000000U - 1U;
+        if (u32JPGDiv > 0xFU)
         {
-            u32JPGDiv = (u32JPGSource / 75000000);
+            u32JPGDiv = 0xFU;
         }
-        else
-            u32JPGDiv = (u32JPGSource / 75000000) - 1;
     }
-    outp32(REG_CLK_DIVCTL3, (inp32(REG_CLK_DIVCTL3) & ~(0xf0000000)) | ((u32JPGDiv & 0xf) << 28));
+    outp32(REG_CLK_DIVCTL3, (inp32(REG_CLK_DIVCTL3) & ~(0xF0000000U)) | ((u32JPGDiv & 0xFU) << 28));
 
-    LOG_I("JPEG Engine clock frequency is %d MHz", u32JPGSource / (u32JPGDiv + 1) / 1000000);
+    LOG_I("JPEG Engine clock frequency is %d MHz", u32HclkHz / (u32JPGDiv + 1U) / 1000000U);
+
+    rt_completion_init(&psNuJpeg->done);
 
     /* Register ISR and Response JPEG Interrupt. */
     rt_hw_interrupt_install(psNuJpeg->irqn, nu_jpeg_isr, (void *)psNuJpeg, psNuJpeg->name);
@@ -1103,7 +1100,7 @@ static rt_err_t nu_jpeg_open(rt_device_t dev, rt_uint16_t oflag)
 
     /* Reset JPEG codec and internal variables. */
     nu_sys_ip_reset(psNuJpeg->rstidx);
-    jpegInit();
+    _jpegInit();
 
     result = rt_mutex_release(&psNuJpeg->lock);
     RT_ASSERT(result == RT_EOK);
@@ -1137,23 +1134,35 @@ static rt_err_t nu_jpeg_close(rt_device_t dev)
 static rt_err_t nu_jpeg_control(rt_device_t dev, int cmd, void *args)
 {
     JPEG_WINDOW_DECODE_T *winDecode;
-    uint32_t * pu32Tmp;
+    uint32_t *pu32Tmp;
     uint32_t arg0 = 0, arg1 = 0;
+    rt_err_t ret = RT_EOK;
     rt_err_t result;
     nu_jpeg_t psNuJpeg = (nu_jpeg_t)dev;
-
     nu_jpeg_ioctl_t psNuJpegIoctl = (nu_jpeg_ioctl_t)args;
 
     RT_ASSERT(dev != RT_NULL);
-
-    result = rt_mutex_take(&psNuJpeg->lock, RT_WAITING_FOREVER);
-    RT_ASSERT(result == RT_EOK);
 
     if (psNuJpegIoctl != RT_NULL)
     {
         arg0 = psNuJpegIoctl->arg0;
         arg1 = psNuJpegIoctl->arg1;
     }
+
+    /* Wait outside mutex so concurrent status queries do not deadlock. */
+    if (cmd == JPEG_IOCTL_WAITDONE)
+    {
+        int32_t *pi32ret = (int32_t *)arg0;
+        int32_t wait_ret = _jpegWait();
+        if (pi32ret != RT_NULL)
+        {
+            *pi32ret = wait_ret;
+        }
+        return (wait_ret == E_SUCCESS) ? RT_EOK : -RT_ERROR;
+    }
+
+    result = rt_mutex_take(&psNuJpeg->lock, RT_WAITING_FOREVER);
+    RT_ASSERT(result == RT_EOK);
 
     switch (cmd)
     {
@@ -1185,39 +1194,42 @@ static rt_err_t nu_jpeg_control(rt_device_t dev, int cmd, void *args)
         JPEG_ENC_SET_HEADER_CONTROL(arg0);
         break;
     case JPEG_IOCTL_SET_DEFAULT_QTAB:
-        jpegSetQTAB(g_au8QTable0, g_au8QTable1, 0, 2);
+        if (_jpegSetQTAB(g_au8QTable0, g_au8QTable1, NULL, 2) != E_SUCCESS)
+            ret = -RT_ERROR;
         break;
     case JPEG_IOCTL_SET_DECODE_MODE:
-        jpegSetDecodeMode(arg0);
+        if (jpegSetDecodeMode(arg0) != E_SUCCESS)
+            ret = -RT_EINVAL;
         break;
     case JPEG_IOCTL_SET_ENCODE_MODE:
-        jpegSetEncodeMode(arg0, arg1);
+        if (jpegSetEncodeMode(arg0, arg1) != E_SUCCESS)
+            ret = -RT_EINVAL;
         break;
     case JPEG_IOCTL_SET_DIMENSION:
         jpegSetDimension(arg0, arg1);
         break;
     case JPEG_IOCTL_ENCODE_TRIGGER:
         jpegEncodeTrigger();
-        if (g_u16ReserveSize != 0)
-        {
-            uint32_t u32Addr = JPEG_GET_BITSTREAM_ADDR();
-            outp8(u32Addr + 2, 0xFF);
-            outp8(u32Addr + 3, 0xE0);
-            outp8(u32Addr + 4, ((g_u16ReserveSize - 4) & 0xFF00) >> 8);
-            outp8(u32Addr + 5, (g_u16ReserveSize - 4) & 0xFF);
-        }
         break;
     case JPEG_IOCTL_DECODE_TRIGGER:
         jpegDecodeTrigger();
         break;
     case JPEG_IOCTL_WINDOW_DECODE:
         winDecode = (JPEG_WINDOW_DECODE_T *)arg0;
-        jpegSetWindowDecode(winDecode->u16StartMCUX, winDecode->u16StartMCUY,
-                            winDecode->u16EndMCUX, winDecode->u16EndMCUY, winDecode->u32Stride);
+        if (winDecode == RT_NULL)
+        {
+            ret = -RT_EINVAL;
+            break;
+        }
+        if (jpegSetWindowDecode(winDecode->u16StartMCUX, winDecode->u16StartMCUY,
+                                winDecode->u16EndMCUX, winDecode->u16EndMCUY, winDecode->u32Stride) != E_SUCCESS)
+        {
+            ret = -RT_EINVAL;
+            break;
+        }
         g_u32WindowDec = TRUE;
         g_u32windowSizeX = winDecode->u32Stride;
         g_u32windowSizeY = 16 * (winDecode->u16EndMCUY - winDecode->u16StartMCUY + 1);
-
         break;
     case JPEG_IOCTL_SET_DECODE_STRIDE:
         g_u32Stride = arg0;
@@ -1233,16 +1245,17 @@ static rt_err_t nu_jpeg_control(rt_device_t dev, int cmd, void *args)
         g_u32ScaleHeight = arg0;
         break;
     case JPEG_IOCTL_SET_HEADERDECODE_CALBACKFUN:
-        pfnJpegHeaderDecode = (PFN_JPEG_HEADERDECODE_CALLBACK) arg0;
+        pfnJpegHeaderDecode = (PFN_JPEG_HEADERDECODE_CALLBACK)arg0;
         break;
     case JPEG_IOCTL_SET_DECINPUTWAIT_CALBACKFUN:
         g_InputWait = TRUE;
-        pfnJpegDecInputWait = (PFN_JPEG_DECWAIT_CALLBACK) arg0;
-        JPEG_DEC_SET_INPUT_WAIT(((uint16_t) arg1 / 2048));
+        pfnJpegDecInputWait = (PFN_JPEG_DECWAIT_CALLBACK)arg0;
+        JPEG_DEC_SET_INPUT_WAIT(((uint16_t)arg1 / 2048));
         g_u16BufferSize = arg1 / 2;
         break;
     case JPEG_IOCTL_ADJUST_QTAB:
-        jpegAdjustQTAB(arg0, ((arg1 & 0xFF00) >> 4), (arg1 & 0xFF));
+        if (jpegAdjustQTAB(arg0, ((arg1 & 0xFF00U) >> 8), (arg1 & 0xFFU)) != E_SUCCESS)
+            ret = -RT_EINVAL;
         break;
     case JPEG_IOCTL_ENC_RESERVED_FOR_SOFTWARE:
         if (arg0 > 0)
@@ -1269,11 +1282,13 @@ static rt_err_t nu_jpeg_control(rt_device_t dev, int cmd, void *args)
         outp32(REG_JTRST, arg0);
         break;
     case JPEG_IOCTL_GET_ENCODE_PRIMARY_RESTART_INTERVAL:
-        pu32Tmp = (uint32_t *) arg0;
+        pu32Tmp = (uint32_t *)arg0;
+        if (pu32Tmp == RT_NULL) { ret = -RT_EINVAL; break; }
         *pu32Tmp = inp32(REG_JPRST);
         break;
     case JPEG_IOCTL_GET_ENCODE_THUMBNAIL_RESTART_INTERVAL:
-        pu32Tmp = (uint32_t *) arg0;
+        pu32Tmp = (uint32_t *)arg0;
+        if (pu32Tmp == RT_NULL) { ret = -RT_EINVAL; break; }
         *pu32Tmp = inp32(REG_JTRST);
         break;
 
@@ -1284,13 +1299,15 @@ static rt_err_t nu_jpeg_control(rt_device_t dev, int cmd, void *args)
         outp32(REG_JOFFSET, arg0);
         break;
     case JPEG_IOCTL_GET_THUMBNAIL_DIMENSION:
-        pu32Tmp = (uint32_t *) arg0;
+        if (arg0 == 0 || arg1 == 0) { ret = -RT_EINVAL; break; }
+        pu32Tmp = (uint32_t *)arg0;
         *pu32Tmp = inp32(REG_JTHBWH) >> 16;
-        pu32Tmp = (uint32_t *) arg1;
+        pu32Tmp = (uint32_t *)arg1;
         *pu32Tmp = inp32(REG_JTHBWH) & 0x1FFF;
         break;
     case JPEG_IOCTL_GET_ENCODE_SW_OFFSET:
-        pu32Tmp = (uint32_t *) arg0;
+        pu32Tmp = (uint32_t *)arg0;
+        if (pu32Tmp == RT_NULL) { ret = -RT_EINVAL; break; }
         *pu32Tmp = inp32(REG_JOFFSET);
         break;
     case JPEG_IOCTL_SET_ENCODE_PRIMARY_DOWNSCALE:
@@ -1318,7 +1335,7 @@ static rt_err_t nu_jpeg_control(rt_device_t dev, int cmd, void *args)
         outp32(REG_JITCR, (inp32(REG_JITCR) & ~ROTATE));
         break;
     case JPEG_IOCTL_SET_DECOUTPUTWAIT_CALBACKFUN:
-        pfnJpegDecOutputWait = (PFN_JPEG_DECWAIT_CALLBACK) arg0;
+        pfnJpegDecOutputWait = (PFN_JPEG_DECWAIT_CALLBACK)arg0;
         break;
     case JPEG_IOCTL_SET_DECOUTPUTWAIT:
         outp32(JYADDR0, arg0);
@@ -1326,21 +1343,23 @@ static rt_err_t nu_jpeg_control(rt_device_t dev, int cmd, void *args)
         g_OutputWait = TRUE;
         break;
     case JPEG_IOCTL_GET_DECOUTPUTWAIT_ADDR:
-        pu32Tmp = (uint32_t *) arg0;
+        pu32Tmp = (uint32_t *)arg0;
+        if (pu32Tmp == RT_NULL) { ret = -RT_EINVAL; break; }
         *pu32Tmp = inp32(JYADDR0);
         break;
     case JPEG_IOCTL_GET_DECOUTPUTWAIT_SIZE:
-        pu32Tmp = (uint32_t *) arg0;
+        pu32Tmp = (uint32_t *)arg0;
+        if (pu32Tmp == RT_NULL) { ret = -RT_EINVAL; break; }
         *pu32Tmp = inp32(JDOWFBS);
         break;
     case JPEG_IOCTL_SET_DECODE_COMPLETE_CALBACKFUN:
-        pfnJpegDecodeComplete = (PFN_JPEG_CALLBACK) arg0;
+        pfnJpegDecodeComplete = (PFN_JPEG_CALLBACK)arg0;
         break;
     case JPEG_IOCTL_SET_ENCODE_COMPLETE_CALBACKFUN:
-        pfnJpegEncodeComplete = (PFN_JPEG_CALLBACK) arg0;
+        pfnJpegEncodeComplete = (PFN_JPEG_CALLBACK)arg0;
         break;
     case JPEG_IOCTL_SET_DECODE_ERROR_CALBACKFUN:
-        pfnJpegDecodeError = (PFN_JPEG_CALLBACK) arg0;
+        pfnJpegDecodeError = (PFN_JPEG_CALLBACK)arg0;
         break;
 
     /* Extended IOCTL command */
@@ -1348,52 +1367,65 @@ static rt_err_t nu_jpeg_control(rt_device_t dev, int cmd, void *args)
     {
         nu_jpeg_qtab_t psJpegQtab = (nu_jpeg_qtab_t)arg0;
         int32_t *pi32ret = (int32_t *)arg1;
-        *pi32ret = _jpegSetQTAB(psJpegQtab->puQTable0, psJpegQtab->puQTable1, psJpegQtab->puQTable2, psJpegQtab->u8num);
+        if (psJpegQtab == RT_NULL) { ret = -RT_EINVAL; break; }
+        int32_t qret = _jpegSetQTAB(psJpegQtab->puQTable0, psJpegQtab->puQTable1, psJpegQtab->puQTable2, psJpegQtab->u8num);
+        if (pi32ret != RT_NULL) *pi32ret = qret;
+        if (qret != E_SUCCESS) ret = -RT_ERROR;
     }
     break;
     case JPEG_IOCTL_INITIAL_CODEC:
         _jpegInit();
         break;
     case JPEG_IOCTL_GET_INFO:
+        if (arg0 == 0) { ret = -RT_EINVAL; break; }
         _jpegGetInfo((JPEG_INFO_T *)arg0);
         break;
     case JPEG_IOCTL_IS_READY:
     {
         uint32_t *pu32ret = (uint32_t *)arg0;
+        if (pu32ret == RT_NULL) { ret = -RT_EINVAL; break; }
         *pu32ret = _jpegIsReady();
-
-    }
-    break;
-    case JPEG_IOCTL_WAITDONE:
-    {
-        int32_t *pi32ret = (int32_t *)arg0;
-        *pi32ret = _jpegWait();
     }
     break;
 
     default:
+        ret = -RT_EINVAL;
         break;
     }
 
     result = rt_mutex_release(&psNuJpeg->lock);
     RT_ASSERT(result == RT_EOK);
 
-    return RT_EOK;
+    return ret;
 }
 
-/* Hardward JPEG codec init */
+#ifdef RT_USING_DEVICE_OPS
+static const struct rt_device_ops nu_jpeg_ops =
+{
+    .init    = nu_jpeg_init,
+    .open    = nu_jpeg_open,
+    .close   = nu_jpeg_close,
+    .control = nu_jpeg_control,
+};
+#endif
+
+/* Hardware JPEG codec init */
 static int rt_hw_jpeg_init(void)
 {
     rt_err_t ret = RT_EOK;
 
-    /* Register sdcard device */
-    g_sNuJpeg.dev.type  = RT_Device_Class_Miscellaneous;
-    g_sNuJpeg.dev.init  = nu_jpeg_init;
-    g_sNuJpeg.dev.open  = nu_jpeg_open;
+    /* Register JPEG device */
+    g_sNuJpeg.dev.type = RT_Device_Class_Miscellaneous;
+#ifdef RT_USING_DEVICE_OPS
+    g_sNuJpeg.dev.ops  = &nu_jpeg_ops;
+#else
+    g_sNuJpeg.dev.init = nu_jpeg_init;
+    g_sNuJpeg.dev.open = nu_jpeg_open;
     g_sNuJpeg.dev.close = nu_jpeg_close;
-    g_sNuJpeg.dev.read  = RT_NULL;
+    g_sNuJpeg.dev.read = RT_NULL;
     g_sNuJpeg.dev.write = RT_NULL;
     g_sNuJpeg.dev.control = nu_jpeg_control;
+#endif
 
     /* Private */
     g_sNuJpeg.dev.user_data = (void *)&g_sNuJpeg;
@@ -1408,5 +1440,3 @@ static int rt_hw_jpeg_init(void)
     return (int)ret;
 }
 INIT_DEVICE_EXPORT(rt_hw_jpeg_init);
-
-#endif /* BSP_USING_JPEG */

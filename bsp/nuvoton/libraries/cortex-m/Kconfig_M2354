@@ -3,7 +3,7 @@ config SOC_FAMILY_NUMICRO
 
 config SOC_SERIES_M2354
     bool
-    select ARCH_ARM_CORTEX_M23
+    select ARCH_ARM_ARMV8M
     select SOC_FAMILY_NUMICRO
     select RT_USING_COMPONENTS_INIT
     select RT_USING_USER_MAIN

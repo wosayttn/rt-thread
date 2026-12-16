@@ -6,7 +6,6 @@
 
 /* Includes ------------------------------------------------------------------*/
 #include "drv_sys.h"
-#include "rthw.h"
 
 /* Defines / Macros ----------------------------------------------------------*/
 #undef LOG_TAG
@@ -46,8 +45,8 @@ struct nu_soft_i2c_config
 
 struct nu_soft_i2c
 {
-    struct rt_i2c_bit_ops ops;
     struct rt_i2c_bus_device soft_i2c_bus;
+    struct rt_i2c_bit_ops ops;
 };
 
 /* Static Function Prototypes ------------------------------------------------*/
@@ -127,6 +126,13 @@ static rt_err_t nu_soft_i2c_bus_unlock(const struct nu_soft_i2c_config *cfg)
             rt_pin_write(cfg->scl, PIN_LOW);
             nu_soft_i2c_udelay(100);
         }
+        /* Generate STOP condition and release SCL/SDA HIGH */
+        rt_pin_write(cfg->sda, PIN_LOW);
+        nu_soft_i2c_udelay(100);
+        rt_pin_write(cfg->scl, PIN_HIGH);
+        nu_soft_i2c_udelay(100);
+        rt_pin_write(cfg->sda, PIN_HIGH);
+        nu_soft_i2c_udelay(100);
     }
     if (PIN_LOW == rt_pin_read(cfg->sda))
     {
@@ -196,11 +202,13 @@ int rt_soft_i2c_init(void)
         nu_soft_i2c_obj[i].ops.data = (void *)&nu_soft_i2c_cfg[i];
         nu_soft_i2c_obj[i].soft_i2c_bus.priv = &nu_soft_i2c_obj[i].ops;
         nu_soft_i2c_gpio_init(&nu_soft_i2c_cfg[i]);
+        if (nu_soft_i2c_bus_unlock(&nu_soft_i2c_cfg[i]) != RT_EOK)
+        {
+            LOG_W("software %s bus unlock failed", nu_soft_i2c_cfg[i].bus_name);
+        }
 
         result = rt_i2c_bit_add_bus(&nu_soft_i2c_obj[i].soft_i2c_bus, nu_soft_i2c_cfg[i].bus_name);
         RT_ASSERT(result == RT_EOK);
-
-        nu_soft_i2c_bus_unlock(&nu_soft_i2c_cfg[i]);
 
         LOG_D("software simulation %s init done, pin scl: %d, pin sda %d",
               nu_soft_i2c_cfg[i].bus_name,

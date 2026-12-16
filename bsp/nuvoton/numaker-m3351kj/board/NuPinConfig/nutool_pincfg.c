@@ -55,7 +55,7 @@ void expansion_nutft_pin_init(void)
 #if defined(BOARD_USING_NUTFT_BUTTON)
     SYS->GPB_MFP0 &= ~(SYS_GPB_MFP0_PB0MFP_Msk | SYS_GPB_MFP0_PB1MFP_Msk);
 
-    /* Disable digital path on these ADC pins */
+    /* Enable digital path on button pins */
     GPIO_ENABLE_DIGITAL_PATH(PB, BIT0 | BIT1);
 #endif
 
@@ -86,7 +86,8 @@ void nutool_pincfg_init_i3c0(void)
     SET_I3C0_SCL_PA1();
 
     /* Use TYPE-A Resistance Connection */
-    PA->PUSEL = ((GPIO_PUSEL_PULL_UP << (0 << 1)) | (GPIO_PUSEL_PULL_UP << (1 << 1)));
+    PA->PUSEL = (PA->PUSEL & ~(GPIO_PUSEL_PUSEL0_Msk | GPIO_PUSEL_PUSEL1_Msk)) |
+                ((GPIO_PUSEL_PULL_UP << (0 << 1)) | (GPIO_PUSEL_PULL_UP << (1 << 1)));
     SET_I3C0_PUPEN_PA2();
 
     return;

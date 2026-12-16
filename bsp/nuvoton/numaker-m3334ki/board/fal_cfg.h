@@ -8,8 +8,9 @@
 #define _FAL_CFG_H_
 
 #include <rtconfig.h>
-#include <fal.h>
-#include "drv_fmc.h"
+#if defined(BSP_USING_FMC)
+    #include "drv_fmc.h"
+#endif
 
 /* ===================== Flash device Configuration ========================= */
 #if defined(FAL_PART_HAS_TABLE_CFG)
@@ -27,7 +28,7 @@
 #endif
 
 /* ---------------- QSPI ---------------- */
-#if (defined(BOARD_USING_QSPI_FLASH) || defined(BOARD_USING_NUFUN_QSPI_FLASH)) && defined(FAL_USING_SFUD_PORT)
+#if defined(BOARD_USING_QSPI_FLASH) && defined(FAL_USING_SFUD_PORT)
 extern struct fal_flash_dev        nor_flash0;
 #define IFDEF_BOARD_USING_QSPI     &nor_flash0,
 #define FAL_PART_QSPI \
@@ -38,7 +39,7 @@ extern struct fal_flash_dev        nor_flash0;
 #endif
 
 /* ---------------- Device Table ---------------- */
-#if defined(BSP_USING_FMC) || ((defined(BOARD_USING_QSPI_FLASH) || defined(BOARD_USING_NUFUN_QSPI_FLASH)) && defined(FAL_USING_SFUD_PORT))
+#if defined(BSP_USING_FMC) || (defined(BOARD_USING_QSPI_FLASH) && defined(FAL_USING_SFUD_PORT))
 #define FAL_FLASH_DEV_TABLE     \
         {                               \
             IFDEF_BOARD_USING_FMC       \
@@ -49,7 +50,7 @@ extern struct fal_flash_dev        nor_flash0;
 #endif
 
 /* ---------------- Partition Table ---------------- */
-#if defined(BSP_USING_FMC) || ((defined(BOARD_USING_QSPI_FLASH) || defined(BOARD_USING_NUFUN_QSPI_FLASH)) && defined(FAL_USING_SFUD_PORT))
+#if defined(BSP_USING_FMC) || (defined(BOARD_USING_QSPI_FLASH) && defined(FAL_USING_SFUD_PORT))
 #define FAL_PART_TABLE          \
         {                               \
             FAL_PART_FMC                \

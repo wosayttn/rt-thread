@@ -15,9 +15,9 @@ extern "C" {
 
 struct nu_slcd_pixel
 {
-    uint32_t m_u32Com;
-    uint32_t m_u32Seg;
-    uint32_t m_u32OnFlag;
+    rt_uint32_t m_u32Com;
+    rt_uint32_t m_u32Seg;
+    rt_uint32_t m_u32OnFlag;
 };
 typedef struct nu_slcd_pixel *nu_slcd_pixel_t;
 

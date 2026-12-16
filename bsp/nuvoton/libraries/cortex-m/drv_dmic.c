@@ -5,13 +5,8 @@
  */
 
 /* Includes ------------------------------------------------------------------*/
-#include <rtconfig.h>
-
-#if defined(BSP_USING_DMIC)
-
-#include "NuMicro.h"
+#include "drv_sys.h"
 #include "drv_pdma.h"
-#include <rtdevice.h>
 
 /* Defines / Macros ----------------------------------------------------------*/
 #undef LOG_TAG
@@ -63,10 +58,10 @@ enum
 
 struct nu_dmic_dai
 {
-    int32_t pdma_perp;
-    int32_t pdma_chanid;
+    rt_int32_t pdma_perp;
+    rt_int32_t pdma_chanid;
     rt_uint8_t *fifo;
-    int16_t fifo_block_idx;
+    rt_int16_t fifo_block_idx;
     nu_pdma_desc_t pdma_descs[NU_DMIC_DMA_BUF_BLOCK_NUMBER];
 };
 typedef struct nu_dmic_dai *nu_dmic_dai_t;
@@ -78,7 +73,7 @@ struct nu_dmic
 
     char *name;
     DMIC_T *base;
-    uint32_t rst;
+    rt_uint32_t rst;
 
     struct nu_dmic_dai dmic_dais[NU_DMIC_DAI_CNT];
 };
@@ -110,15 +105,17 @@ static struct nu_dmic nu_dmic_arr[] =
 #endif
 };
 
-static NVT_NONCACHEABLE uint8_t s_DMABufPool[DMIC_CNT * NU_DMIC_DAI_CNT][NU_DMIC_DMA_FIFO_SIZE];
+#if defined(BSP_USING_DMIC0)
+static NVT_NONCACHEABLE rt_uint8_t s_DMABufPool[DMIC_CNT * NU_DMIC_DAI_CNT][NU_DMIC_DMA_FIFO_SIZE];
+#endif
 
 /* Functions Implementation --------------------------------------------------*/
-static uint32_t nu_dmic_get_fifo_width(DMIC_T *dmic)
+static rt_uint32_t nu_dmic_get_fifo_width(DMIC_T *dmic)
 {
     return (dmic->CTL & DMIC_CTL_FIFOWIDTH_Msk);
 }
 
-static void nu_pdma_dmic_rx_cb(void *pvUserData, uint32_t u32EventFilter)
+static void nu_pdma_dmic_rx_cb(void *pvUserData, rt_uint32_t u32EventFilter)
 {
     nu_dmic_t psNuDMIC = (nu_dmic_t)pvUserData;
     nu_dmic_dai_t psNuDMICDai;
@@ -135,8 +132,8 @@ static void nu_pdma_dmic_rx_cb(void *pvUserData, uint32_t u32EventFilter)
         /* Move 24-bit valid data to MSB for recording. */
         if (nu_dmic_get_fifo_width(psNuDMIC->base) == DMIC_FIFOWIDTH_24)
         {
-            uint32_t *pu32PCM = (uint32_t *)pbuf_old;
-            int count = NU_DMIC_DMA_BUF_BLOCK_SIZE / (int)sizeof(uint32_t);
+            rt_uint32_t *pu32PCM = (rt_uint32_t *)pbuf_old;
+            int count = NU_DMIC_DMA_BUF_BLOCK_SIZE / (int)sizeof(rt_uint32_t);
 
             for (int i = 0; i < count; i++)
             {
@@ -192,9 +189,9 @@ static rt_err_t nu_dmic_pdma_sc_config(nu_dmic_t psNuDMIC, E_DMIC_DAI dai)
         result = nu_pdma_desc_setup(psNuDMICDai->pdma_chanid,
                                     psNuDMICDai->pdma_descs[i],
                                     dw,
-                                    (uint32_t)&psNuDMIC->base->FIFO,
-                                    (uint32_t)&psNuDMICDai->fifo[0] + (i * NU_DMIC_DMA_BUF_BLOCK_SIZE),
-                                    (int32_t)NU_DMIC_DMA_BUF_BLOCK_SIZE / (dw / 8),
+                                    (rt_uint32_t)&psNuDMIC->base->FIFO,
+                                    (rt_uint32_t)&psNuDMICDai->fifo[0] + (i * NU_DMIC_DMA_BUF_BLOCK_SIZE),
+                                    (rt_int32_t)NU_DMIC_DMA_BUF_BLOCK_SIZE / (dw / 8),
                                     psNuDMICDai->pdma_descs[(i + 1) % NU_DMIC_DMA_BUF_BLOCK_NUMBER],
                                     0);
         RT_ASSERT(result == RT_EOK);
@@ -209,7 +206,7 @@ static rt_err_t nu_dmic_pdma_sc_config(nu_dmic_t psNuDMIC, E_DMIC_DAI dai)
 
 static rt_bool_t nu_dmic_capacity_check(struct rt_audio_configure *pconfig)
 {
-    uint32_t u32ChEn = 0, i;
+    rt_uint32_t u32ChEn = 0, i;
 
     switch (pconfig->samplebits)
     {
@@ -229,9 +226,9 @@ static rt_bool_t nu_dmic_capacity_check(struct rt_audio_configure *pconfig)
         }
     }
 
-    if (pconfig->channels > u32ChEn)
+    if (pconfig->channels == 0 || pconfig->channels > u32ChEn)
     {
-        LOG_W("Channel Enabling number(%d) is less than configuration(%d).", u32ChEn, pconfig->channels);
+        LOG_W("Invalid channel configuration(%d) for enabled channel count(%d).", pconfig->channels, u32ChEn);
         goto exit_nu_dmic_capacity_check;
     }
 
@@ -248,7 +245,7 @@ static rt_err_t nu_dmic_dai_setup(nu_dmic_t psNuDMIC, struct rt_audio_configure 
     /* Open DMIC */
     if (nu_dmic_capacity_check(pconfig) == RT_TRUE)
     {
-        uint32_t u32RealSmplRate;
+        rt_uint32_t u32RealSmplRate;
 
         LOG_I("%d %d %d", pconfig->samplerate, pconfig->channels, pconfig->samplebits);
 
@@ -276,7 +273,7 @@ static rt_err_t nu_dmic_dai_setup(nu_dmic_t psNuDMIC, struct rt_audio_configure 
         }
         else
         {
-            RT_ASSERT(0);
+            return -RT_EINVAL;
         }
 
         /* Clear FIFO */
@@ -424,6 +421,14 @@ static rt_err_t nu_dmic_configure(struct rt_audio_device *audio, struct rt_audio
             }
             break;
 
+        case AUDIO_DSP_CHANNELS:
+            if (psNuDMIC->config.channels != caps->udata.config.channels)
+            {
+                psNuDMIC->config.channels = caps->udata.config.channels;
+                bNeedReset = RT_TRUE;
+            }
+            break;
+
         case AUDIO_DSP_SAMPLERATE:
             if (psNuDMIC->config.samplerate != caps->udata.config.samplerate)
             {
@@ -470,6 +475,11 @@ static rt_err_t nu_dmic_start(struct rt_audio_device *audio, int stream)
 
     RT_ASSERT(audio);
 
+    if (stream != AUDIO_STREAM_RECORD)
+    {
+        return -RT_EINVAL;
+    }
+
     /* Restart all: DMIC. */
     nu_dmic_stop(audio, stream);
     if (nu_dmic_dai_setup(psNuDMIC, &psNuDMIC->config) != RT_EOK)
@@ -481,7 +491,14 @@ static rt_err_t nu_dmic_start(struct rt_audio_device *audio, int stream)
     {
     case AUDIO_STREAM_RECORD:
     {
-        nu_dmic_pdma_sc_config(psNuDMIC, NU_DMIC_DAI_CAPTURE);
+        rt_uint32_t timeout = 100000U;
+        rt_err_t ret;
+
+        ret = nu_dmic_pdma_sc_config(psNuDMIC, NU_DMIC_DAI_CAPTURE);
+        if (ret != RT_EOK)
+        {
+            return ret;
+        }
 
         rt_thread_mdelay(10);
 
@@ -489,7 +506,14 @@ static rt_err_t nu_dmic_start(struct rt_audio_device *audio, int stream)
         DMIC_ClearFIFO(psNuDMIC->base);
 
         /* Wait FIFO is cleared. */
-        while (!DMIC_IS_FIFOEMPTY(psNuDMIC->base));
+        while (!DMIC_IS_FIFOEMPTY(psNuDMIC->base))
+        {
+            if (--timeout == 0U)
+            {
+                LOG_E("Timeout waiting for DMIC FIFO empty.");
+                return -RT_ETIMEOUT;
+            }
+        }
 
         DMIC_ENABLE_LPPDMA(psNuDMIC->base);
 
@@ -498,7 +522,7 @@ static rt_err_t nu_dmic_start(struct rt_audio_device *audio, int stream)
     break;
 
     default:
-        return -RT_ERROR;
+        return -RT_EINVAL;
     }
 
     return RT_EOK;
@@ -576,6 +600,7 @@ static rt_err_t nu_hw_dmic_pdma_allocate(nu_dmic_dai_t psNuDMICDai)
 
 int rt_hw_dmic_init(void)
 {
+#if defined(BSP_USING_DMIC0)
     int i, j;
     rt_err_t ret;
     nu_dmic_dai_t psNuDMICDai;
@@ -589,7 +614,7 @@ int rt_hw_dmic_init(void)
     {
         for (i = 0; i < NU_DMIC_DAI_CNT; i++)
         {
-            uint8_t *pu8ptr = (uint8_t *)&s_DMABufPool[j * NU_DMIC_DAI_CNT + i][0];
+            rt_uint8_t *pu8ptr = (rt_uint8_t *)&s_DMABufPool[j * NU_DMIC_DAI_CNT + i][0];
             psNuDMICDai = &nu_dmic_arr[j].dmic_dais[i];
             psNuDMICDai->fifo = pu8ptr;
 
@@ -597,21 +622,33 @@ int rt_hw_dmic_init(void)
             psNuDMICDai->fifo_block_idx = 0;
 
             ret = nu_hw_dmic_pdma_allocate(psNuDMICDai);
-            RT_ASSERT(ret == RT_EOK);
+            if (ret != RT_EOK)
+            {
+                LOG_E("Failed to allocate PDMA channel for %s (%d).", nu_dmic_arr[j].name, ret);
+                return ret;
+            }
 
             ret = nu_pdma_sgtbls_allocate(psNuDMICDai->pdma_chanid, &psNuDMICDai->pdma_descs[0], NU_DMIC_DMA_BUF_BLOCK_NUMBER);
-            RT_ASSERT(ret == RT_EOK);
+            if (ret != RT_EOK)
+            {
+                LOG_E("Failed to allocate PDMA SG table for %s (%d).", nu_dmic_arr[j].name, ret);
+                return ret;
+            }
         }
 
         /* Register ops of audio device */
         nu_dmic_arr[j].audio.ops = &nu_dmic_audio_ops;
 
         /* Register device */
-        rt_audio_register(&nu_dmic_arr[j].audio, nu_dmic_arr[j].name, RT_DEVICE_FLAG_RDWR, &nu_dmic_arr[j]);
+        ret = rt_audio_register(&nu_dmic_arr[j].audio, nu_dmic_arr[j].name, RT_DEVICE_FLAG_RDWR, &nu_dmic_arr[j]);
+        if (ret != RT_EOK)
+        {
+            LOG_E("Failed to register %s (%d).", nu_dmic_arr[j].name, ret);
+            return ret;
+        }
     }
+#endif
 
     return RT_EOK;
 }
 INIT_DEVICE_EXPORT(rt_hw_dmic_init);
-
-#endif /* BSP_USING_DMIC */

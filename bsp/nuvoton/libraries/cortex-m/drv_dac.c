@@ -30,8 +30,8 @@ struct nu_dac
 {
     struct rt_dac_device dev;
     const struct nu_module m_module;
-    uint32_t  chn_msk;
-    uint32_t  max_chn_num;
+    rt_uint32_t  chn_msk;
+    rt_uint32_t  max_chn_num;
 };
 typedef struct nu_dac *nu_dac_t;
 
@@ -125,7 +125,7 @@ static rt_err_t nu_dac_convert(struct rt_dac_device *device, rt_uint32_t channel
     }
 
     /* Set DAC 12-bit holding data */
-    DAC_WRITE_DATA((DAC_T *)psNuDAC->m_module.base, 0, (uint16_t)*value);
+    DAC_WRITE_DATA((DAC_T *)psNuDAC->m_module.base, channel, (rt_uint16_t)*value);
 
     /* Start A/D conversion */
     DAC_START_CONV((DAC_T *)psNuDAC->m_module.base);
@@ -151,7 +151,7 @@ int rt_hw_dac_init(void)
 
     for (i = (DAC_START + 1); i < DAC_CNT; i++)
     {
-        result = rt_hw_dac_register(&nu_dac_arr[i].dev, nu_dac_arr[i].m_module.name, &nu_dac_ops, NULL);
+        result = rt_hw_dac_register(&nu_dac_arr[i].dev, nu_dac_arr[i].m_module.name, &nu_dac_ops, RT_NULL);
         RT_ASSERT(result == RT_EOK);
     }
 

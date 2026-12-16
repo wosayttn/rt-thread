@@ -5,7 +5,6 @@
  */
 
 #include "drv_sys.h"
-#include <rthw.h>
 
 #include "lwipopts.h"
 #include <netif/ethernetif.h>

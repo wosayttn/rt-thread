@@ -22,12 +22,12 @@ struct nu_spi
 {
     struct rt_spi_bus dev;
     const struct nu_module m_module;
-    uint32_t *dummy;
+    rt_uint32_t *dummy;
 #if defined(BSP_USING_SPI_PDMA)
-    int32_t  pdma_perp_tx;
-    int32_t  pdma_chanid_tx;
-    int32_t  pdma_perp_rx;
-    int32_t  pdma_chanid_rx;
+    rt_int32_t  pdma_perp_tx;
+    rt_int32_t  pdma_chanid_tx;
+    rt_int32_t  pdma_perp_rx;
+    rt_int32_t  pdma_chanid_rx;
     rt_sem_t  m_psSemBus;
 #endif
 };
@@ -35,7 +35,7 @@ struct nu_spi
 typedef struct nu_spi *nu_spi_t;
 
 void nu_spi_drain_rxfifo(SPI_T *spi_base);
-void nu_spi_transfer(struct nu_spi *spi_bus, uint8_t *tx, uint8_t *rx, int length, uint8_t bytes_per_word);
+void nu_spi_transfer(struct nu_spi *spi_bus, rt_uint8_t *tx, rt_uint8_t *rx, int length, rt_uint8_t bytes_per_word);
 #if defined(BSP_USING_SPI_PDMA)
     rt_err_t nu_hw_spi_pdma_allocate(struct nu_spi *spi_bus);
 #endif

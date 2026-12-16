@@ -7,9 +7,8 @@
 #ifndef _FAL_CFG_H_
 #define _FAL_CFG_H_
 
-#include "rtconfig.h"
+#include <rtconfig.h>
 #include "NuMicro.h"
-#include "fal.h"
 #if defined(BSP_USING_FMC)
 #include "drv_fmc.h"
 #endif
@@ -25,9 +24,9 @@
 
 #define IFDEF_BOARD_USING_FMC   &g_falFMC_AP, &g_falFMC_LD, &g_falFMC_DF,
 #define FAL_PART_FMC  \
-            {FAL_PART_MAGIC_WORD, "ldrom",     "FMC_LD",  0x0,         FMC_LDROM_SIZE,        0},  \
-            {FAL_PART_MAGIC_WORD, "aprom",     "FMC_AP",  (512*1024),  (FMC_APROM_SIZE/2),    0},  \
-            {FAL_PART_MAGIC_WORD, "dataflash", "FMC_DF",  0x0,         FMC_DATA_FLASH_SIZE,   0},
+            {FAL_PART_MAGIC_WORD, "ldrom",     "FMC_LD",  0x0,                FMC_LDROM_SIZE,      0},  \
+            {FAL_PART_MAGIC_WORD, "aprom",     "FMC_AP",  (FMC_APROM_SIZE/2), (FMC_APROM_SIZE/2),  0},  \
+            {FAL_PART_MAGIC_WORD, "dataflash", "FMC_DF",  0x0,                FMC_DATA_FLASH_SIZE, 0},
 
 #else
 
@@ -42,12 +41,12 @@
 #if defined(BSP_USING_DFMC_EEPROM)
 #define IFDEF_BOARD_USING_DFMC   &g_falDFMC_DF, &g_falDFMC_EEPROM,
 #define FAL_PART_DFMC  \
-                           {FAL_PART_MAGIC_WORD, "dfmc_dataflash",  "DFMC_DF",     0x0,   (DFMC_DATA_FLASH_SIZE - (DFMC_DATA_FLASH_END - DFMC_EEPROM_BASE)),   0}, \
-                           {FAL_PART_MAGIC_WORD, "dfmc_eeprom",     "DFMC_EEPROM", 0x0,   DFMC_EEPROM_SIZE,   0},
+            {FAL_PART_MAGIC_WORD, "dfmc_df",     "DFMC_DF",     0x0, (DFMC_DATA_FLASH_SIZE - (DFMC_DATA_FLASH_END - DFMC_EEPROM_BASE)), 0}, \
+            {FAL_PART_MAGIC_WORD, "dfmc_eeprom", "DFMC_EEPROM", 0x0, DFMC_EEPROM_SIZE, 0},
 #else
 #define IFDEF_BOARD_USING_DFMC   &g_falDFMC_DF,
 #define FAL_PART_DFMC  \
-                           {FAL_PART_MAGIC_WORD, "dfmc_df",   "DFMC_DF",     0x0,   DFMC_DATA_FLASH_SIZE,   0},
+            {FAL_PART_MAGIC_WORD, "dfmc_df",     "DFMC_DF",     0x0, DFMC_DATA_FLASH_SIZE, 0},
 #endif
 
 #else
@@ -58,7 +57,7 @@
 #endif
 
 /* ---------------- QSPI ---------------- */
-#if (defined(BOARD_USING_QSPI_FLASH) || defined(BOARD_USING_NUFUN_QSPI_FLASH)) && defined(FAL_USING_SFUD_PORT)
+#if defined(BOARD_USING_QSPI_FLASH) && defined(FAL_USING_SFUD_PORT)
 
 extern struct fal_flash_dev        nor_flash0;
 #define IFDEF_BOARD_USING_QSPI     &nor_flash0,
@@ -73,7 +72,7 @@ extern struct fal_flash_dev        nor_flash0;
 #endif
 
 /* ---------------- Device Table ---------------- */
-#if defined(BSP_USING_FMC) || defined(BSP_USING_DFMC) || ((defined(BOARD_USING_QSPI_FLASH) || defined(BOARD_USING_NUFUN_QSPI_FLASH)) && defined(FAL_USING_SFUD_PORT))
+#if defined(BSP_USING_FMC) || defined(BSP_USING_DFMC) || (defined(BOARD_USING_QSPI_FLASH) && defined(FAL_USING_SFUD_PORT))
 #define FAL_FLASH_DEV_TABLE     \
         {                               \
             IFDEF_BOARD_USING_FMC       \
@@ -85,7 +84,7 @@ extern struct fal_flash_dev        nor_flash0;
 #endif
 
 /* ---------------- Partition Table ---------------- */
-#if defined(BSP_USING_FMC) || defined(BSP_USING_DFMC) || ((defined(BOARD_USING_QSPI_FLASH) || defined(BOARD_USING_NUFUN_QSPI_FLASH)) && defined(FAL_USING_SFUD_PORT))
+#if defined(BSP_USING_FMC) || defined(BSP_USING_DFMC) || (defined(BOARD_USING_QSPI_FLASH) && defined(FAL_USING_SFUD_PORT))
 #define FAL_PART_TABLE          \
         {                               \
             FAL_PART_FMC                \

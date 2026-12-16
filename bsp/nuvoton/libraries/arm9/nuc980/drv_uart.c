@@ -17,6 +17,13 @@
 #define DBG_TAG LOG_TAG
 #include "drv_log.h"
 
+#if defined(BSP_USING_UART0) || defined(BSP_USING_UART1) || defined(BSP_USING_UART2) || \
+    defined(BSP_USING_UART3) || defined(BSP_USING_UART4) || defined(BSP_USING_UART5) || \
+    defined(BSP_USING_UART6) || defined(BSP_USING_UART7) || defined(BSP_USING_UART8) || \
+    defined(BSP_USING_UART9)
+#define NU_UART_HAS_INSTANCE 1
+#endif
+
 enum
 {
     UART_START = -1,
@@ -70,6 +77,7 @@ struct nu_uart
     IRQn_Type irqn;
     E_SYS_IPRST rstidx;
     E_SYS_IPCLK clkidx;
+    rt_bool_t inited;
 
 #if defined(RT_SERIAL_USING_DMA)
     uint32_t dma_flag;
@@ -82,7 +90,6 @@ struct nu_uart
     nu_pdma_desc_t pdma_rx_desc;
     struct nu_rxbuf_ctx dmabuf;
 #endif
-
 };
 typedef struct nu_uart *nu_uart_t;
 
@@ -118,7 +125,8 @@ static const struct rt_uart_ops nu_uart_ops =
 static const struct serial_configure nu_uart_default_config =
         RT_SERIAL_CONFIG_DEFAULT;
 
-static struct nu_uart nu_uart_arr [] =
+#if defined(NU_UART_HAS_INSTANCE)
+static struct nu_uart nu_uart_arr[] =
 {
 #if defined(BSP_USING_UART0)
     {
@@ -351,9 +359,10 @@ static struct nu_uart nu_uart_arr [] =
 #endif
 
 }; /* uart nu_uart */
+#endif /* NU_UART_HAS_INSTANCE */
 
 /**
- * All UART interrupt service routine
+ * UART interrupt service routine
  */
 static void nu_uart_isr(int vector, void *param)
 {
@@ -365,12 +374,15 @@ static void nu_uart_isr(int vector, void *param)
     uint32_t u32IntSts = base->INTSTS;
     uint32_t u32FIFOSts = base->FIFOSTS;
 
+    (void)vector;
+
 #if defined(RT_SERIAL_USING_DMA)
     if (u32IntSts & UART_INTSTS_HWRLSIF_Msk)
     {
-        /* Drain RX FIFO to remove remain FEF frames in FIFO. */
+        /* Drain RX FIFO to remove remaining error frames in FIFO. */
         base->FIFO |= UART_FIFO_RXRST_Msk;
-        base->FIFOSTS |= (UART_FIFOSTS_BIF_Msk | UART_FIFOSTS_FEF_Msk | UART_FIFOSTS_PEF_Msk);
+        base->FIFOSTS = (UART_FIFOSTS_BIF_Msk | UART_FIFOSTS_FEF_Msk | UART_FIFOSTS_PEF_Msk);
+        base->INTSTS = UART_INTSTS_HWRLSIF_Msk;
         return;
     }
 #endif
@@ -396,7 +408,7 @@ void nu_uart_set_rs485aud(struct rt_serial_device *serial, rt_bool_t bRTSActiveL
     /* Get base address of uart register */
     base = ((nu_uart_t)serial)->base;
 
-    /* Set RTS as RS-485 phy direction controlling ping. */
+    /* Set RTS as RS-485 phy direction controlling pin. */
     UART_SelectRS485Mode(base, UART_ALTCTL_RS485AUD_Msk, 0);
 
     if (bRTSActiveLowLevel)
@@ -420,18 +432,16 @@ static rt_err_t nu_uart_configure(struct rt_serial_device *serial, struct serial
 {
     nu_uart_t psNuUart = (nu_uart_t)serial;
     rt_err_t ret = RT_EOK;
-    uint32_t uart_word_len, uart_stop_bit, uart_parity;
+    uint32_t uart_word_len = 0, uart_stop_bit = 0, uart_parity = 0;
+    UART_T *base;
 
-    RT_ASSERT(serial);
-    RT_ASSERT(cfg);
-
-    /* Check baudrate */
-    RT_ASSERT(cfg->baud_rate != 0);
-
-    uart_word_len = uart_stop_bit = uart_parity = 0;
+    if ((serial == RT_NULL) || (cfg == RT_NULL) || (cfg->baud_rate == 0U))
+    {
+        return -RT_EINVAL;
+    }
 
     /* Get base address of uart register */
-    UART_T *base = psNuUart->base;
+    base = psNuUart->base;
 
     /* Check word len */
     switch (cfg->data_bits)
@@ -454,8 +464,7 @@ static rt_err_t nu_uart_configure(struct rt_serial_device *serial, struct serial
 
     default:
         LOG_E("Unsupported data length.");
-        ret = -RT_EINVAL;
-        goto exit_nu_uart_configure;
+        return -RT_EINVAL;
     }
 
     /* Check stop bit */
@@ -471,8 +480,7 @@ static rt_err_t nu_uart_configure(struct rt_serial_device *serial, struct serial
 
     default:
         LOG_E("Unsupported stop bit.");
-        ret = -RT_EINVAL;
-        goto exit_nu_uart_configure;
+        return -RT_EINVAL;
     }
 
     /* Check parity */
@@ -492,26 +500,24 @@ static rt_err_t nu_uart_configure(struct rt_serial_device *serial, struct serial
 
     default:
         LOG_E("Unsupported parity.");
-        ret = -RT_EINVAL;
-        goto exit_nu_uart_configure;
+        return -RT_EINVAL;
     }
 
-    /* Reset this module */
-    nu_sys_ip_reset(psNuUart->rstidx);
-
-    /* Open Uart and set UART Baudrate */
-    UART_Open(base, cfg->baud_rate);
-
-    /* Set line configuration. */
-    UART_SetLineConfig(base, 0, uart_word_len, uart_parity, uart_stop_bit);
+    if (!psNuUart->inited)
+    {
+        /* Reset this module only on initial open so dynamic reconfigure preserves INTEN/RS-485 */
+        nu_sys_ip_reset(psNuUart->rstidx);
+        UART_Open(base, cfg->baud_rate);
+        UART_SetLineConfig(base, 0, uart_word_len, uart_parity, uart_stop_bit);
+        psNuUart->inited = RT_TRUE;
+    }
+    else
+    {
+        UART_SetLineConfig(base, cfg->baud_rate, uart_word_len, uart_parity, uart_stop_bit);
+    }
 
     /* Enable interrupt. */
     rt_hw_interrupt_umask(psNuUart->irqn);
-
-exit_nu_uart_configure:
-
-    if (ret != RT_EOK)
-        UART_Close(base);
 
     return ret;
 }
@@ -584,16 +590,21 @@ static rt_err_t nu_pdma_uart_rx_config(nu_uart_t psNuUart, uint8_t *pu8Buf, int3
         struct rt_serial_rx_fifo *rx_fifo = (struct rt_serial_rx_fifo *)serial->serial_rx;
 
 #if defined(RT_USING_CACHE)
+        /* Free any previous DMA buffer before allocating a new one. */
+        nu_pdma_uart_rxbuf_free(psNuUart);
         /* Allocate aligned and align-up DMA buffer for cache coherence. */
         psNuUart->dmabuf.pu8RxBuf = rt_malloc_align(RT_ALIGN(i32TriggerLen, 32), 32);
         psNuUart->dmabuf.bufsize = 0;
         if (psNuUart->dmabuf.pu8RxBuf == RT_NULL)
         {
             LOG_E("Failed to allocate dma memory %d.", i32TriggerLen);
+            result = -RT_ENOMEM;
             goto exit_nu_pdma_uart_rx_config;
         }
-        rx_fifo->buffer = (rt_uint8_t *) psNuUart->dmabuf.pu8RxBuf;
+        rx_fifo->buffer = (rt_uint8_t *)psNuUart->dmabuf.pu8RxBuf;
         rt_memset(rx_fifo->buffer, 0, i32TriggerLen);
+#else
+        psNuUart->dmabuf.pu8RxBuf = rx_fifo->buffer;
 #endif
         psNuUart->dmabuf.bufsize = i32TriggerLen;
         psNuUart->dmabuf.put_index = 0;
@@ -641,7 +652,7 @@ static void nu_pdma_uart_rx_cb(void *pvOwner, uint32_t u32Events)
     UART_T *base = psNuUart->base;
     nu_rxbuf_ctx_t psNuRxBufCtx = &psNuUart->dmabuf;
 
-    dma_put_index = nu_pdma_transferred_byte_get(psNuUart->pdma_chanid_rx, psNuRxBufCtx->bufsize);
+    dma_put_index = (uint32_t)nu_pdma_transferred_byte_get(psNuUart->pdma_chanid_rx, (int32_t)psNuRxBufCtx->bufsize);
     if (u32Events & (NU_PDMA_EVENT_TRANSFER_DONE | NU_PDMA_EVENT_TIMEOUT))
     {
         if (u32Events & NU_PDMA_EVENT_TRANSFER_DONE)
@@ -653,13 +664,39 @@ static void nu_pdma_uart_rx_cb(void *pvOwner, uint32_t u32Events)
             return;
         }
 
-        recv_len = dma_put_index - psNuRxBufCtx->put_index;
-
-        if (recv_len > 0)
+        if ((psNuRxBufCtx->bufsize > 0U) && (dma_put_index <= psNuRxBufCtx->bufsize))
         {
+            if (dma_put_index >= psNuRxBufCtx->put_index)
+            {
+                recv_len = dma_put_index - psNuRxBufCtx->put_index;
 #if defined(RT_USING_CACHE)
-            rt_hw_cpu_dcache_ops(RT_HW_CACHE_INVALIDATE, (void *)&psNuRxBufCtx->pu8RxBuf[psNuRxBufCtx->put_index], (int)(recv_len));
+                if (recv_len > 0U)
+                {
+                    rt_hw_cpu_dcache_ops(RT_HW_CACHE_INVALIDATE,
+                                         (void *)&psNuRxBufCtx->pu8RxBuf[psNuRxBufCtx->put_index],
+                                         (int)recv_len);
+                }
 #endif
+            }
+            else
+            {
+                rt_size_t tail_len = psNuRxBufCtx->bufsize - psNuRxBufCtx->put_index;
+                recv_len = tail_len + dma_put_index;
+#if defined(RT_USING_CACHE)
+                if (tail_len > 0U)
+                {
+                    rt_hw_cpu_dcache_ops(RT_HW_CACHE_INVALIDATE,
+                                         (void *)&psNuRxBufCtx->pu8RxBuf[psNuRxBufCtx->put_index],
+                                         (int)tail_len);
+                }
+                if (dma_put_index > 0U)
+                {
+                    rt_hw_cpu_dcache_ops(RT_HW_CACHE_INVALIDATE,
+                                         (void *)psNuRxBufCtx->pu8RxBuf,
+                                         (int)dma_put_index);
+                }
+#endif
+            }
             psNuRxBufCtx->put_index = dma_put_index % psNuRxBufCtx->bufsize;
         }
     }
@@ -744,7 +781,7 @@ static rt_ssize_t nu_uart_dma_transmit(struct rt_serial_device *serial, rt_uint8
     }
     else
     {
-        result = RT_ERROR;
+        result = -RT_EINVAL;
     }
 
     return result;
@@ -754,10 +791,13 @@ static int nu_hw_uart_dma_allocate(nu_uart_t psNuUart)
 {
     RT_ASSERT(psNuUart);
 
+    psNuUart->pdma_chanid_tx = NU_PDMA_UNUSED;
+    psNuUart->pdma_chanid_rx = NU_PDMA_UNUSED;
+
     /* Allocate UART_TX nu_dma channel */
     if (psNuUart->pdma_perp_tx != NU_PDMA_UNUSED)
     {
-        psNuUart->pdma_chanid_tx = nu_pdma_channel_allocate(psNuUart->pdma_perp_tx);
+        psNuUart->pdma_chanid_tx = (int8_t)nu_pdma_channel_allocate(psNuUart->pdma_perp_tx);
         if (psNuUart->pdma_chanid_tx >= 0)
         {
             psNuUart->dma_flag |= RT_DEVICE_FLAG_DMA_TX;
@@ -767,13 +807,20 @@ static int nu_hw_uart_dma_allocate(nu_uart_t psNuUart)
     /* Allocate UART_RX nu_dma channel */
     if (psNuUart->pdma_perp_rx != NU_PDMA_UNUSED)
     {
-        psNuUart->pdma_chanid_rx = nu_pdma_channel_allocate(psNuUart->pdma_perp_rx);
+        psNuUart->pdma_chanid_rx = (int8_t)nu_pdma_channel_allocate(psNuUart->pdma_perp_rx);
         if (psNuUart->pdma_chanid_rx >= 0)
         {
             rt_err_t ret = RT_EOK;
-            psNuUart->dma_flag |= RT_DEVICE_FLAG_DMA_RX;
             ret = nu_pdma_sgtbls_allocate(&psNuUart->pdma_rx_desc, 1);
-            RT_ASSERT(ret == RT_EOK);
+            if (ret == RT_EOK)
+            {
+                psNuUart->dma_flag |= RT_DEVICE_FLAG_DMA_RX;
+            }
+            else
+            {
+                nu_pdma_channel_free(psNuUart->pdma_chanid_rx);
+                psNuUart->pdma_chanid_rx = NU_PDMA_UNUSED;
+            }
         }
     }
 
@@ -872,9 +919,12 @@ static rt_err_t nu_uart_control(struct rt_serial_device *serial, int cmd, void *
         UART_DISABLE_INT(base, UART_INTEN_RLSIEN_Msk | UART_INTEN_RXPDMAEN_Msk);
         UART_DISABLE_INT(base, UART_INTEN_TXPDMAEN_Msk);
 
-        if (psNuUart->dma_flag != 0)
+        if ((psNuUart->dma_flag & RT_DEVICE_FLAG_DMA_TX) && (psNuUart->pdma_chanid_tx >= 0))
         {
             nu_pdma_channel_terminate(psNuUart->pdma_chanid_tx);
+        }
+        if ((psNuUart->dma_flag & RT_DEVICE_FLAG_DMA_RX) && (psNuUart->pdma_chanid_rx >= 0))
+        {
             nu_pdma_channel_terminate(psNuUart->pdma_chanid_rx);
             nu_pdma_uart_rxbuf_free(psNuUart);
         }
@@ -882,6 +932,7 @@ static rt_err_t nu_uart_control(struct rt_serial_device *serial, int cmd, void *
 
         /* Close UART port */
         UART_Close(base);
+        psNuUart->inited = RT_FALSE;
 
         break;
 
@@ -953,9 +1004,10 @@ void nu_uart_set_loopback(struct rt_serial_device *serial, rt_bool_t bOn)
  */
 rt_err_t rt_hw_uart_init(void)
 {
+    rt_err_t ret = RT_EOK;
+#if defined(NU_UART_HAS_INSTANCE)
     int i;
     rt_uint32_t flag;
-    rt_err_t ret = RT_EOK;
 
     for (i = (UART_START + 1); i < UART_CNT; i++)
     {
@@ -963,23 +1015,23 @@ rt_err_t rt_hw_uart_init(void)
 
         nu_uart_arr[i].dev.ops    = &nu_uart_ops;
         nu_uart_arr[i].dev.config = nu_uart_default_config;
+        nu_uart_arr[i].inited     = RT_FALSE;
 
 #if defined(RT_SERIAL_USING_DMA)
         nu_uart_arr[i].dma_flag = 0;
+        rt_memset(&nu_uart_arr[i].dmabuf, 0, sizeof(struct nu_rxbuf_ctx));
         nu_hw_uart_dma_allocate(&nu_uart_arr[i]);
         flag |= nu_uart_arr[i].dma_flag;
 #endif
-
-        rt_memset(&nu_uart_arr[i].dmabuf, 0, sizeof(struct nu_rxbuf_ctx));
 
         rt_hw_interrupt_install(nu_uart_arr[i].irqn, nu_uart_isr, &nu_uart_arr[i], nu_uart_arr[i].name);
 
         nu_sys_ipclk_enable(nu_uart_arr[i].clkidx);
 
-        ret = rt_hw_serial_register(&nu_uart_arr[i].dev, nu_uart_arr[i].name, flag, NULL);
+        ret = rt_hw_serial_register(&nu_uart_arr[i].dev, nu_uart_arr[i].name, flag, RT_NULL);
         RT_ASSERT(ret == RT_EOK);
     }
+#endif /* NU_UART_HAS_INSTANCE */
 
     return ret;
 }
-

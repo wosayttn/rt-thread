@@ -4,9 +4,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#ifndef __DRV_EMAC_H___
-#define __DRV_EMAC_H___
+#ifndef __DRV_EMAC_H__
+#define __DRV_EMAC_H__
 
+#include <stdint.h>
 #include "rtconfig.h"
 
 typedef enum
@@ -26,4 +27,5 @@ typedef enum
 
 int nu_emac_assign_mac_addr(EMAC_IDX evIdx, uint8_t *pu8MacAddr);
 
-#endif // __DRV_EMAC_H___
+#endif /* __DRV_EMAC_H__ */
+

@@ -329,6 +329,7 @@ menuconfig BSP_USING_PWM
 menuconfig BSP_USING_QSPI
     bool "Enable Quad Serial Peripheral Interface(QSPI)"
     select RT_USING_SPI
+    select RT_USING_QSPI
 
     if BSP_USING_QSPI
         config BSP_USING_QSPI0
@@ -357,6 +358,7 @@ endif
 
 menuconfig BSP_USING_SCUART
     bool "Enable Smart Card Host Interface - UART(SCUART)"
+    select RT_USING_SERIAL
 
         if BSP_USING_SCUART
         config BSP_USING_SCUART0

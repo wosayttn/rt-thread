@@ -82,9 +82,14 @@ get_user(const char *username)
 {
     size_t i;
 
+    if (username == NULL)
+    {
+        return NULL;
+    }
+
     for (i = 0; i < LWIP_ARRAYSIZE(user_table); i++)
     {
-        if (memcmp(username, user_table[i].username, strlen(user_table[i].username)) == 0)
+        if (strcmp(username, user_table[i].username) == 0)
         {
             return &user_table[i];
         }
@@ -108,7 +113,7 @@ snmpv3_get_amount_of_users(void)
 err_t
 snmpv3_get_username(char *username, u8_t index)
 {
-    if (index < LWIP_ARRAYSIZE(user_table))
+    if ((username != NULL) && (index < LWIP_ARRAYSIZE(user_table)))
     {
         MEMCPY(username, user_table[index].username, sizeof(user_table[0].username));
         return ERR_OK;
@@ -159,9 +164,9 @@ snmpv3_set_user_auth_algo(const char *username, snmpv3_auth_algo_t algo)
 #if LWIP_SNMP_V3_CRYPTO
         case SNMP_V3_AUTH_ALGO_MD5:
         case SNMP_V3_AUTH_ALGO_SHA:
-#endif
             p->auth_algo = algo;
             return ERR_OK;
+#endif
         default:
             break;
         }
@@ -211,7 +216,7 @@ snmpv3_set_user_auth_key(const char *username, const char *password)
     const char *engineid;
     u8_t engineid_len;
 
-    if (p)
+    if ((p != NULL) && (password != NULL))
     {
         /* password should be at least 8 characters long */
         if (strlen(password) >= 8)
@@ -246,7 +251,7 @@ snmpv3_set_user_priv_key(const char *username, const char *password)
     const char *engineid;
     u8_t engineid_len;
 
-    if (p)
+    if ((p != NULL) && (password != NULL))
     {
         /* password should be at least 8 characters long */
         if (strlen(password) >= 8)
@@ -285,7 +290,7 @@ snmpv3_set_user_priv_key(const char *username, const char *password)
 err_t
 snmpv3_get_user_storagetype(const char *username, snmpv3_user_storagetype_t *type)
 {
-    if (get_user(username) != NULL)
+    if ((type != NULL) && (get_user(username) != NULL))
     {
         /* Found user in user table
          * In this dummy implementation, storage is permanent because no user can be deleted.
@@ -312,6 +317,11 @@ snmpv3_get_user(const char *username, snmpv3_auth_algo_t *auth_algo, u8_t *auth_
     /* The msgUserName specifies the user (principal) on whose behalf the
        message is being exchanged. Note that a zero-length userName will
        not match any user, but it can be used for snmpEngineID discovery. */
+    if (username == NULL)
+    {
+        return ERR_VAL;
+    }
+
     if (strlen(username) == 0)
     {
         return ERR_OK;
@@ -359,6 +369,11 @@ snmpv3_get_engine_id(const char **id, u8_t *len)
 err_t
 snmpv3_set_engine_id(const char *id, u8_t len)
 {
+    if ((id == NULL) || (len > sizeof(snmpv3_engineid)))
+    {
+        return ERR_VAL;
+    }
+
     MEMCPY(snmpv3_engineid, id, len);
     snmpv3_engineid_len = len;
     return ERR_OK;
@@ -402,30 +417,40 @@ snmpv3_reset_engine_time(void)
     enginetime = 0;
 }
 
-/**
- * Initialize dummy SNMPv3 implementation
- */
-int
-snmpv3_dummy_init(void)
+#include "lwip/tcpip.h"
+
+static void
+snmpv3_dummy_tcpip_init(void *arg)
 {
     void snmp_init(void);
+    LWIP_UNUSED_ARG(arg);
+
     snmp_init();
-
-    snmpv3_set_engine_id("FOO", 3);
-
+    snmpv3_set_engine_id("NU_M55M1", 8);
     snmpv3_set_user_auth_algo("lwip", SNMP_V3_AUTH_ALGO_SHA);
     snmpv3_set_user_auth_key("lwip", "nuvoton_no1");
-
     snmpv3_set_user_priv_algo("lwip", SNMP_V3_PRIV_ALGO_AES);
     snmpv3_set_user_priv_key("lwip", "nuvoton_no1");
 
-    /* Start the engine time timer */
+    /* Start the engine time timer inside tcpip thread context */
     snmpv3_enginetime_timer(NULL);
+}
 
-    return 0;
+/**
+ * Initialize dummy SNMPv3 implementation
+ */
+static int
+snmpv3_dummy_init(void)
+{
+    if (tcpip_callback(snmpv3_dummy_tcpip_init, NULL) != ERR_OK)
+    {
+        return -RT_ERROR;
+    }
+
+    return RT_EOK;
 }
 INIT_APP_EXPORT(snmpv3_dummy_init);
 
 #endif /* LWIP_SNMP && LWIP_SNMP_V3 */
 
-#endif /* #if defined(RT_USING_LWIP) && defined(RT_USING_SNMP) */
+#endif /* RT_USING_LWIP && RT_LWIP_SNMP */

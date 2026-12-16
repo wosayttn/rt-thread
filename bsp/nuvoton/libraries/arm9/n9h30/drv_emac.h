@@ -4,8 +4,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#ifndef __DRV_EMAC_H___
-#define __DRV_EMAC_H___
+#ifndef __DRV_EMAC_H__
+#define __DRV_EMAC_H__
+
+#include <rtthread.h>
 
 typedef enum
 {
@@ -20,8 +22,9 @@ typedef enum
 } EMAC_IDX;
 
 #define NIOCTL_PRIV_CMD              0x1000
-#define NIOCTL_PRIV_CHANGE_MAC       (NIOCTL_PRIV_CMD+1)
+#define NIOCTL_PRIV_CHANGE_MAC       (NIOCTL_PRIV_CMD + 1)
 
-int nu_emac_assign_mac_addr(EMAC_IDX evIdx, uint8_t *pu8MacAddr);
+int nu_emac_assign_mac_addr(EMAC_IDX evIdx, rt_uint8_t *pu8MacAddr);
 
-#endif // __DRV_EMAC_H___
+#endif /* __DRV_EMAC_H__ */
+

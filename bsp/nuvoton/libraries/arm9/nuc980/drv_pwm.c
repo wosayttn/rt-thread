@@ -12,7 +12,9 @@
 #define DBG_TAG LOG_TAG
 #include "drv_log.h"
 
-#define DBG_ENABLE
+#if defined(BSP_USING_PWM0) || defined(BSP_USING_PWM1)
+#define NU_PWM_HAS_INSTANCE 1
+#endif
 
 enum
 {
@@ -40,7 +42,8 @@ struct nu_pwm
 
 typedef struct nu_pwm *nu_pwm_t;
 
-static struct nu_pwm nu_pwm_arr [] =
+#if defined(NU_PWM_HAS_INSTANCE)
+static struct nu_pwm nu_pwm_arr[] =
 {
 #if defined(BSP_USING_PWM0)
     {
@@ -60,10 +63,11 @@ static struct nu_pwm nu_pwm_arr [] =
     },
 #endif
 }; /* pwm nu_pwm */
+#endif /* NU_PWM_HAS_INSTANCE */
 
 static rt_err_t nu_pwm_control(struct rt_device_pwm *device, int cmd, void *arg);
 
-static struct rt_pwm_ops nu_pwm_ops =
+static const struct rt_pwm_ops nu_pwm_ops =
 {
     .control = nu_pwm_control
 };
@@ -101,144 +105,150 @@ static rt_err_t nu_pwm_get(struct rt_device_pwm *device, struct rt_pwm_configura
     uint32_t u32RegAdrrCSR = psNuPWM->base_addr + 0x04;
     uint32_t u32RegAdrrCNR = psNuPWM->base_addr + 0xC + (config->channel * 0xC);
     uint32_t u32RegAdrrCMR = psNuPWM->base_addr + 0x10 + (config->channel * 0xC);
-    uint32_t u32PWMSrcClk   = sysGetClock(SYS_PCLK2) * 1000000;
+    uint32_t u32PWMSrcClk  = sysGetClock(SYS_PCLK2) * 1000000U;
     uint32_t u32CMR, u32CNR;
-    double douDutyCycle; /* unit:% */
-    uint32_t u32PWMOutClk;  /* unit:Hz */
     uint32_t u32Prescale, u32Divider;
+    rt_uint64_t period_ns;
 
-    u32CNR = inpw(u32RegAdrrCNR) + 1;
-    u32CMR = inpw(u32RegAdrrCMR) + 1;
-    u32Prescale = ((inpw(u32RegAdrrPPR) & (0xff << ((config->channel >> 1) * 8))) >> ((config->channel >> 1) * 8)) + 1;
-    u32Divider  = (inpw(u32RegAdrrCSR) & (0x7 << (4 * config->channel))) >> (4 * config->channel);
+    if (u32PWMSrcClk == 0U)
+    {
+        return -RT_ERROR;
+    }
+
+    u32CNR = inpw(u32RegAdrrCNR) + 1U;
+    u32CMR = inpw(u32RegAdrrCMR) + 1U;
+    u32Prescale = ((inpw(u32RegAdrrPPR) >> ((config->channel >> 1) * 8U)) & 0xFFU) + 1U;
+    u32Divider  = (inpw(u32RegAdrrCSR) >> (4U * config->channel)) & 0x7U;
 
     /* Re-convert register to real value */
-    if (u32Divider == 4)
-        u32Divider = 1;
-    else if (u32Divider == 0)
-        u32Divider = 2;
-    else if (u32Divider == 1)
-        u32Divider = 4;
-    else if (u32Divider == 2)
-        u32Divider = 8;
-    else // 3
-        u32Divider = 16;
+    if (u32Divider == 4U)
+        u32Divider = 1U;
+    else if (u32Divider == 0U)
+        u32Divider = 2U;
+    else if (u32Divider == 1U)
+        u32Divider = 4U;
+    else if (u32Divider == 2U)
+        u32Divider = 8U;
+    else
+        u32Divider = 16U;
 
-    douDutyCycle = (double)u32CMR / u32CNR;
+    period_ns = ((rt_uint64_t)u32Prescale * (rt_uint64_t)u32Divider * (rt_uint64_t)u32CNR * 1000000000ULL) / u32PWMSrcClk;
+    config->period = (rt_uint32_t)period_ns;
+    config->pulse  = (rt_uint32_t)((period_ns * u32CMR) / u32CNR);
 
-    u32PWMOutClk = u32PWMSrcClk / (u32Prescale * u32Divider * u32CNR);
-
-    config->period = 1000000000 / u32PWMOutClk;   /* In ns. */
-    config->pulse  = douDutyCycle * config->period;
-
-    LOG_I("%s %d %d %d\n", ((nu_pwm_t)device)->name, config->channel, config->period, config->pulse);
+    LOG_I("%s %d %d %d\n", psNuPWM->name, config->channel, config->period, config->pulse);
 
     return RT_EOK;
 }
 
-uint32_t nu_pwm_config(uint32_t u32PwmBaseAddr, uint32_t u32ChannelNum, uint32_t u32Frequency, uint32_t u32PulseInHz)
+static rt_err_t nu_pwm_config_ns(uint32_t u32PwmBaseAddr, uint32_t u32ChannelNum, uint32_t u32PeriodNs, uint32_t u32PulseNs)
 {
-    uint32_t i;
     uint8_t  u8Divider = 1, u8Prescale = 0xFF;
-    uint16_t u16CNR = 0xFFFF;
-    uint16_t u16CMR = 0xFFFF;
+    uint32_t u32CNR = 0x10000U;
+    uint32_t u32CMR = 0U;
     uint32_t u32RegAdrrPPR = u32PwmBaseAddr;
     uint32_t u32RegAdrrCSR = u32PwmBaseAddr + 0x04;
     uint32_t u32RegAdrrCNR = u32PwmBaseAddr + 0xC + (u32ChannelNum * 0xC);
     uint32_t u32RegAdrrCMR = u32PwmBaseAddr + 0x10 + (u32ChannelNum * 0xC);
-    uint32_t u32PWMSrcClk  = sysGetClock(SYS_PCLK2) * 1000000;
-    uint32_t u32PWMOutClk  = 0;
+    uint32_t u32PWMSrcClk  = sysGetClock(SYS_PCLK2) * 1000000U;
+    rt_uint64_t total_cycles;
+    rt_bool_t found = RT_FALSE;
 
-    if (u32Frequency > u32PWMSrcClk)
-        return 0;
+    if ((u32ChannelNum >= NU_PWM_CHANNEL_NUM) || (u32PWMSrcClk == 0U) || (u32PeriodNs == 0U))
+    {
+        return -RT_EINVAL;
+    }
 
-    /*
-      PWM_Freq = PCLK2 / (Prescale+1) / (Clock Divider) / (CNR+1)
-      PCLK / PWM_Freq = (Prescale+1) * (Clock Divider) * (CNR+1)
-      PCLK / PWM_Freq / (Clock Divider) = (Prescale+1) * (CNR+1)
-    */
+    total_cycles = ((rt_uint64_t)u32PWMSrcClk * (rt_uint64_t)u32PeriodNs) / 1000000000ULL;
+    if (total_cycles < 2ULL)
+    {
+        return -RT_EINVAL;
+    }
 
     /* clk divider could only be 1, 2, 4, 8, 16 */
-    for (; u8Divider < 17; u8Divider <<= 1)
+    for (; u8Divider <= 16U; u8Divider <<= 1)
     {
-        i = (u32PWMSrcClk / u32Frequency) / u8Divider;
+        rt_uint64_t div_cycles = total_cycles / u8Divider;
+        rt_uint64_t psc;
 
-        /* If target value is larger than CNR * prescale, need to use a larger divider */
-        if (i > (0x10000 * 0x100))
-            continue;
-
-        /* CNR = 0xFFFF + 1, get a prescaler that CNR value is below 0xFFFF */
-        u8Prescale = (i + 0xFFFF) / 0x10000;
-
-        /* u8Prescale must at least be 2, otherwise the output stop */
-        if (u8Prescale < 2)
-            u8Prescale = 2;
-
-        i /= u8Prescale;
-        if (i < 0x10000)
+        if (div_cycles > (0x10000ULL * 0x100ULL))
         {
-            if (i == 1)
-                u16CNR = 1;     // Too fast, and PWM cannot generate expected frequency...
-            else
-                u16CNR = i;
+            continue;
+        }
 
+        psc = (div_cycles + 0xFFFFULL) / 0x10000ULL;
+        if (psc < 2ULL)
+        {
+            psc = 2ULL;
+        }
+        if (psc > 0x100ULL)
+        {
+            continue;
+        }
+
+        u32CNR = (uint32_t)(div_cycles / psc);
+        if (u32CNR == 0U)
+        {
+            u32CNR = 1U;
+        }
+        if (u32CNR <= 0x10000U)
+        {
+            u8Prescale = (uint8_t)psc;
+            found = RT_TRUE;
             break;
         }
     }
 
-    u32PWMOutClk = u32PWMSrcClk / (u8Prescale * u8Divider * u16CNR);
+    if (!found)
+    {
+        u8Divider = 16U;
+        u8Prescale = 0xFFU;
+        u32CNR = 0x10000U;
+    }
 
-    /* For fill into registers. */
-    u8Prescale -= 1;
-    u16CNR -= 1;
+    u32CMR = (uint32_t)(((rt_uint64_t)u32PulseNs * u32CNR) / u32PeriodNs);
+    if (u32CMR > u32CNR)
+    {
+        u32CMR = u32CNR;
+    }
 
-    /* Convert to real register value */
-    if (u8Divider == 1)
-        u8Divider = 4;
-    else if (u8Divider == 2)
-        u8Divider = 0;
-    else if (u8Divider == 4)
-        u8Divider = 1;
-    else if (u8Divider == 8)
-        u8Divider = 2;
-    else // 16
-        u8Divider = 3;
+    /* Convert to register encodings */
+    u8Prescale -= 1U;
+    u32CNR -= 1U;
+
+    if (u8Divider == 1U)
+        u8Divider = 4U;
+    else if (u8Divider == 2U)
+        u8Divider = 0U;
+    else if (u8Divider == 4U)
+        u8Divider = 1U;
+    else if (u8Divider == 8U)
+        u8Divider = 2U;
+    else
+        u8Divider = 3U;
 
     /* Every two channels share a prescaler */
-    outpw(u32RegAdrrPPR, (inpw(u32RegAdrrPPR) & ~(0xff << ((u32ChannelNum >> 1) * 8))) | (u8Prescale << ((u32ChannelNum >> 1) * 8)));
+    outpw(u32RegAdrrPPR, (inpw(u32RegAdrrPPR) & ~(0xFFUL << ((u32ChannelNum >> 1) * 8U))) | ((uint32_t)u8Prescale << ((u32ChannelNum >> 1) * 8U)));
 
     /* Update CLKSEL in specified channel in CSR field. */
-    outpw(u32RegAdrrCSR, inpw(u32RegAdrrCSR) & ~(0x7 << (4 * u32ChannelNum)) | (u8Divider << (4 * u32ChannelNum)));
+    outpw(u32RegAdrrCSR, (inpw(u32RegAdrrCSR) & ~(0x7UL << (4U * u32ChannelNum))) | ((uint32_t)u8Divider << (4U * u32ChannelNum)));
 
-    u16CMR = u32Frequency * (u16CNR + 1) / u32PulseInHz;
+    outpw(u32RegAdrrCMR, (u32CMR == 0U) ? 0U : (u32CMR - 1U));
+    outpw(u32RegAdrrCNR, u32CNR);
 
-    outpw(u32RegAdrrCMR, (u16CMR == 0) ? 0 : u16CMR - 1);
-    outpw(u32RegAdrrCNR, u16CNR);
-
-    return (u32PWMOutClk);
+    return RT_EOK;
 }
 
 static rt_err_t nu_pwm_set(struct rt_device_pwm *device, struct rt_pwm_configuration *config)
 {
     nu_pwm_t psNuPWM = (nu_pwm_t)device;
-    rt_err_t result = -RT_EINVAL;
-    rt_uint32_t u32FreqInHz;   /* unit:Hz */
-    rt_uint32_t u32PulseInHz;   /* unit:% */
 
-    if (config->period < 1000 || !config->period || !config->pulse)
-        goto exit_nu_pwm_set;
+    if ((config->period == 0U) || (config->pulse > config->period))
+    {
+        return -RT_EINVAL;
+    }
 
-    /* Calculate frequency, Unit is in us. */
-    u32FreqInHz = (1000000000) / config->period;
-    u32PulseInHz = (1000000000) / config->pulse;
-
-    nu_pwm_config(psNuPWM->base_addr, config->channel, u32FreqInHz, u32PulseInHz);
-
-    result = RT_EOK;
-
-exit_nu_pwm_set:
-
-    return result;
+    return nu_pwm_config_ns(psNuPWM->base_addr, config->channel, config->period, config->pulse);
 }
 
 static rt_err_t nu_pwm_control(struct rt_device_pwm *device, int cmd, void *arg)
@@ -246,10 +256,13 @@ static rt_err_t nu_pwm_control(struct rt_device_pwm *device, int cmd, void *arg)
     struct rt_pwm_configuration *config = (struct rt_pwm_configuration *)arg;
 
     RT_ASSERT(device != RT_NULL);
-    RT_ASSERT(config != RT_NULL);
+    if (config == RT_NULL)
+    {
+        return -RT_EINVAL;
+    }
 
-    if (config->channel > NU_PWM_CHANNEL_NUM)
-        return -(RT_EINVAL);
+    if (config->channel >= NU_PWM_CHANNEL_NUM)
+        return -RT_EINVAL;
 
     switch (cmd)
     {
@@ -265,11 +278,12 @@ static rt_err_t nu_pwm_control(struct rt_device_pwm *device, int cmd, void *arg)
         break;
     }
 
-    return -(RT_ERROR);
+    return -RT_EINVAL;
 }
 
-int rt_hw_pwm_init(void)
+static int rt_hw_pwm_init(void)
 {
+#if defined(NU_PWM_HAS_INSTANCE)
     rt_err_t ret;
     int i;
 
@@ -282,6 +296,7 @@ int rt_hw_pwm_init(void)
         ret = rt_device_pwm_register(&nu_pwm_arr[i].dev, nu_pwm_arr[i].name, &nu_pwm_ops, RT_NULL);
         RT_ASSERT(ret == RT_EOK);
     }
+#endif /* NU_PWM_HAS_INSTANCE */
 
     return 0;
 }

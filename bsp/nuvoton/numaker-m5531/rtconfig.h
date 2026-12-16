@@ -110,9 +110,14 @@
 #define RT_BACKTRACE_LEVEL_MAX_NR 32
 /* end of RT-Thread Kernel */
 #define RT_USING_CACHE
+#define RT_USING_HW_ATOMIC
+#define ARCH_USING_HW_ATOMIC_8
+#define ARCH_USING_HW_ATOMIC_16
 #define ARCH_ARM
 #define ARCH_ARM_CORTEX_M
 #define ARCH_ARM_CORTEX_SECURE
+#define ARCH_ARM_ARMV8M
+#define RT_USING_CPU_FFS
 
 /* RT-Thread Components */
 
@@ -185,10 +190,6 @@
 
 /* Utilities */
 
-#define RT_USING_UTEST
-#define UTEST_THR_STACK_SIZE 4096
-#define UTEST_THR_PRIORITY 20
-#define RT_UTEST_MAX_OPTIONS 64
 /* end of Utilities */
 
 /* Using USB legacy version */
@@ -483,7 +484,5 @@
 /* end of Demo */
 /* end of Nuvoton Packages Config */
 /* end of Hardware Drivers Config */
-#define UTEST_CMD_PREFIX "numicro.bsp.utest."
-#define BOARD_USE_UTEST
 
 #endif

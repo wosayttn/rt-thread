@@ -37,7 +37,7 @@
   *
   * @return     RT_EOK/RT_ERROR     Bank is used or not
   */
-rt_err_t nu_ebi_init(uint32_t u32Bank, uint32_t u32DataWidth, uint32_t u32TimingClass, uint32_t u32BusMode, uint32_t u32CSActiveLevel);
+rt_err_t nu_ebi_init(rt_uint32_t u32Bank, rt_uint32_t u32DataWidth, rt_uint32_t u32TimingClass, rt_uint32_t u32BusMode, rt_uint32_t u32CSActiveLevel);
 
 /**
  * @brief Configure EBI timing parameters for LCD interface.
@@ -54,7 +54,7 @@ rt_err_t nu_ebi_init(uint32_t u32Bank, uint32_t u32DataWidth, uint32_t u32Timing
  *
  * @return     RT_EOK/RT_ERROR     Bank is used or not
  */
-rt_err_t nu_ebi_apply_timing(uint32_t u32Bank,
+rt_err_t nu_ebi_apply_timing(rt_uint32_t u32Bank,
                             int acc_ns,
                             int wr_idle_ns, int wr_ahd_ns,
                             int rd_ahd_ns, int rd_idle_ns);

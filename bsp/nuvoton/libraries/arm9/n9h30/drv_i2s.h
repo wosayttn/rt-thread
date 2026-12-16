@@ -24,8 +24,8 @@
 #define NU_I2S_DMA_BUF_BLOCK_SIZE (NU_I2S_DMA_FIFO_SIZE/NU_I2S_DMA_BUF_BLOCK_NUMBER)
 
 #if ( NU_I2S_DMA_BUF_BLOCK_SIZE > RT_AUDIO_RECORD_PIPE_SIZE )
-    #error "Specified I2S DMA buffer size is small than PIPE size in RT driver."
-    #error "You should enlarge RT_AUDIO_RECORD_PIPE_SIZE. "
+    #error "Specified I2S DMA block size is larger than RT_AUDIO_RECORD_PIPE_SIZE."
+    #error "You should enlarge RT_AUDIO_RECORD_PIPE_SIZE."
 #endif
 
 typedef enum
@@ -84,4 +84,5 @@ struct nu_i2s
 };
 typedef struct nu_i2s *nu_i2s_t;
 
-#endif // __DRV_I2S_H___
+#endif /* __DRV_I2S_H__ */
+

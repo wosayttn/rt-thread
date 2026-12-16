@@ -8,8 +8,9 @@
 #define _FAL_CFG_H_
 
 #include <rtconfig.h>
-#include <fal.h>
-#include "drv_fmc.h"
+#if defined(BSP_USING_FMC)
+    #include "drv_fmc.h"
+#endif
 
 /* ===================== Flash device Configuration ========================= */
 #if defined(FAL_PART_HAS_TABLE_CFG)

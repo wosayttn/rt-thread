@@ -19,9 +19,9 @@ typedef enum
 
 typedef struct
 {
-    uint8_t r;
-    uint8_t g;
-    uint8_t b;
+    rt_uint8_t r;
+    rt_uint8_t g;
+    rt_uint8_t b;
 } S_LLSI_RGB;
 
 /* Default config for serial_configure structure */
@@ -41,5 +41,5 @@ typedef struct
     .u32IDOS = LLSI_IDLE_LOW,              /*!< Idle output state */     \
 }
 
-typedef void (*nu_llsi_event_handler_t)(void *pvData, uint32_t u32EvtMask);
+typedef void (*nu_llsi_event_handler_t)(void *pvData, rt_uint32_t u32EvtMask);
 #endif /* __DRV_LLSI_H__ */

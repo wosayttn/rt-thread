@@ -155,6 +155,20 @@ void nutool_modclkcfg_deinit_can1(void)
     return;
 }
 
+void nutool_modclkcfg_init_can2(void)
+{
+    CLK_EnableModuleClock(CAN2_MODULE);
+
+    return;
+}
+
+void nutool_modclkcfg_deinit_can2(void)
+{
+    CLK_DisableModuleClock(CAN2_MODULE);
+
+    return;
+}
+
 void nutool_modclkcfg_init_crc(void)
 {
     CLK_EnableModuleClock(CRC_MODULE);
@@ -208,6 +222,21 @@ void nutool_modclkcfg_init_eadc(void)
 void nutool_modclkcfg_deinit_eadc(void)
 {
     CLK_DisableModuleClock(EADC_MODULE);
+
+    return;
+}
+
+void nutool_modclkcfg_init_eadc1(void)
+{
+    CLK_EnableModuleClock(EADC1_MODULE);
+    CLK_SetModuleClock(EADC1_MODULE, MODULE_NoMsk, CLK_CLKDIV2_EADC1(8));
+
+    return;
+}
+
+void nutool_modclkcfg_deinit_eadc1(void)
+{
+    CLK_DisableModuleClock(EADC1_MODULE);
 
     return;
 }
@@ -494,6 +523,21 @@ void nutool_modclkcfg_init_qspi0(void)
 void nutool_modclkcfg_deinit_qspi0(void)
 {
     CLK_DisableModuleClock(QSPI0_MODULE);
+
+    return;
+}
+
+void nutool_modclkcfg_init_qspi1(void)
+{
+    CLK_EnableModuleClock(QSPI1_MODULE);
+    CLK_SetModuleClock(QSPI1_MODULE, CLK_CLKSEL3_QSPI1SEL_PCLK1, MODULE_NoMsk);
+
+    return;
+}
+
+void nutool_modclkcfg_deinit_qspi1(void)
+{
+    CLK_DisableModuleClock(QSPI1_MODULE);
 
     return;
 }
@@ -826,6 +870,36 @@ void nutool_modclkcfg_deinit_uart5(void)
     return;
 }
 
+void nutool_modclkcfg_init_uart6(void)
+{
+    CLK_EnableModuleClock(UART6_MODULE);
+    CLK_SetModuleClock(UART6_MODULE, CLK_CLKSEL3_UART6SEL_HXT, CLK_CLKDIV4_UART6(1));
+
+    return;
+}
+
+void nutool_modclkcfg_deinit_uart6(void)
+{
+    CLK_DisableModuleClock(UART6_MODULE);
+
+    return;
+}
+
+void nutool_modclkcfg_init_uart7(void)
+{
+    CLK_EnableModuleClock(UART7_MODULE);
+    CLK_SetModuleClock(UART7_MODULE, CLK_CLKSEL3_UART7SEL_HXT, CLK_CLKDIV4_UART7(1));
+
+    return;
+}
+
+void nutool_modclkcfg_deinit_uart7(void)
+{
+    CLK_DisableModuleClock(UART7_MODULE);
+
+    return;
+}
+
 void nutool_modclkcfg_init_usbd(void)
 {
     CLK_EnableModuleClock(USBD_MODULE);
@@ -985,6 +1059,9 @@ void nutool_modclkcfg_init(void)
 #if defined(BSP_USING_CAN1)
     nutool_modclkcfg_init_can1();
 #endif
+#if defined(BSP_USING_CAN2)
+    nutool_modclkcfg_init_can2();
+#endif
 #if defined(BSP_USING_CRC)
     nutool_modclkcfg_init_crc();
 #endif
@@ -994,8 +1071,11 @@ void nutool_modclkcfg_init(void)
 #if defined(BSP_USING_DAC)
     nutool_modclkcfg_init_dac();
 #endif
-#if defined(BSP_USING_EADC)
+#if defined(BSP_USING_EADC) || defined(BSP_USING_EADC0)
     nutool_modclkcfg_init_eadc();
+#endif
+#if defined(BSP_USING_EADC1)
+    nutool_modclkcfg_init_eadc1();
 #endif
 #if defined(BSP_USING_EBI)
     nutool_modclkcfg_init_ebi();
@@ -1033,7 +1113,7 @@ void nutool_modclkcfg_init(void)
 #if defined(BSP_USING_I2C2)
     nutool_modclkcfg_init_i2c2();
 #endif
-#if defined(BSP_USING_I2S)
+#if defined(BSP_USING_I2S) || defined(BSP_USING_I2S0)
     nutool_modclkcfg_init_i2s0();
 #endif
 #if defined(BSP_USING_FMC)
@@ -1056,6 +1136,9 @@ void nutool_modclkcfg_init(void)
 #endif
 #if defined(BSP_USING_QSPI0)
     nutool_modclkcfg_init_qspi0();
+#endif
+#if defined(BSP_USING_QSPI1)
+    nutool_modclkcfg_init_qspi1();
 #endif
 #if defined(BSP_USING_RTC)
     nutool_modclkcfg_init_rtc();
@@ -1117,6 +1200,12 @@ void nutool_modclkcfg_init(void)
 #endif
 #if defined(BSP_USING_UART5)
     nutool_modclkcfg_init_uart5();
+#endif
+#if defined(BSP_USING_UART6)
+    nutool_modclkcfg_init_uart6();
+#endif
+#if defined(BSP_USING_UART7)
+    nutool_modclkcfg_init_uart7();
 #endif
 #if defined(BSP_USING_USBD) || defined(BSP_USING_USBH)
     nutool_modclkcfg_init_usbd();

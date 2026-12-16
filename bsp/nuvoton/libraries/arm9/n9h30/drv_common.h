@@ -7,6 +7,10 @@
 #ifndef __DRV_COMMON_H__
 #define __DRV_COMMON_H__
 
-void nu_clock_base_dump(void);
+#include <rtdef.h>
 
-#endif /* __DRV_UART_H__ */
+#if defined(RT_USING_SPI)
+rt_err_t rt_hw_spi_device_attach(const char *bus_name, const char *device_name, rt_base_t pin);
+#endif
+
+#endif /* __DRV_COMMON_H__ */

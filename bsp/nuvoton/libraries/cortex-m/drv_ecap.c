@@ -69,10 +69,10 @@ struct nu_ecap
     const struct nu_module m_module;
 
     float        fUsPerTick;
-    uint8_t      u8Channel;
+    rt_uint8_t      u8Channel;
     rt_bool_t    bfirstData;
-    uint32_t     u32CurrentCnt;
-    uint32_t     u32LastCnt;
+    rt_uint32_t     u32CurrentCnt;
+    rt_uint32_t     u32LastCnt;
     rt_bool_t    input_data_level;
 };
 typedef struct nu_ecap *nu_ecap_t;
@@ -143,8 +143,8 @@ static void nu_ecap_isr(nu_ecap_t psNuEcapBase)
     ECAP_T *base = (ECAP_T *)psNuEcapBase->m_module.base;
 
     /* Get input Capture status */
-    uint32_t u32Status = ECAP_GET_INT_STATUS(base);
-    uint32_t u32ChStatus = u32Status & ECAP_CHANNEL_MSK;
+    rt_uint32_t u32Status = ECAP_GET_INT_STATUS(base);
+    rt_uint32_t u32ChStatus = u32Status & ECAP_CHANNEL_MSK;
 
     /* Check input capture channel flag */
     /* Find index of pin is attached in pool. */
@@ -182,16 +182,17 @@ static rt_err_t nu_ecap_get_pulsewidth(struct rt_inputcapture_device *inputcaptu
 
     if (psNuEcap->bfirstData)
     {
+        psNuEcap->u32LastCnt = psNuEcap->u32CurrentCnt;
         psNuEcap->bfirstData = RT_FALSE;
         ret = -RT_ERROR;
 
         return ret;
     }
 
-    if (psNuEcap->u32CurrentCnt > psNuEcap->u32LastCnt)
-        fTempCnt = psNuEcap->u32CurrentCnt - psNuEcap->u32LastCnt;
-    else    /* Overrun case */
-        fTempCnt = psNuEcap->u32CurrentCnt + ((0x1000000 - psNuEcap->u32LastCnt) + 1);
+    if (psNuEcap->u32CurrentCnt >= psNuEcap->u32LastCnt)
+        fTempCnt = (float)(psNuEcap->u32CurrentCnt - psNuEcap->u32LastCnt);
+    else    /* Overrun case (24-bit counter: 0x000000..0xFFFFFF) */
+        fTempCnt = (float)(psNuEcap->u32CurrentCnt + (0x1000000UL - psNuEcap->u32LastCnt));
 
     *pulsewidth_us = (int)(fTempCnt * psNuEcap->fUsPerTick);
 
@@ -202,13 +203,13 @@ static rt_err_t nu_ecap_get_pulsewidth(struct rt_inputcapture_device *inputcaptu
 
 static float get_ecap_tick_time_us(nu_ecap_t psNuEcap)
 {
-    uint8_t u8ClockDivider[8] = { 1, 4, 16, 32, 64, 96, 112, 128 };
+    rt_uint8_t u8ClockDivider[8] = { 1, 4, 16, 32, 64, 96, 112, 128 };
 
     if ((ECAP_T *)psNuEcap->m_module.base == ECAP0 
-	#if defined(ECAP2)
-	 || ((ECAP_T *)psNuEcap->m_module.base == ECAP2)
-	#endif
-	)
+    #if defined(ECAP2)
+     || ((ECAP_T *)psNuEcap->m_module.base == ECAP2)
+    #endif
+    )
         return ((float)1000000 / ((float)CLK_GetPCLK0Freq() / u8ClockDivider[(((ECAP_T *)psNuEcap->m_module.base)->CTL1 & ECAP_CTL1_CLKSEL_Msk) >> ECAP_CTL1_CLKSEL_Pos]));
     else
         return ((float)1000000 / ((float)CLK_GetPCLK1Freq() / u8ClockDivider[(((ECAP_T *)psNuEcap->m_module.base)->CTL1 & ECAP_CTL1_CLKSEL_Msk) >> ECAP_CTL1_CLKSEL_Pos]));
@@ -226,6 +227,9 @@ static rt_err_t nu_ecap_open(struct rt_inputcapture_device *inputcapture)
 
     RT_ASSERT(inputcapture != RT_NULL);
 
+    psNuEcap->bfirstData = RT_TRUE;
+    psNuEcap->u32CurrentCnt = 0;
+    psNuEcap->u32LastCnt = 0;
     psNuEcap->fUsPerTick = get_ecap_tick_time_us(psNuEcap);
 
     /* Enable ECAP Input Channel */

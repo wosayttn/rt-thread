@@ -98,8 +98,6 @@
 
 #define RT_USING_MEMPOOL
 #define RT_USING_SMALL_MEM
-#define RT_USING_MEMHEAP
-#define RT_MEMHEAP_FAST_MODE
 #define RT_USING_SMALL_MEM_AS_HEAP
 #define RT_USING_HEAP
 /* end of Memory Management */
@@ -116,7 +114,7 @@
 #define ARCH_USING_HW_ATOMIC_16
 #define ARCH_ARM
 #define ARCH_ARM_CORTEX_M
-#define ARCH_ARM_CORTEX_M23
+#define ARCH_ARM_ARMV8M
 
 /* RT-Thread Components */
 
@@ -152,14 +150,6 @@
 #define RT_SERIAL_USING_DMA
 #define RT_SERIAL_RB_BUFSZ 64
 #define RT_USING_PIN
-#define RT_USING_CHERRYUSB
-#define RT_CHERRYUSB_DEVICE
-#define RT_CHERRYUSB_DEVICE_SPEED_FS
-#define RT_CHERRYUSB_DEVICE_CUSTOM
-#define RT_CHERRYUSB_DEVICE_HID
-#define CONFIG_USBDEV_REQUEST_BUFFER_LEN 512
-#define CONFIG_USBDEV_MSC_MAX_BUFSIZE 512
-#define RT_CHERRYUSB_DEVICE_TEMPLATE_HID_MOUSE
 /* end of Device Drivers */
 
 /* C/C++ and POSIX layer */
@@ -197,10 +187,6 @@
 
 /* Utilities */
 
-#define RT_USING_UTEST
-#define UTEST_THR_STACK_SIZE 4096
-#define UTEST_THR_PRIORITY 20
-#define RT_UTEST_MAX_OPTIONS 64
 /* end of Utilities */
 
 /* Using USB legacy version */
@@ -447,14 +433,12 @@
 #define NU_PDMA_SGTBL_POOL_SIZE 16
 #define BSP_USING_UART
 #define BSP_USING_UART0
-#define BSP_USING_USB
-#define BSP_USING_USBD
 /* end of On-chip Peripheral Drivers */
 
 /* On-board Peripheral Drivers */
 
 #define BOARD_USING_NULINKME
-#define BOARD_USING_USBD
+#define BOARD_USING_USB_NONE
 /* end of On-board Peripheral Drivers */
 
 /* Board extended module drivers */
@@ -493,7 +477,5 @@
 /* end of Demo */
 /* end of Nuvoton Packages Config */
 /* end of Hardware Drivers Config */
-#define UTEST_CMD_PREFIX "numicro.bsp.utest."
-#define BOARD_USE_UTEST
 
 #endif

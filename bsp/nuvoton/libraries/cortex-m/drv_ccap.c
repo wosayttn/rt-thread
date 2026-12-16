@@ -5,13 +5,8 @@
  */
 
 /* Includes ------------------------------------------------------------------*/
-#include <rtconfig.h>
-
-#if defined(BSP_USING_CCAP)
-
 #include "drv_sys.h"
 #include "drv_ccap.h"
-#include <rthw.h>
 
 /* Defines / Macros ----------------------------------------------------------*/
 #undef LOG_TAG
@@ -39,7 +34,7 @@ struct nu_ccap
 {
     struct rt_device device;
     const struct nu_module m_module;
-    uint64_t modid_sensor;
+    rt_uint64_t modid_sensor;
 
     ccap_config sConfig;
 };
@@ -81,11 +76,11 @@ static struct nu_ccap nu_ccap_arr[] =
 static void nu_ccap_isr(nu_ccap_t ccap)
 {
     CCAP_T *base = (CCAP_T *)ccap->m_module.base;
-    uint32_t u32EvtMsk = 0;
+    rt_uint32_t u32EvtMsk = 0;
 
 #if defined(CCAP_INTEN_VIEN_Msk)
-    uint32_t u32CapIntEn = base->INTEN;
-    uint32_t u32CapIntSts = base->INTSTS;
+    rt_uint32_t u32CapIntEn = base->INTEN;
+    rt_uint32_t u32CapIntSts = base->INTSTS;
 
     if ((u32CapIntEn & CCAP_INTEN_VIEN_Msk) && (u32CapIntSts & CCAP_INTSTS_VINTF_Msk))
     {
@@ -105,23 +100,23 @@ static void nu_ccap_isr(nu_ccap_t ccap)
         u32EvtMsk |= NU_CCAP_MEMORY_ERROR;
     }
 #else
-    uint32_t u32CapInt = base->INT;
+    rt_uint32_t u32CapInt = base->INT;
 
     if ((u32CapInt & (CCAP_INT_VIEN_Msk | CCAP_INT_VINTF_Msk)) == (CCAP_INT_VIEN_Msk | CCAP_INT_VINTF_Msk))
     {
-        base->INT |= CCAP_INT_VINTF_Msk;     /* Clear Frame end interrupt */
+        CCAP_CLR_INT_FLAG(base, CCAP_INT_VINTF_Msk);     /* Clear Frame end interrupt */
         u32EvtMsk |= NU_CCAP_FRAME_END;
     }
 
     if ((u32CapInt & (CCAP_INT_ADDRMIEN_Msk | CCAP_INT_ADDRMINTF_Msk)) == (CCAP_INT_ADDRMIEN_Msk | CCAP_INT_ADDRMINTF_Msk))
     {
-        base->INT |= CCAP_INT_ADDRMINTF_Msk; /* Clear Address match interrupt */
+        CCAP_CLR_INT_FLAG(base, CCAP_INT_ADDRMINTF_Msk); /* Clear Address match interrupt */
         u32EvtMsk |= NU_CCAP_ADDRESS_MATCH;
     }
 
     if ((u32CapInt & (CCAP_INT_MEIEN_Msk | CCAP_INT_MEINTF_Msk)) == (CCAP_INT_MEIEN_Msk | CCAP_INT_MEINTF_Msk))
     {
-        base->INT |= CCAP_INT_MEINTF_Msk;    /* Clear Memory error interrupt */
+        CCAP_CLR_INT_FLAG(base, CCAP_INT_MEINTF_Msk);    /* Clear Memory error interrupt */
         u32EvtMsk |= NU_CCAP_MEMORY_ERROR;
     }
 #endif
@@ -131,16 +126,25 @@ static void nu_ccap_isr(nu_ccap_t ccap)
     {
         if (ccap->sConfig.sPipeInfo_Packet.pu8FarmAddr)
         {
+            rt_uint32_t bpp = 2;
+            if (ccap->sConfig.sPipeInfo_Packet.u32PixFmt == CCAP_PAR_OUTFMT_ONLY_Y)
+            {
+                bpp = 1;
+            }
             rt_hw_cpu_dcache_ops(RT_HW_CACHE_INVALIDATE,
                                  (void *)ccap->sConfig.sPipeInfo_Packet.pu8FarmAddr,
-                                 (ccap->sConfig.u32Stride_Packet * ccap->sConfig.sPipeInfo_Packet.u32Height));
+                                 (ccap->sConfig.u32Stride_Packet * ccap->sConfig.sPipeInfo_Packet.u32Height * bpp));
         }
 
         if (ccap->sConfig.sPipeInfo_Planar.pu8FarmAddr)
         {
+            rt_uint32_t y_size = ccap->sConfig.u32Stride_Planar * ccap->sConfig.sPipeInfo_Planar.u32Height;
+            rt_uint32_t pln_size = (ccap->sConfig.sPipeInfo_Planar.u32PixFmt == CCAP_PAR_PLNFMT_YUV420)
+                                   ? (y_size + (y_size / 2))
+                                   : (y_size * 2);
             rt_hw_cpu_dcache_ops(RT_HW_CACHE_INVALIDATE,
                                  (void *)ccap->sConfig.sPipeInfo_Planar.pu8FarmAddr,
-                                 (ccap->sConfig.u32Stride_Planar * ccap->sConfig.sPipeInfo_Planar.u32Height));
+                                 pln_size);
         }
     }
 #endif
@@ -173,13 +177,13 @@ static rt_err_t ccap_init(rt_device_t dev)
     return RT_EOK;
 }
 
-static void ccap_sensor_setfreq(nu_ccap_t psNuCcap, uint32_t u32SensorFreq)
+static void ccap_sensor_setfreq(nu_ccap_t psNuCcap, rt_uint32_t u32SensorFreq)
 {
     if (u32SensorFreq > 0)
     {
-#if defined(SOC_SERIES_M5531)
-        uint32_t u32SrcFreq = CLK_GetHCLK2Freq();
-        int32_t i32Div = (u32SrcFreq / u32SensorFreq);
+#if defined(CLK_VSENSEDIV_VSENSEDIV_Msk)
+        rt_uint32_t u32SrcFreq = CLK_GetHCLK2Freq();
+        rt_int32_t i32Div = (u32SrcFreq / u32SensorFreq);
         if (i32Div < 1)
         {
             i32Div = 1;
@@ -194,7 +198,11 @@ static void ccap_sensor_setfreq(nu_ccap_t psNuCcap, uint32_t u32SensorFreq)
         LOG_I("CCAP Sensor actual clock:%d", u32SrcFreq / i32Div);
 #else
         /* Specified sensor clock */
-        int32_t i32Div = (CLK_GetHCLKFreq() / u32SensorFreq);
+        rt_int32_t i32Div = (CLK_GetHCLKFreq() / u32SensorFreq);
+        if (i32Div < 1)
+        {
+            i32Div = 1;
+        }
 
         CLK_EnableModuleClock(psNuCcap->m_module.ModId);
         CLK_EnableModuleClock(psNuCcap->modid_sensor);
@@ -217,11 +225,11 @@ static void ccap_sensor_setfreq(nu_ccap_t psNuCcap, uint32_t u32SensorFreq)
     }
 }
 
-static rt_err_t ccap_pipe_configure(nu_ccap_t psNuCcap, ccap_view_info_t psViewInfo)
+static rt_err_t ccap_pipe_configure(nu_ccap_t psNuCcap, sensor_mode_info_t psSensorModeInfo)
 {
-    sensor_mode_info_t psSensorModeInfo = (sensor_mode_info_t)psViewInfo;
+    ccap_view_info_t psViewInfo = &psSensorModeInfo->sViewInfo;
     ccap_config_t psCcapConf = &psNuCcap->sConfig;
-    uint32_t u32PipeEnabling = 0;
+    rt_uint32_t u32PipeEnabling = 0;
     struct rt_device_rect_info *psRectCropping = &psCcapConf->sRectCropping;
 
     /* Set Cropping Window Vertical/Horizontal Starting Address and Cropping Window Size */
@@ -230,10 +238,10 @@ static rt_err_t ccap_pipe_configure(nu_ccap_t psNuCcap, ccap_view_info_t psViewI
 #if defined(CCAP_CTL_PKTEN)
     if (psCcapConf->sPipeInfo_Packet.pu8FarmAddr)
     {
-        uint32_t u32WM, u32WN, u32HM, u32HN;
+        rt_uint32_t u32WM, u32WN, u32HM, u32HN;
 
         /* Set System Memory Packet Base Address Register */
-        CCAP_SetPacketBuf((CCAP_T *)psNuCcap->m_module.base, (uint32_t)psCcapConf->sPipeInfo_Packet.pu8FarmAddr);
+        CCAP_SetPacketBuf((CCAP_T *)psNuCcap->m_module.base, (rt_uint32_t)psCcapConf->sPipeInfo_Packet.pu8FarmAddr);
 
         u32WM = u32WN = u32HM = u32HN = 0;
         /* Set Packet Scaling Vertical/Horizontal Factor Register */
@@ -265,9 +273,9 @@ static rt_err_t ccap_pipe_configure(nu_ccap_t psNuCcap, ccap_view_info_t psViewI
 #if defined(CCAP_CTL_PLNEN)
     if (psCcapConf->sPipeInfo_Planar.pu8FarmAddr)
     {
-        uint32_t u32Offset = 0;
-        uint32_t u32WM, u32WN, u32HM, u32HN;
-        uint32_t u32Div = 0;
+        rt_uint32_t u32Offset = 0;
+        rt_uint32_t u32WM, u32WN, u32HM, u32HN;
+        rt_uint32_t u32Div = 0;
 
         if (psCcapConf->sPipeInfo_Planar.u32PixFmt == CCAP_PAR_PLNFMT_YUV422)
         {
@@ -285,17 +293,17 @@ static rt_err_t ccap_pipe_configure(nu_ccap_t psNuCcap, ccap_view_info_t psViewI
         }
 
         /* Set System Memory Planar Y Base Address Register */
-        CCAP_SetPlanarYBuf((CCAP_T *)psNuCcap->m_module.base, (uint32_t)psCcapConf->sPipeInfo_Planar.pu8FarmAddr + u32Offset);
+        CCAP_SetPlanarYBuf((CCAP_T *)psNuCcap->m_module.base, (rt_uint32_t)psCcapConf->sPipeInfo_Planar.pu8FarmAddr + u32Offset);
 
         u32Offset = psCcapConf->sPipeInfo_Planar.u32Height * psCcapConf->sPipeInfo_Planar.u32Width;
 
         /* Set System Memory Planar U Base Address Register */
-        CCAP_SetPlanarUBuf((CCAP_T *)psNuCcap->m_module.base, (uint32_t)psCcapConf->sPipeInfo_Planar.pu8FarmAddr + u32Offset);
+        CCAP_SetPlanarUBuf((CCAP_T *)psNuCcap->m_module.base, (rt_uint32_t)psCcapConf->sPipeInfo_Planar.pu8FarmAddr + u32Offset);
 
         u32Offset += ((psCcapConf->sPipeInfo_Planar.u32Height * psCcapConf->sPipeInfo_Planar.u32Width) / u32Div);
 
         /* Set System Memory Planar V Base Address Register */
-        CCAP_SetPlanarVBuf((CCAP_T *)psNuCcap->m_module.base, (uint32_t)psCcapConf->sPipeInfo_Planar.pu8FarmAddr + u32Offset);
+        CCAP_SetPlanarVBuf((CCAP_T *)psNuCcap->m_module.base, (rt_uint32_t)psCcapConf->sPipeInfo_Planar.pu8FarmAddr + u32Offset);
 
         u32WM = u32WN = u32HM = u32HN = 0;
         /* Set Planar Scaling Vertical/Horizontal Factor Register */
@@ -371,7 +379,10 @@ static rt_err_t ccap_close(rt_device_t dev)
     nu_ccap_t psNuCcap = (nu_ccap_t)dev;
 
     /* Stop capture engine */
-    CCAP_Stop((CCAP_T *)psNuCcap->m_module.base, FALSE);
+    if (CCAP_Stop((CCAP_T *)psNuCcap->m_module.base, FALSE) != 0)
+    {
+        LOG_W("CCAP_Stop timeout on close.");
+    }
 
     /* Disable CCAP Interrupt */
     CCAP_DisableInt((CCAP_T *)psNuCcap->m_module.base, NU_CCAP_VIEN_MSK);
@@ -381,6 +392,93 @@ static rt_err_t ccap_close(rt_device_t dev)
 
     /* Disable clock */
     ccap_sensor_setfreq(psNuCcap, 0);
+
+    return RT_EOK;
+}
+
+static rt_err_t ccap_set_baseaddr(nu_ccap_t psNuCcap, ccap_config_t psCcapConf)
+{
+    CCAP_T *base = (CCAP_T *)psNuCcap->m_module.base;
+
+#if defined(CCAP_CTL_PKTEN)
+    psNuCcap->sConfig.sPipeInfo_Packet.pu8FarmAddr = psCcapConf->sPipeInfo_Packet.pu8FarmAddr;
+    if (psCcapConf->sPipeInfo_Packet.pu8FarmAddr != RT_NULL)
+    {
+        CCAP_SetPacketBuf(base, (rt_uint32_t)psCcapConf->sPipeInfo_Packet.pu8FarmAddr);
+    }
+    else
+    {
+        CCAP_CLR_CTL(base, CCAP_CTL_PKTEN_Msk);
+    }
+#endif
+
+#if defined(CCAP_CTL_PLNEN)
+    psNuCcap->sConfig.sPipeInfo_Planar.pu8FarmAddr = psCcapConf->sPipeInfo_Planar.pu8FarmAddr;
+    if (psCcapConf->sPipeInfo_Planar.pu8FarmAddr != RT_NULL)
+    {
+        rt_uint32_t u32Div;
+        rt_uint32_t u32Offset = 0;
+        rt_uint32_t u32PlaneSize;
+
+        if (psCcapConf->sPipeInfo_Planar.u32PixFmt == CCAP_PAR_PLNFMT_YUV422)
+        {
+            u32Div = 2;
+        }
+        else if (psCcapConf->sPipeInfo_Planar.u32PixFmt == CCAP_PAR_PLNFMT_YUV420)
+        {
+            u32Div = 4;
+        }
+        else
+        {
+            return -RT_EINVAL;
+        }
+
+        u32PlaneSize = psCcapConf->sPipeInfo_Planar.u32Height * psCcapConf->sPipeInfo_Planar.u32Width;
+        CCAP_SetPlanarYBuf(base, (rt_uint32_t)psCcapConf->sPipeInfo_Planar.pu8FarmAddr + u32Offset);
+        u32Offset = u32PlaneSize;
+        CCAP_SetPlanarUBuf(base, (rt_uint32_t)psCcapConf->sPipeInfo_Planar.pu8FarmAddr + u32Offset);
+        u32Offset += (u32PlaneSize / u32Div);
+        CCAP_SetPlanarVBuf(base, (rt_uint32_t)psCcapConf->sPipeInfo_Planar.pu8FarmAddr + u32Offset);
+    }
+    else
+    {
+        CCAP_CLR_CTL(base, CCAP_CTL_PLNEN_Msk);
+    }
+#endif
+
+    return RT_EOK;
+}
+
+static rt_err_t ccap_binarization_flush(ccap_bin_config_t psBinConf)
+{
+    ccap_view_info_t psSrcView = &psBinConf->sPipeInfo_Src;
+    ccap_view_info_t psDstView = &psBinConf->sPipeInfo_Dst;
+    rt_uint32_t x, y, w, h, dst_stride;
+    rt_uint16_t *pu16BVFarmAddr;
+    rt_uint8_t *pu8YFarmAddr;
+
+    if ((psSrcView->pu8FarmAddr == RT_NULL) || (psDstView->pu8FarmAddr == RT_NULL))
+    {
+        return RT_EOK;
+    }
+
+    w = psSrcView->u32Width;
+    h = psSrcView->u32Height;
+    dst_stride = psBinConf->u32Stride_Dst;
+    if (dst_stride < w)
+    {
+        return -RT_EINVAL;
+    }
+
+    pu8YFarmAddr = (rt_uint8_t *)psSrcView->pu8FarmAddr;
+    pu16BVFarmAddr = (rt_uint16_t *)psDstView->pu8FarmAddr;
+    for (y = 0; y < h; y++)
+    {
+        for (x = 0; x < w; x++)
+        {
+            pu16BVFarmAddr[y * dst_stride + x] = (pu8YFarmAddr[y * w + x] > (psBinConf->u32Threshold & 0xFFU)) ? 0xFFFFU : 0x0000U;
+        }
+    }
 
     return RT_EOK;
 }
@@ -421,7 +519,11 @@ static rt_err_t ccap_control(rt_device_t dev, int cmd, void *args)
         CCAP_DisableInt((CCAP_T *)psNuCcap->m_module.base, NU_CCAP_VIEN_MSK);
 
         /* Stop capture engine */
-        CCAP_Stop((CCAP_T *)psNuCcap->m_module.base, FALSE);
+        if (CCAP_Stop((CCAP_T *)psNuCcap->m_module.base, FALSE) != 0)
+        {
+            ret = -RT_ETIMEOUT;
+            goto exit_ccap_control;
+        }
 
         break;
 
@@ -439,12 +541,16 @@ static rt_err_t ccap_control(rt_device_t dev, int cmd, void *args)
 
     case CCAP_CMD_SET_PIPES:
     {
-        ccap_view_info_t psViewInfo;
+        sensor_mode_info_t psSensorModeInfo;
 
-        RT_ASSERT(args);
-        psViewInfo = (ccap_view_info_t)args;
+        if (args == RT_NULL)
+        {
+            ret = -RT_EINVAL;
+            goto exit_ccap_control;
+        }
+        psSensorModeInfo = (sensor_mode_info_t)args;
 
-        ret = ccap_pipe_configure(psNuCcap, psViewInfo);
+        ret = ccap_pipe_configure(psNuCcap, psSensorModeInfo);
         goto exit_ccap_control;
     }
 
@@ -454,107 +560,41 @@ static rt_err_t ccap_control(rt_device_t dev, int cmd, void *args)
         int i32IsOneSutterMode = *((int *)args);
 
         /* Set shutter or continuous mode */
-        CCAP_SET_CTL((CCAP_T *)psNuCcap->m_module.base, (i32IsOneSutterMode > 0) ? CCAP_CTL_SHUTTER_Msk : 0);
+        if (i32IsOneSutterMode > 0)
+        {
+            CCAP_SET_CTL((CCAP_T *)psNuCcap->m_module.base, CCAP_CTL_SHUTTER_Msk);
+        }
+        else
+        {
+            CCAP_CLR_CTL((CCAP_T *)psNuCcap->m_module.base, CCAP_CTL_SHUTTER_Msk);
+        }
     }
     break;
 
     case CCAP_CMD_SET_BASEADDR:
-    {
-        ccap_config_t psCcapConf;
-
-        RT_ASSERT(args);
-        psCcapConf = (ccap_config_t)args;
-
-#if defined(CCAP_CTL_PKTEN)
-        if ((uint32_t)psCcapConf->sPipeInfo_Packet.pu8FarmAddr != 0)
+        if (args == RT_NULL)
         {
-            /* Set System Memory Packet Base Address Register */
-            CCAP_SetPacketBuf((CCAP_T *)psNuCcap->m_module.base, (uint32_t)psCcapConf->sPipeInfo_Packet.pu8FarmAddr);
+            ret = -RT_EINVAL;
+            goto exit_ccap_control;
         }
-        else
-        {
-            CCAP_CLR_CTL((CCAP_T *)psNuCcap->m_module.base, CCAP_CTL_PKTEN_Msk);
-        }
-#endif
-
-#if defined(CCAP_CTL_PLNEN)
-        if ((uint32_t)psCcapConf->sPipeInfo_Planar.pu8FarmAddr != 0)
-        {
-            uint32_t u32Div = 2;
-            uint32_t u32Offset = 0;
-
-            if (psCcapConf->sPipeInfo_Planar.u32PixFmt == CCAP_PAR_PLNFMT_YUV422)
-            {
-                u32Div = 2;
-            }
-            else if (psCcapConf->sPipeInfo_Planar.u32PixFmt == CCAP_PAR_PLNFMT_YUV420)
-            {
-                u32Div = 4;
-            }
-            else
-            {
-                RT_ASSERT(0);
-            }
-
-            /* Set System Memory Planar Y Base Address Register */
-            CCAP_SetPlanarYBuf((CCAP_T *)psNuCcap->m_module.base, (uint32_t)psCcapConf->sPipeInfo_Planar.pu8FarmAddr + u32Offset);
-            u32Offset = psCcapConf->sPipeInfo_Planar.u32Height * psCcapConf->sPipeInfo_Planar.u32Width;
-
-            /* Set System Memory Planar U Base Address Register */
-            CCAP_SetPlanarUBuf((CCAP_T *)psNuCcap->m_module.base, (uint32_t)psCcapConf->sPipeInfo_Planar.pu8FarmAddr + u32Offset);
-            u32Offset += ((psCcapConf->sPipeInfo_Planar.u32Height * psCcapConf->sPipeInfo_Planar.u32Width) / u32Div);
-
-            /* Set System Memory Planar V Base Address Register */
-            CCAP_SetPlanarVBuf((CCAP_T *)psNuCcap->m_module.base, (uint32_t)psCcapConf->sPipeInfo_Planar.pu8FarmAddr + u32Offset);
-        }
-        else
-        {
-            CCAP_CLR_CTL((CCAP_T *)psNuCcap->m_module.base, CCAP_CTL_PLNEN_Msk);
-        }
-#endif
-    }
-    break;
+        ret = ccap_set_baseaddr(psNuCcap, (ccap_config_t)args);
+        goto exit_ccap_control;
 
     case CCAP_CMD_BINARIZATION_FLUSH:
-    {
-        ccap_bin_config_t psBinConf;
-        ccap_view_info_t psSrcView, psDstView;
-
-        RT_ASSERT(args);
-
-        psBinConf = (ccap_bin_config_t)args;
-        psSrcView = &psBinConf->sPipeInfo_Src;
-        psDstView = &psBinConf->sPipeInfo_Dst;
-
-        if (psSrcView->pu8FarmAddr && psDstView->pu8FarmAddr)
+        if (args == RT_NULL)
         {
-            int x, y, w, h;
-            uint16_t *pu16BVFarmAddr;
-            uint8_t  *pu8YFarmAddr;
-
-            w = (int)psSrcView->u32Width;
-            h = (int)psSrcView->u32Height;
-            pu8YFarmAddr   = (uint8_t *)psSrcView->pu8FarmAddr;
-            pu16BVFarmAddr = (uint16_t *)psDstView->pu8FarmAddr;
-
-            for (y = 0; y < h; y++)
-            {
-                for (x = 0; x < w; x++)
-                {
-                    pu16BVFarmAddr[y * w + x] = (pu8YFarmAddr[y * w + x] > (psBinConf->u32Threshold & 0xFF)) ? 0xFFFF : 0x0000;
-                }
-                pu16BVFarmAddr += (psBinConf->u32Stride_Dst - w);
-            }
+            ret = -RT_EINVAL;
+            goto exit_ccap_control;
         }
-    }
-    break;
+        ret = ccap_binarization_flush((ccap_bin_config_t)args);
+        goto exit_ccap_control;
 
 #if defined(CCAP_FR_SET_SCALEDOWN_RATE)
     case CCAP_CMD_SET_FRAMERATE_NM:
     {
         CCAP_T *base = (CCAP_T *)psNuCcap->m_module.base;
-        uint32_t u32N = (((uint32_t)args >> 16) & 0x3F);
-        uint32_t u32M = (((uint32_t)args >> 0) & 0x3F);
+        rt_uint32_t u32N = (((rt_uint32_t)args >> 16) & 0x3F);
+        rt_uint32_t u32M = (((rt_uint32_t)args >> 0) & 0x3F);
 
         CCAP_FR_SET_SCALEDOWN_RATE(base, u32N, u32M);
     }
@@ -615,19 +655,17 @@ int rt_hw_ccap_init(void)
     int i;
     rt_err_t ret = RT_EOK;
 
-#if defined(SOC_SERIES_M5531)
+#if defined(PMC_SRAM_NORMAL)
     PMC_SetCCAP_SRAMPowerMode(PMC_SRAM_NORMAL);
 #endif
 
     for (i = (CCAP_START + 1); i < CCAP_CNT; i++)
     {
         rt_memset(&nu_ccap_arr[i].sConfig, 0, sizeof(ccap_config));
-        ret = ccap_register(&nu_ccap_arr[i].device, nu_ccap_arr[i].m_module.name, NULL);
+        ret = ccap_register(&nu_ccap_arr[i].device, nu_ccap_arr[i].m_module.name, RT_NULL);
         RT_ASSERT(ret == RT_EOK);
     }
 
     return ret;
 }
 INIT_DEVICE_EXPORT(rt_hw_ccap_init);
-
-#endif /* BSP_USING_CCAP */

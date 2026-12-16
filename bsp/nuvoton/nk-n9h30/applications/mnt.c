@@ -40,33 +40,6 @@
     #define MOUNT_POINT_SPIFLASH0 "/mnt/"PARTITION_NAME_FILESYSTEM
 #endif
 
-#ifdef RT_USING_DFS_MNTTABLE
-
-/*
-const char   *device_name;
-const char   *path;
-const char   *filesystemtype;
-unsigned long rwflag;
-const void   *data;
-*/
-
-const struct dfs_mount_tbl mount_table[] =
-{
-#if defined(PKG_USING_RAMDISK)
-    { RAMDISK_UDC, "/mnt/ram_usbd", "elm", 0, RT_NULL },
-#endif
-
-#if defined(BOARD_USING_STORAGE_SPIFLASH)
-    { PARTITION_NAME_FILESYSTEM, "/mnt/filesystem", "elm", 0, RT_NULL },
-#endif
-#if defined(PKG_USING_DFS_YAFFS)
-    { "nand1", "/mnt/fminand", "yaffs", 0, RT_NULL },
-#endif
-
-    {0},
-};
-#endif
-
 #if defined(RT_USING_DFS_ROMFS)
 static const rt_uint8_t _romfs_readme_txt[] =
     "RT-Thread ROMFS root.\r\n"
@@ -90,20 +63,41 @@ const struct romfs_dirent romfs_root =
 };
 #endif
 
+#ifdef RT_USING_DFS_MNTTABLE
+
+const struct dfs_mount_tbl mount_table[] =
+{
+#if defined(PKG_USING_RAMDISK)
+    { RAMDISK_UDC, "/mnt/ram_usbd", "elm", 0, RT_NULL },
+#endif
+#if defined(BOARD_USING_STORAGE_SPIFLASH) && defined(RT_USING_FAL)
+#if defined(PKG_USING_RAMDISK)
+    { PARTITION_NAME_FILESYSTEM, "/mnt/filesystem", "elm", 0, RT_NULL },
+#else
+    { PARTITION_NAME_FILESYSTEM, "/sf", "elm", 0, RT_NULL },
+#endif
+#endif
+#if defined(PKG_USING_DFS_YAFFS)
+    { "nand1", "/mnt/fminand", "yaffs", 0, RT_NULL },
+#endif
+    {0},
+};
+#endif
+
 
 #if defined(PKG_USING_RAMDISK)
 
 extern rt_err_t ramdisk_init(const char *dev_name, rt_uint8_t *disk_addr, rt_size_t block_size, rt_size_t num_block);
-int ramdisk_device_init(void)
+static int ramdisk_device_init(void)
 {
     rt_err_t result = RT_EOK;
 
-    /* Create a 8MB RAMDISK */
-    result = ramdisk_init(RAMDISK_NAME, NULL, 512, 2 * 4096);
+    /* Create a 4MB RAMDISK */
+    result = ramdisk_init(RAMDISK_NAME, RT_NULL, 512, 2 * 4096);
     RT_ASSERT(result == RT_EOK);
 
     /* Create a 4MB RAMDISK */
-    result = ramdisk_init(RAMDISK_UDC, NULL, 512, 2 * 4096);
+    result = ramdisk_init(RAMDISK_UDC, RT_NULL, 512, 2 * 4096);
     RT_ASSERT(result == RT_EOK);
 
     return 0;
@@ -114,23 +108,24 @@ INIT_DEVICE_EXPORT(ramdisk_device_init);
 static int mkdir_p(const char *dir, const mode_t mode)
 {
     int ret = -1;
-    char *tmp = NULL;
-    char *p = NULL;
+    char *tmp = RT_NULL;
+    char *p = RT_NULL;
     struct stat sb;
     rt_size_t len;
 
-    if (!dir)
+    if ((dir == RT_NULL) || (dir[0] == '\0'))
         goto exit_mkdir_p;
 
     /* Copy path */
-    /* Get the string length */
-    len = strlen(dir);
+    len = rt_strlen(dir);
     tmp = rt_strdup(dir);
+    if (tmp == RT_NULL)
+        goto exit_mkdir_p;
 
-    /* Remove trailing slash */
-    if (tmp[len - 1] == '/')
+    /* Remove trailing slashes (preserve root "/") */
+    while ((len > 1U) && (tmp[len - 1U] == '/'))
     {
-        tmp[len - 1] = '\0';
+        tmp[len - 1U] = '\0';
         len--;
     }
 
@@ -145,9 +140,9 @@ static int mkdir_p(const char *dir, const mode_t mode)
     }
 
     /* Recursive mkdir */
-    for (p = tmp + 1; p - tmp <= len; p++)
+    for (p = tmp + 1; (rt_size_t)(p - tmp) <= len; p++)
     {
-        if ((*p == '/') || (p - tmp == len))
+        if ((*p == '/') || ((rt_size_t)(p - tmp) == len))
         {
             *p = 0;
 
@@ -165,7 +160,7 @@ static int mkdir_p(const char *dir, const mode_t mode)
                 /* Not a directory */
                 goto exit_mkdir_p;
             }
-            if (p - tmp != len)
+            if ((rt_size_t)(p - tmp) != len)
                 *p = '/';
         }
     }
@@ -182,9 +177,9 @@ exit_mkdir_p:
 
 #if defined(PKG_USING_DFS_YAFFS) && defined(RT_USING_DFS_MNTTABLE)
 #include "yaffs_guts.h"
-int yaffs_dev_init(void)
+static int yaffs_dev_init(void)
 {
-    int i;
+    rt_size_t i;
 
     for (i = 0; i < sizeof(mount_table) / sizeof(struct dfs_mount_tbl); i++)
     {
@@ -216,7 +211,7 @@ INIT_APP_EXPORT(yaffs_dev_init);
 #endif
 
 /* Initialize the filesystem */
-int filesystem_init(void)
+static int filesystem_init(void)
 {
     rt_err_t result = RT_EOK;
 
@@ -226,7 +221,7 @@ int filesystem_init(void)
         fal_init();
 #endif
 
-    // ramdisk as root
+    /* ramdisk as root */
     if (!rt_device_find(RAMDISK_NAME))
     {
         LOG_E("cannot find %s device", RAMDISK_NAME);
@@ -235,9 +230,13 @@ int filesystem_init(void)
     }
     else
     {
-        /* Format these ramdisk */
-        result = (rt_err_t)dfs_mkfs("elm", RAMDISK_NAME);
-        RT_ASSERT(result == RT_EOK);
+        /* Format this ramdisk */
+        if (dfs_mkfs("elm", RAMDISK_NAME) != 0)
+        {
+            LOG_E("failed to format %s", RAMDISK_NAME);
+            result = -RT_ERROR;
+            goto exit_filesystem_init;
+        }
 
         /* mount ramdisk0 as root directory */
         if (dfs_mount(RAMDISK_NAME, "/", "elm", 0, RT_NULL) == 0)
@@ -258,6 +257,7 @@ int filesystem_init(void)
         else
         {
             LOG_E("root folder creation failed!\n");
+            result = -RT_ERROR;
             goto exit_filesystem_init;
         }
     }
@@ -265,16 +265,20 @@ int filesystem_init(void)
     if (!rt_device_find(RAMDISK_UDC))
     {
         LOG_E("cannot find %s device", RAMDISK_UDC);
+        result = -RT_ERROR;
         goto exit_filesystem_init;
     }
     else
     {
-        /* Format these ramdisk */
-        result = (rt_err_t)dfs_mkfs("elm", RAMDISK_UDC);
-        RT_ASSERT(result == RT_EOK);
+        if (dfs_mkfs("elm", RAMDISK_UDC) != 0)
+        {
+            LOG_E("failed to format %s", RAMDISK_UDC);
+            result = -RT_ERROR;
+            goto exit_filesystem_init;
+        }
     }
 
-#if defined(BOARD_USING_STORAGE_SPIFLASH)
+#if defined(BOARD_USING_STORAGE_SPIFLASH) && defined(RT_USING_FAL)
     {
         struct rt_device *psNorFlash = fal_blk_device_create(PARTITION_NAME_FILESYSTEM);
         if (!psNorFlash)
@@ -286,11 +290,11 @@ int filesystem_init(void)
 
 exit_filesystem_init:
 
-    return -result;
+    return (int)result;
 }
 INIT_ENV_EXPORT(filesystem_init);
 #elif defined(RT_USING_DFS_ROMFS)
-int filesystem_init(void)
+static int filesystem_init(void)
 {
 #if defined(RT_USING_FAL)
     extern int fal_init_check(void);
@@ -298,13 +302,15 @@ int filesystem_init(void)
         fal_init();
 #endif
 
-    if (dfs_mount(RT_NULL, "/", "rom", 0, (const void *)&romfs_root) != 0)
+    if (dfs_filesystem_lookup("/") == RT_NULL)
     {
-        LOG_E("romfs mount on \"/\" failed.");
-        return -RT_ERROR;
+        if (dfs_mount(RT_NULL, "/", "rom", 0, (const void *)&romfs_root) != 0)
+        {
+            LOG_E("romfs mount on \"/\" failed.");
+            return -RT_ERROR;
+        }
+        LOG_I("romfs mounted on \"/\".");
     }
-
-    LOG_I("romfs mounted on \"/\".");
 
 #if defined(BOARD_USING_STORAGE_SPIFLASH) && defined(RT_USING_FAL)
     {
@@ -321,3 +327,4 @@ int filesystem_init(void)
 INIT_ENV_EXPORT(filesystem_init);
 #endif
 #endif
+

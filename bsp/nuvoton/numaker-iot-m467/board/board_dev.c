@@ -4,10 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include <rtdevice.h>
-
 #include "drv_sys.h"
-#include "drv_gpio.h"
+#include <rtdevice.h>
 
 #undef LOG_TAG
 #define LOG_TAG "board.dev"
@@ -25,19 +23,21 @@ static int rt_hw_spiflash_init(void)
 {
     LOG_I("Initializing QSPI Flash ...");
     if (rt_hw_qspi_device_attach("qspi0", "qspi01", PIN_NONE, 2, SpiFlash_EnterQspiMode, SpiFlash_ExitQspiMode) != RT_EOK)
-        return -1;
+    {
+        return -RT_ERROR;
+    }
     LOG_I("QSPI Flash initialized successfully.");
 
 #if defined(RT_USING_SFUD)
     LOG_I("Probing QSPI Flash ...");
     if (rt_sfud_flash_probe(FAL_USING_NOR_FLASH_DEV_NAME, "qspi01") == RT_NULL)
     {
-        return -(RT_ERROR);
+        return -RT_ERROR;
     }
     LOG_I("QSPI Flash probed successfully.");
 #endif
 
-    return 0;
+    return RT_EOK;
 }
 INIT_COMPONENT_EXPORT(rt_hw_spiflash_init);
 #endif /* BOARD_USING_QSPI_FLASH */
@@ -46,10 +46,11 @@ INIT_COMPONENT_EXPORT(rt_hw_spiflash_init);
 
 #include "sensor_nct7717u.h"
 
-int rt_hw_nct7717u_port(void)
+static int rt_hw_nct7717u_port(void)
 {
     struct rt_sensor_config cfg;
 
+    rt_memset(&cfg, 0, sizeof(cfg));
     cfg.intf.dev_name = "i2c2";
     cfg.irq_pin.pin = PIN_IRQ_PIN_NONE;
 
@@ -58,16 +59,16 @@ int rt_hw_nct7717u_port(void)
 INIT_APP_EXPORT(rt_hw_nct7717u_port);
 #endif /* BOARD_USING_NCT7717U */
 
-
 #if defined(BOARD_USING_MPU6500) && defined(PKG_USING_MPU6XXX)
 
 #include "sensor_inven_mpu6xxx.h"
 
-int rt_hw_mpu6xxx_port(void)
+static int rt_hw_mpu6xxx_port(void)
 {
     struct rt_sensor_config cfg;
     rt_base_t mpu_int = NU_GET_PININDEX(NU_PD, 2);
 
+    rt_memset(&cfg, 0, sizeof(cfg));
     cfg.intf.dev_name = "i2c2";
     cfg.intf.arg = (void *)MPU6XXX_ADDR_DEFAULT;
     cfg.irq_pin.pin = mpu_int;
@@ -75,10 +76,9 @@ int rt_hw_mpu6xxx_port(void)
     return rt_hw_mpu6xxx_init("mpu", &cfg);
 }
 INIT_APP_EXPORT(rt_hw_mpu6xxx_port);
-#endif /* BOARD_USING_MPU6500 */
+#endif /* BOARD_USING_MPU6500 && PKG_USING_MPU6XXX */
 
-
-#if defined(BOARD_USING_ESP8266)
+#if defined(BOARD_USING_ESP8266) && defined(RT_USING_PIN)
 
 static int rt_hw_esp8266_port(void)
 {
@@ -86,10 +86,10 @@ static int rt_hw_esp8266_port(void)
 
     /* ESP8266 reset pin PC.4 */
     rt_pin_mode(esp_rst_pin, PIN_MODE_OUTPUT);
-    rt_pin_write(esp_rst_pin, 1);
+    rt_pin_write(esp_rst_pin, PIN_HIGH);
 
-    return 0;
+    return RT_EOK;
 }
 INIT_COMPONENT_EXPORT(rt_hw_esp8266_port);
 
-#endif /* BOARD_USING_ESP8266  */
+#endif /* BOARD_USING_ESP8266 && RT_USING_PIN */

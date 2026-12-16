@@ -15,15 +15,15 @@ menu "Hardware Drivers Config"
         config BOARD_USING_IP101GR
             bool "Enable ethernet phy supporting(over emac/mdio)"
             select BSP_USING_EMAC
+            select BSP_USING_EMAC0
             default n
-
 
         config BOARD_USING_NAU8822
             bool "NAU8822 Audio Codec supporting(over i2s, i2c0)"
             select NU_PKG_USING_NAU8822
+            select BSP_USING_I2C
             select BSP_USING_I2C0
             select BSP_USING_I2S
-            select BSP_USING_I2S0
             default n
 
         config BOARD_USING_STORAGE_SDCARD
@@ -34,6 +34,7 @@ menu "Hardware Drivers Config"
 
         config BOARD_USING_STORAGE_SPIFLASH
             bool "SPI NOR FLASH supporting(over qspi0)"
+            depends on !BOARD_USING_STORAGE_SPINAND
             select BSP_USING_QSPI
             select BSP_USING_QSPI0
             default n
@@ -45,20 +46,6 @@ menu "Hardware Drivers Config"
             select NU_PKG_USING_SPINAND
             default y
 
-        config BOARD_USING_USB0_DEVICE_HOST
-            select BSP_USING_USBH
-            select BSP_USING_USBD
-            bool "Enable USB0 Device/Host"
-            help
-                Choose this option if you need USB device or host function mode.
-                    If you need USB host, please remember short to ground on JP1 jumper.
-
-        config BOARD_USING_USB1_HOST
-            select BSP_USING_USBH
-            bool "Enable USB1 Host"
-            help
-                Choose this option if you need USB1 HOST.
-
     endmenu
 
     menu "Board extended module drivers"
@@ -66,17 +53,20 @@ menu "Hardware Drivers Config"
         config BOARD_USING_MAX31875
             bool "MAX31875 Temperature sensor(over i2c1)"
             select NU_PKG_USING_MAX31875
+            select BSP_USING_I2C
             select BSP_USING_I2C1
             default n
 
         config BOARD_USING_LCD_ILI9341
             bool "LCD ILI9341 (over spi0)"
             select RT_USING_TOUCH
+            select BSP_USING_ADC
             select BSP_USING_ADC_TOUCH
             select NU_PKG_USING_ADC_TOUCH
             select NU_PKG_USING_ILI9341
             select NU_PKG_ILI9341_WITH_OFFSCREEN_FRAMEBUFFER
             select NU_PKG_ILI9341_HORIZONTAL
+            select BSP_USING_SPI
             select BSP_USING_SPI0
             default n
 
@@ -101,6 +91,7 @@ menu "Hardware Drivers Config"
 
         config BOARD_USING_ESP8266
             bool "ESP8266 Wi-Fi module supporting(over uart1)"
+            select RT_SERIAL_USING_DMA
             select BSP_USING_UART
             select BSP_USING_UART1
             select BSP_USING_UART1_RX_DMA

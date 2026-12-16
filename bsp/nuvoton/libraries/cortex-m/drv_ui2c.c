@@ -40,7 +40,6 @@ struct nu_ui2c
 {
     struct rt_i2c_bus_device parent;
     const struct nu_module m_module;
-    struct rt_i2c_msg *msg;
 };
 typedef struct nu_ui2c *nu_ui2c_t;
 
@@ -62,7 +61,7 @@ static struct nu_ui2c nu_ui2c_arr [ ] =
 static const struct rt_i2c_bus_device_ops nu_ui2c_ops =
 {
     .master_xfer        = nu_ui2c_mst_xfer,
-    .slave_xfer         = NULL,
+    .slave_xfer         = RT_NULL,
     .i2c_bus_control    = nu_ui2c_control,
 };
 
@@ -87,7 +86,7 @@ static rt_err_t nu_ui2c_control(struct rt_i2c_bus_device *bus, int cmd, void *ar
 static rt_err_t nu_ui2c_wait_ready_with_timeout(nu_ui2c_t psNuUi2c)
 {
     rt_tick_t start = rt_tick_get();
-    uint32_t u32ProtSts;
+    rt_uint32_t u32ProtSts;
     while ((u32ProtSts = UI2C_GET_PROT_STATUS((UI2C_T *)psNuUi2c->m_module.base) &
                          (UI2C_PROTSTS_STARIF_Msk |
                           UI2C_PROTSTS_ACKIF_Msk |
@@ -139,7 +138,7 @@ static rt_err_t nu_ui2c_send_address(nu_ui2c_t psNuUi2c,
 
             return -RT_EIO;
         }
-        UI2C_CLR_PROT_INT_FLAG((UI2C_T *)psNuUi2c->m_module.base, UI2C_PROTSTS_ACKIF_Msk);
+        UI2C_CLR_PROT_INT_FLAG((UI2C_T *)psNuUi2c->m_module.base, UI2C_PROTSTS_ACKIF_Msk | UI2C_PROTSTS_NACKIF_Msk);
 
         ret = nu_ui2c_send_data(psNuUi2c,  addr2);
         if (ret != RT_EOK) //for timeout condition
@@ -151,7 +150,7 @@ static rt_err_t nu_ui2c_send_address(nu_ui2c_t psNuUi2c,
 
             return -RT_EIO;
         }
-        UI2C_CLR_PROT_INT_FLAG((UI2C_T *)psNuUi2c->m_module.base, UI2C_PROTSTS_ACKIF_Msk);
+        UI2C_CLR_PROT_INT_FLAG((UI2C_T *)psNuUi2c->m_module.base, UI2C_PROTSTS_ACKIF_Msk | UI2C_PROTSTS_NACKIF_Msk);
 
         if (flags & RT_I2C_RD)
         {
@@ -181,7 +180,7 @@ static rt_err_t nu_ui2c_send_address(nu_ui2c_t psNuUi2c,
                 LOG_E("NACK: sending repeated addr");
                 return -RT_EIO;
             }
-            UI2C_CLR_PROT_INT_FLAG((UI2C_T *)psNuUi2c->m_module.base, UI2C_PROTSTS_ACKIF_Msk);
+            UI2C_CLR_PROT_INT_FLAG((UI2C_T *)psNuUi2c->m_module.base, UI2C_PROTSTS_ACKIF_Msk | UI2C_PROTSTS_NACKIF_Msk);
         }
     }
     else
@@ -202,7 +201,54 @@ static rt_err_t nu_ui2c_send_address(nu_ui2c_t psNuUi2c,
             LOG_E("sending addr fail");
             return -RT_EIO;
         }
-        UI2C_CLR_PROT_INT_FLAG((UI2C_T *)psNuUi2c->m_module.base, UI2C_PROTSTS_ACKIF_Msk);
+        UI2C_CLR_PROT_INT_FLAG((UI2C_T *)psNuUi2c->m_module.base, UI2C_PROTSTS_ACKIF_Msk | UI2C_PROTSTS_NACKIF_Msk);
+    }
+
+    return RT_EOK;
+}
+
+static rt_err_t nu_ui2c_recv_bytes(nu_ui2c_t psNuUi2c, struct rt_i2c_msg *msg, rt_bool_t is_last_msg)
+{
+    UI2C_T *base = (UI2C_T *)psNuUi2c->m_module.base;
+    rt_uint32_t cnt_data;
+
+    for (cnt_data = 0; cnt_data < msg->len; cnt_data++)
+    {
+        rt_bool_t send_nack = is_last_msg && (cnt_data == (msg->len - 1U));
+        rt_uint32_t expected_flag = send_nack ? UI2C_PROTSTS_NACKIF_Msk : UI2C_PROTSTS_ACKIF_Msk;
+
+        UI2C_SET_CONTROL_REG(base, send_nack ? UI2C_CTL_PTRG : (UI2C_CTL_PTRG | UI2C_CTL_AA));
+        if (nu_ui2c_wait_ready_with_timeout(psNuUi2c) != RT_EOK)
+        {
+            return -RT_ETIMEOUT;
+        }
+        if ((UI2C_GET_PROT_STATUS(base) & expected_flag) != expected_flag)
+        {
+            return -RT_EIO;
+        }
+        UI2C_CLR_PROT_INT_FLAG(base, expected_flag);
+        msg->buf[cnt_data] = (rt_uint8_t)UI2C_GET_DATA(base);
+    }
+
+    return RT_EOK;
+}
+
+static rt_err_t nu_ui2c_send_bytes(nu_ui2c_t psNuUi2c, struct rt_i2c_msg *msg, rt_bool_t ignore_nack)
+{
+    UI2C_T *base = (UI2C_T *)psNuUi2c->m_module.base;
+    rt_uint32_t cnt_data;
+
+    for (cnt_data = 0; cnt_data < msg->len; cnt_data++)
+    {
+        if (nu_ui2c_send_data(psNuUi2c, msg->buf[cnt_data]) != RT_EOK)
+        {
+            return -RT_ETIMEOUT;
+        }
+        if (((UI2C_GET_PROT_STATUS(base) & UI2C_PROTSTS_ACKIF_Msk) != UI2C_PROTSTS_ACKIF_Msk) && !ignore_nack)
+        {
+            return -RT_EIO;
+        }
+        UI2C_CLR_PROT_INT_FLAG(base, UI2C_PROTSTS_ACKIF_Msk | UI2C_PROTSTS_NACKIF_Msk);
     }
 
     return RT_EOK;
@@ -214,135 +260,86 @@ static rt_ssize_t nu_ui2c_mst_xfer(struct rt_i2c_bus_device *bus,
 {
     struct rt_i2c_msg *msg;
     rt_size_t i = 0;
-    rt_uint32_t cnt_data;
-    rt_uint16_t ignore_nack;
     rt_err_t ret;
-    nu_ui2c_t psNuUi2c = (nu_ui2c_t) bus;
+    nu_ui2c_t psNuUi2c = (nu_ui2c_t)bus;
+    UI2C_T *base;
 
     RT_ASSERT(bus);
+    RT_ASSERT(msgs);
+    if (num == 0)
+    {
+        return 0;
+    }
+
+    base = (UI2C_T *)psNuUi2c->m_module.base;
 
     /* Clear status */
-    ((UI2C_T *)psNuUi2c->m_module.base)->PROTSTS = ((UI2C_T *)psNuUi2c->m_module.base)->PROTSTS;
+    UI2C_CLR_PROT_INT_FLAG(base, UI2C_GET_PROT_STATUS(base));
 
-    UI2C_SET_CONTROL_REG((UI2C_T *)psNuUi2c->m_module.base, UI2C_CTL_STA);
-    ret = nu_ui2c_wait_ready_with_timeout(psNuUi2c);
-    if (ret != RT_EOK) //for timeout condition
+    UI2C_SET_CONTROL_REG(base, UI2C_CTL_STA);
+    if (nu_ui2c_wait_ready_with_timeout(psNuUi2c) != RT_EOK)
     {
         rt_set_errno(-RT_ETIMEOUT);
         goto fail_nu_ui2c_mst_xfer;
     }
-    if (((UI2C_GET_PROT_STATUS((UI2C_T *)psNuUi2c->m_module.base) & UI2C_PROTSTS_STARIF_Msk) != UI2C_PROTSTS_STARIF_Msk))
+    if ((UI2C_GET_PROT_STATUS(base) & UI2C_PROTSTS_STARIF_Msk) != UI2C_PROTSTS_STARIF_Msk)
     {
         LOG_E("Send START Fail");
         goto fail_nu_ui2c_mst_xfer;
     }
-    UI2C_CLR_PROT_INT_FLAG((UI2C_T *)psNuUi2c->m_module.base, UI2C_PROTSTS_STARIF_Msk);
-
-    psNuUi2c->msg = msgs;
+    UI2C_CLR_PROT_INT_FLAG(base, UI2C_PROTSTS_STARIF_Msk);
 
     for (i = 0; i < num; i++)
     {
+        rt_bool_t ignore_nack;
+
         msg = &msgs[i];
-        ignore_nack = msg->flags & RT_I2C_IGNORE_NACK;
+        ignore_nack = (msg->flags & RT_I2C_IGNORE_NACK) ? RT_TRUE : RT_FALSE;
 
         if (!(msg->flags & RT_I2C_NO_START))
         {
             if (i > 0)
             {
-                UI2C_SET_CONTROL_REG((UI2C_T *)psNuUi2c->m_module.base, (UI2C_CTL_PTRG | UI2C_CTL_STA));/* Send repeat START */
-                ret = nu_ui2c_wait_ready_with_timeout(psNuUi2c);
-                if (ret != RT_EOK) //for timeout condition
-                    break;
-
-                if (((UI2C_GET_PROT_STATUS((UI2C_T *)psNuUi2c->m_module.base) & UI2C_PROTSTS_STARIF_Msk) != UI2C_PROTSTS_STARIF_Msk)) /* Check Send repeat START */
+                UI2C_SET_CONTROL_REG(base, (UI2C_CTL_PTRG | UI2C_CTL_STA));
+                if ((nu_ui2c_wait_ready_with_timeout(psNuUi2c) != RT_EOK) ||
+                    ((UI2C_GET_PROT_STATUS(base) & UI2C_PROTSTS_STARIF_Msk) != UI2C_PROTSTS_STARIF_Msk))
                 {
                     i = 0;
                     LOG_E("Send repeat START Fail");
-                    break;
+                    goto exit_stop;
                 }
-                UI2C_CLR_PROT_INT_FLAG((UI2C_T *)psNuUi2c->m_module.base, UI2C_PROTSTS_STARIF_Msk);
+                UI2C_CLR_PROT_INT_FLAG(base, UI2C_PROTSTS_STARIF_Msk);
             }
 
-            if ((RT_EOK != nu_ui2c_send_address(psNuUi2c, msg))
-                    && !ignore_nack)
+            if ((nu_ui2c_send_address(psNuUi2c, msg) != RT_EOK) && !ignore_nack)
             {
                 i = 0;
-                //LOG_E("Send Address Fail");
-                break;
+                goto exit_stop;
             }
         }
 
-        if (psNuUi2c->msg[i].flags & RT_I2C_RD) /* Receive Bytes */
+        if (msg->flags & RT_I2C_RD)
         {
-            rt_uint32_t do_rd_nack = (i == (num - 1));
-            for (cnt_data = 0 ; cnt_data < (psNuUi2c->msg[i].len) ; cnt_data++)
-            {
-                /* NACK after last byte  for hardware setting */
-                do_rd_nack += (cnt_data == (psNuUi2c->msg[i].len - 1));
-                if (do_rd_nack == 2)
-                {
-                    UI2C_SET_CONTROL_REG((UI2C_T *)psNuUi2c->m_module.base, UI2C_CTL_PTRG);
-                }
-                else
-                {
-                    UI2C_SET_CONTROL_REG((UI2C_T *)psNuUi2c->m_module.base, (UI2C_CTL_PTRG | UI2C_CTL_AA));
-                }
-                ret = nu_ui2c_wait_ready_with_timeout(psNuUi2c);
-                if (ret != RT_EOK)
-                    break;
-
-                if (((UI2C_T *)psNuUi2c->m_module.base)->PROTCTL & UI2C_CTL_AA)
-                {
-                    /*Master Receive Data ACK*/
-                    if (((UI2C_GET_PROT_STATUS((UI2C_T *)psNuUi2c->m_module.base) & UI2C_PROTSTS_ACKIF_Msk) != UI2C_PROTSTS_ACKIF_Msk))
-                    {
-                        i = 0;
-                        break;
-                    }
-                    UI2C_CLR_PROT_INT_FLAG((UI2C_T *)psNuUi2c->m_module.base, UI2C_PROTSTS_ACKIF_Msk);
-                }
-                else
-                {
-                    /*Master Receive Data NACK*/
-                    if (((UI2C_GET_PROT_STATUS((UI2C_T *)psNuUi2c->m_module.base) & UI2C_PROTSTS_NACKIF_Msk) != UI2C_PROTSTS_NACKIF_Msk))
-                    {
-                        i = 0;
-                        break;
-                    }
-                    UI2C_CLR_PROT_INT_FLAG((UI2C_T *)psNuUi2c->m_module.base, UI2C_PROTSTS_NACKIF_Msk);
-                }
-
-                psNuUi2c->msg[i].buf[cnt_data] = ((UI2C_T *)psNuUi2c->m_module.base)->RXDAT;
-            }
+            ret = nu_ui2c_recv_bytes(psNuUi2c, msg, (i == (num - 1U)) ? RT_TRUE : RT_FALSE);
         }
-        else /* Send Bytes */
+        else
         {
-            for (cnt_data = 0 ; cnt_data < (psNuUi2c->msg[i].len) ; cnt_data++)
-            {
-                /* Send register number and MSB of data */
-                ret = nu_ui2c_send_data(psNuUi2c, (uint8_t)(psNuUi2c->msg[i].buf[cnt_data]));
-                if (ret != RT_EOK) //for timeout condition
-                    break;
-
-                if (((UI2C_GET_PROT_STATUS((UI2C_T *)psNuUi2c->m_module.base) & UI2C_PROTSTS_ACKIF_Msk) != UI2C_PROTSTS_ACKIF_Msk)
-                        && !ignore_nack
-                   ) /* Send data and get Ack */
-                {
-                    i = 0;
-                    break;
-                }
-                UI2C_CLR_PROT_INT_FLAG((UI2C_T *)psNuUi2c->m_module.base, UI2C_PROTSTS_ACKIF_Msk);
-            }
+            ret = nu_ui2c_send_bytes(psNuUi2c, msg, ignore_nack);
+        }
+        if (ret != RT_EOK)
+        {
+            i = 0;
+            goto exit_stop;
         }
     }
-    UI2C_SET_CONTROL_REG((UI2C_T *)psNuUi2c->m_module.base, (UI2C_CTL_PTRG | UI2C_CTL_STO));
-    ret = nu_ui2c_wait_ready_with_timeout(psNuUi2c);
-    if (ret != RT_EOK) //for timeout condition
+exit_stop:
+    UI2C_SET_CONTROL_REG(base, (UI2C_CTL_PTRG | UI2C_CTL_STO));
+    if (nu_ui2c_wait_ready_with_timeout(psNuUi2c) != RT_EOK)
     {
         rt_set_errno(-RT_ETIMEOUT);
         goto fail_nu_ui2c_mst_xfer;
     }
-    if (((UI2C_GET_PROT_STATUS((UI2C_T *)psNuUi2c->m_module.base) & UI2C_PROTSTS_STORIF_Msk) != UI2C_PROTSTS_STORIF_Msk))
+    if ((UI2C_GET_PROT_STATUS(base) & UI2C_PROTSTS_STORIF_Msk) != UI2C_PROTSTS_STORIF_Msk)
     {
         i = 0;
         LOG_E("Send STOP Fail");
@@ -351,7 +348,6 @@ static rt_ssize_t nu_ui2c_mst_xfer(struct rt_i2c_bus_device *bus,
     UI2C_CLR_PROT_INT_FLAG((UI2C_T *)psNuUi2c->m_module.base, UI2C_PROTSTS_STORIF_Msk);
     UI2C_SET_CONTROL_REG((UI2C_T *)psNuUi2c->m_module.base, UI2C_CTL_PTRG);
     UI2C_DISABLE_10BIT_ADDR_MODE((UI2C_T *)psNuUi2c->m_module.base); /*clear all sub modes like 10 bit mode*/
-    psNuUi2c->msg = RT_NULL;
 
     return i;
 

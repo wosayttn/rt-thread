@@ -5,12 +5,6 @@
  */
 
 /* Includes ------------------------------------------------------------------*/
-#include <rtthread.h>
-
-#if defined(BSP_USING_QEI)
-
-#include <rtdevice.h>
-#include <rthw.h>
 #include "drv_sys.h"
 #include "drv_qei.h"
 
@@ -61,7 +55,7 @@ struct nu_qei
     rt_uint32_t cmp_val;
     IRQn_Type IRQn;
     rt_uint8_t qei_type;
-    rt_uint8_t qei_flag;
+    volatile rt_uint8_t qei_flag;
 };
 typedef struct nu_qei *nu_qei_t;
 
@@ -108,7 +102,6 @@ static void nu_qei_isr(nu_qei_t psNuQEI)
     {
         psNuQEI->qei_flag = 1;
         QEI_CLR_INT_FLAG(psNuQEI->qei_base, QEI_STATUS_CMPF_Msk);
-        LOG_D("%s CMP flag rising", psNuQEI->name);
     }
 }
 
@@ -215,23 +208,26 @@ static rt_err_t nu_qei_control(struct rt_pulse_encoder_device *pulse_encoder, rt
 
 rt_int32_t nu_qei_get_maxval(rt_device_t *pulse_encoder)
 {
+    RT_ASSERT(pulse_encoder != RT_NULL && *pulse_encoder != RT_NULL);
     return ((nu_qei_t)*pulse_encoder)->max_cntval;
 }
 
 rt_int32_t nu_qei_get_cmpval(rt_device_t *pulse_encoder)
 {
+    RT_ASSERT(pulse_encoder != RT_NULL && *pulse_encoder != RT_NULL);
     return ((nu_qei_t)*pulse_encoder)->cmp_val;
 }
 
 rt_int32_t nu_qei_get_type(rt_device_t *pulse_encoder)
 {
+    RT_ASSERT(pulse_encoder != RT_NULL && *pulse_encoder != RT_NULL);
     return ((nu_qei_t)*pulse_encoder)->qei_type;
 }
 
 void nu_qei_set_maxval_type(rt_device_t *pulse_encoder, rt_uint32_t u32val, rt_uint8_t u8type)
 {
     QEI_T *qui_base;
-    RT_ASSERT(pulse_encoder != RT_NULL);
+    RT_ASSERT(pulse_encoder != RT_NULL && *pulse_encoder != RT_NULL);
     qui_base = ((nu_qei_t)*pulse_encoder)->qei_base;
 
     RT_ASSERT(u8type <= AB_PHASE_PULSE_ENCODER);
@@ -244,7 +240,7 @@ void nu_qei_set_maxval_type(rt_device_t *pulse_encoder, rt_uint32_t u32val, rt_u
 void nu_qei_set_cmpval(rt_device_t *pulse_encoder, rt_uint32_t u32val)
 {
     QEI_T *qui_base;
-    RT_ASSERT(pulse_encoder != RT_NULL);
+    RT_ASSERT(pulse_encoder != RT_NULL && *pulse_encoder != RT_NULL);
     qui_base = ((nu_qei_t)*pulse_encoder)->qei_base;
 
     ((nu_qei_t)*pulse_encoder)->cmp_val = u32val;
@@ -274,12 +270,10 @@ static int rt_hw_qei_init(void)
         nu_qei_arr[i].dev.type = (enum rt_pulse_encoder_type)nu_qei_arr[i].qei_type;
         nu_qei_arr[i].dev.ops = &nu_qei_ops;
 
-        result = rt_device_pulse_encoder_register((void *)&nu_qei_arr[i], nu_qei_arr[i].name, &(nu_qei_arr[i].qei_flag));
+        result = rt_device_pulse_encoder_register((void *)&nu_qei_arr[i], nu_qei_arr[i].name, (void *)&(nu_qei_arr[i].qei_flag));
         RT_ASSERT(result == RT_EOK);
     }
 
     return result;
 }
-INIT_APP_EXPORT(rt_hw_qei_init);
-
-#endif /* BSP_USING_QEI */
+INIT_DEVICE_EXPORT(rt_hw_qei_init);

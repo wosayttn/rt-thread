@@ -21,37 +21,72 @@
 
 /* Functions Implementation --------------------------------------------------*/
 
-#if defined(SOC_SERIES_M480) || defined(SOC_SERIES_M2354)
+#if defined(SYS_GPA_MFPL_PA0MFP_Pos)
 
 void nu_pin_func(rt_base_t pin, int data)
 {
-    uint32_t pin_index      = NU_GET_PINS(pin);
-    uint32_t port_index     = NU_GET_PORT(pin);
-    __IO uint32_t *GPx_MFPx = ((__IO uint32_t *) &SYS->GPA_MFPL + (port_index * 2) + (pin_index / 8));
-    uint32_t MFP_Msk        = NU_MFP_MSK(pin_index);
+    rt_base_t level;
+    rt_uint32_t pin_index;
+    rt_uint32_t port_index;
+    __IO rt_uint32_t *GPx_MFPx;
+    rt_uint32_t MFP_Msk;
 
+    if ((pin < 0) || (pin >= (NU_PORT_CNT * GPIO_PIN_MAX)))
+    {
+        LOG_E("Invalid pin %d.", pin);
+        return;
+    }
+
+    pin_index  = NU_GET_PINS(pin);
+    port_index = NU_GET_PORT(pin);
+    GPx_MFPx   = ((__IO rt_uint32_t *) &SYS->GPA_MFPL + (port_index * 2) + (pin_index / 8));
+    MFP_Msk    = NU_MFP_MSK(pin_index);
+
+    level = rt_hw_interrupt_disable();
     *GPx_MFPx  = (*GPx_MFPx & (~MFP_Msk)) | data;
+    rt_hw_interrupt_enable(level);
 }
 
 #else
 
 void nu_pin_func(rt_base_t pin, int data)
 {
-    uint32_t GPx_MFPx_org;
-    uint32_t pin_index      = NU_GET_PINS(pin);
-    uint32_t port_index     = NU_GET_PORT(pin);
-    __IO uint32_t *GPx_MFPx = ((__IO uint32_t *) &SYS->GPA_MFP0) + port_index * 4 + (pin_index / 4);
-    uint32_t MFP_Msk        = NU_MFP_MSK(pin_index);
+    rt_base_t level;
+    rt_uint32_t GPx_MFPx_org;
+    rt_uint32_t pin_index;
+    rt_uint32_t port_index;
+    __IO rt_uint32_t *GPx_MFPx;
+    rt_uint32_t MFP_Msk;
 
+    if ((pin < 0) || (pin >= (NU_PORT_CNT * GPIO_PIN_MAX)))
+    {
+        LOG_E("Invalid pin %d.", pin);
+        return;
+    }
+
+    pin_index  = NU_GET_PINS(pin);
+    port_index = NU_GET_PORT(pin);
+    GPx_MFPx   = ((__IO rt_uint32_t *) &SYS->GPA_MFP0) + port_index * 4 + (pin_index / 4);
+    MFP_Msk    = NU_MFP_MSK(pin_index);
+
+    level = rt_hw_interrupt_disable();
     GPx_MFPx_org = *GPx_MFPx;
     *GPx_MFPx    = (GPx_MFPx_org & (~MFP_Msk)) | data;
+    rt_hw_interrupt_enable(level);
 }
 
 #endif
 
-void nu_read_uid(uint32_t *id)
+void nu_read_uid(rt_uint32_t *id)
 {
-#if defined(SOC_SERIES_M2L31)
+    if (id == RT_NULL)
+    {
+        return;
+    }
+
+#if defined(RMC_ISPCTL_ISPEN_Msk)
+    rt_bool_t was_enabled = (RMC->ISPCTL & RMC_ISPCTL_ISPEN_Msk) ? RT_TRUE : RT_FALSE;
+
     /* Enable RMC ISP function */
     RMC_ENABLE_ISP();
 
@@ -61,9 +96,14 @@ void nu_read_uid(uint32_t *id)
     id[2] = RMC_ReadUID(2);
     id[3] = 0;
 
-    /* Disable RMC ISP function */
-    RMC_DISABLE_ISP();
+    /* Restore RMC ISP function state */
+    if (!was_enabled)
+    {
+        RMC_DISABLE_ISP();
+    }
 #else
+    rt_bool_t was_enabled = (FMC->ISPCTL & FMC_ISPCTL_ISPEN_Msk) ? RT_TRUE : RT_FALSE;
+
     /* Enable FMC ISP function */
     FMC_Open();
 
@@ -73,8 +113,11 @@ void nu_read_uid(uint32_t *id)
     id[2] = FMC_ReadUID(2);
     id[3] = 0;
 
-    /* Disable FMC ISP function */
-    FMC_Close();
+    /* Restore FMC ISP function state */
+    if (!was_enabled)
+    {
+        FMC_Close();
+    }
 #endif
 }
 
@@ -111,16 +154,16 @@ void devmem(int argc, char *argv[])
 
     if (mode)
     {
-        *((volatile uint32_t *)u32Addr) = value;
+        *((volatile rt_uint32_t *)u32Addr) = value;
     }
-    LOG_D("0x%08x", *((volatile uint32_t *)u32Addr));
+    rt_kprintf("0x%08x\n", *((volatile rt_uint32_t *)u32Addr));
 
     return;
 
 exit_devmem:
 
-    LOG_D("Read: devmem <physical address in hex>");
-    LOG_D("Write: devmem <physical address in hex> <value in hex format>");
+    rt_kprintf("Read: devmem <physical address in hex>\n");
+    rt_kprintf("Write: devmem <physical address in hex> <value in hex format>\n");
 
     return;
 }
@@ -168,7 +211,7 @@ void devmem2(int argc, char *argv[])
 
 exit_devmem:
 
-    LOG_D("devmem2: <physical address in hex> <count in dec>");
+    rt_kprintf("devmem2: <physical address in hex> <count in dec>\n");
 
     return;
 }
@@ -238,7 +281,7 @@ __exit:
 /**
   * Attach the qspi device to QSPI bus, this function must be used after initialization.
   */
-rt_err_t rt_hw_qspi_device_attach(const char *bus_name, const char *device_name, rt_base_t cs_pin, rt_uint8_t data_line_width, void (*enter_qspi_mode)(), void (*exit_qspi_mode)())
+rt_err_t rt_hw_qspi_device_attach(const char *bus_name, const char *device_name, rt_base_t cs_pin, rt_uint8_t data_line_width, void (*enter_qspi_mode)(struct rt_qspi_device *device), void (*exit_qspi_mode)(struct rt_qspi_device *device))
 {
     struct rt_qspi_device *qspi_device = RT_NULL;
     rt_err_t result = RT_EOK;

@@ -9,65 +9,77 @@
 #if defined(BSP_USING_CUSTOM_LOADER)
 
 #include "NuMicro.h"
+#include <rtdef.h>
 
 #ifndef __CUSTOM_LOADER_INFO_ATTRIBUTE
 #define __CUSTOM_LOADER_INFO_ATTRIBUTE  __attribute__((used, section("CLINFO")))
 #endif
 
 /* Use an unsigned integer number as version number. */
-#define DEF_FW_VER_NUM     0x20240328
+#define DEF_FW_VER_NUM     0x20240328UL
+#define DEF_MAGIC_NUM      0xA5A5A5A5UL
 
 typedef struct
 {
-#define DEF_MAGIC_NUM      0xA5A5A5A5
-    uint32_t m_u32MagicNum1;
-    uint32_t m_u32FwVer;
-    uint32_t m_u32Reserved;
-    uint32_t m_u32MagicNum2;
-} customer_loader_info;
+    rt_uint32_t magic_num1;
+    rt_uint32_t fw_ver;
+    rt_uint32_t reserved;
+    rt_uint32_t magic_num2;
+} custom_loader_info_t;
 
-static const customer_loader_info s_CLInfo __CUSTOM_LOADER_INFO_ATTRIBUTE =
+static const custom_loader_info_t s_cl_info __CUSTOM_LOADER_INFO_ATTRIBUTE =
 {
-    .m_u32MagicNum1 = DEF_MAGIC_NUM,
-    .m_u32FwVer     = DEF_FW_VER_NUM,
-    .m_u32Reserved  = sizeof(customer_loader_info),
-    .m_u32MagicNum2 = ~DEF_MAGIC_NUM,
+    .magic_num1 = DEF_MAGIC_NUM,
+    .fw_ver     = DEF_FW_VER_NUM,
+    .reserved   = sizeof(custom_loader_info_t),
+    .magic_num2 = ~DEF_MAGIC_NUM,
 };
 
-static uint32_t custom_loader_swapbank(void)
+static rt_uint32_t custom_loader_swapbank(void)
 {
-    uint32_t u32CurBank, u32NextBank;
+    rt_uint32_t cur_bank;
+    rt_uint32_t next_bank;
 
-    u32CurBank = (FMC->ISPSTS & FMC_ISPSTS_FBS_Msk) >> FMC_ISPSTS_FBS_Pos;
-    u32NextBank = (~u32CurBank & 0x1);
+    cur_bank = (FMC->ISPSTS & FMC_ISPSTS_FBS_Msk) >> FMC_ISPSTS_FBS_Pos;
+    next_bank = (~cur_bank) & 0x1UL;
 
     FMC_ENABLE_ISP();
-
-    FMC_RemapBank(u32NextBank);
+    if (FMC_RemapBank(next_bank) != 0)
+    {
+        FMC_DISABLE_ISP();
+        return cur_bank;
+    }
+    FMC_DISABLE_ISP();
 
     return (FMC->ISPSTS & FMC_ISPSTS_FBS_Msk) >> FMC_ISPSTS_FBS_Pos;
 }
 
-uint32_t custom_loader_exec_last(void)
+rt_uint32_t custom_loader_exec_last(void)
 {
-    uint32_t u32CurBankNo = 0;
-    customer_loader_info *psInfoBank1 = (customer_loader_info *)((uint32_t)&s_CLInfo + FMC_APROM_BANK0_END);
+    rt_uint32_t cur_bank_no = (FMC->ISPSTS & FMC_ISPSTS_FBS_Msk) >> FMC_ISPSTS_FBS_Pos;
+    rt_ubase_t info_addr = (rt_ubase_t)&s_cl_info;
 
-    if ((psInfoBank1->m_u32MagicNum1 == s_CLInfo.m_u32MagicNum1) &&
-            (psInfoBank1->m_u32MagicNum2 == s_CLInfo.m_u32MagicNum2) &&
-            (psInfoBank1->m_u32FwVer > s_CLInfo.m_u32FwVer))
+    if (info_addr >= FMC_APROM_BANK0_END)
     {
-        // Swap to Bank#1
-        u32CurBankNo = custom_loader_swapbank();
+        return cur_bank_no;
     }
-    /* else Stay bank#0 */
 
-    return u32CurBankNo;
+    const custom_loader_info_t *bank1_info = (const custom_loader_info_t *)(info_addr + FMC_APROM_BANK0_END);
+
+    if ((bank1_info->magic_num1 == s_cl_info.magic_num1) &&
+            (bank1_info->magic_num2 == s_cl_info.magic_num2) &&
+            (bank1_info->fw_ver > s_cl_info.fw_ver))
+    {
+        /* Swap to Bank #1 */
+        cur_bank_no = custom_loader_swapbank();
+    }
+
+    return cur_bank_no;
 }
 
-void *custom_loader_get_info(void)
+const void *custom_loader_get_info(void)
 {
-    return (void *)&s_CLInfo;
+    return (const void *)&s_cl_info;
 }
 
-#endif
+#endif /* defined(BSP_USING_CUSTOM_LOADER) */

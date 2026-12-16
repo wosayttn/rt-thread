@@ -5,7 +5,6 @@
  */
 
 /* Includes ------------------------------------------------------------------*/
-#include "drv_sys.h"
 #include "drv_slcd.h"
 
 /* Defines / Macros ----------------------------------------------------------*/
@@ -29,6 +28,7 @@ struct nu_slcd
     struct rt_device dev;
     const struct nu_module m_module;
     rt_mutex_t lock;
+    S_LCD_CFG_T cfg;
 };
 typedef struct nu_slcd *nu_slcd_t;
 
@@ -57,7 +57,7 @@ static struct nu_slcd nu_slcd_arr[] =
 #endif
 };
 
-static S_LCD_CFG_T g_SLCDCfg =
+static const S_LCD_CFG_T s_slcd_default_cfg =
 {
     __LXT,                      /*!< LCD clock source frequency */
     LCD_COM_DUTY_1_8,           /*!< COM duty */
@@ -90,9 +90,10 @@ static rt_err_t nu_slcd_open(struct rt_device *dev, rt_uint16_t oflag)
 
     (void)oflag;
 
+    rt_mutex_take(psNuSLcd->lock, RT_WAITING_FOREVER);
     if (dev->ref_count == 0)
     {
-        uint32_t u32ActiveFPS;
+        rt_uint32_t u32ActiveFPS;
         LCD_T *base = (LCD_T *)psNuSLcd->m_module.base;
 
         RT_ASSERT(base != RT_NULL);
@@ -101,14 +102,15 @@ static rt_err_t nu_slcd_open(struct rt_device *dev, rt_uint16_t oflag)
         /* Reset LCD module */
         SYS_ResetModule(psNuSLcd->m_module.RstId);
 
-        u32ActiveFPS = LCD_Open(&g_SLCDCfg);
+        u32ActiveFPS = LCD_Open(&psNuSLcd->cfg);
 
         /* LCD Initialize and calculate real frame rate */
-        LOG_I("Working frame rate is %dHz on Type-%c.", u32ActiveFPS, (g_SLCDCfg.u32WaveformType == LCD_PCTL_TYPE_Msk) ? 'B' : 'A');
+        LOG_I("Working frame rate is %dHz on Type-%c.", u32ActiveFPS, (psNuSLcd->cfg.u32WaveformType == LCD_PCTL_TYPE_Msk) ? 'B' : 'A');
 
         /* Enable LCD display */
         LCD_ENABLE_DISPLAY();
     }
+    rt_mutex_release(psNuSLcd->lock);
 
     return RT_EOK;
 }
@@ -119,6 +121,7 @@ static rt_err_t nu_slcd_close(struct rt_device *dev)
 
     RT_ASSERT(dev != RT_NULL);
 
+    rt_mutex_take(psNuSLcd->lock, RT_WAITING_FOREVER);
     if (dev->ref_count == 0)
     {
         LCD_T *base = (LCD_T *)psNuSLcd->m_module.base;
@@ -129,6 +132,7 @@ static rt_err_t nu_slcd_close(struct rt_device *dev)
         /* Disable LCD display */
         LCD_DISABLE_DISPLAY();
     }
+    rt_mutex_release(psNuSLcd->lock);
 
     return RT_EOK;
 }
@@ -167,8 +171,11 @@ static rt_err_t nu_slcd_control(struct rt_device *dev,
                                 void             *args)
 {
     rt_err_t ret = RT_EOK;
+    nu_slcd_t psNuSLcd = (nu_slcd_t)dev;
 
     RT_ASSERT(dev != RT_NULL);
+
+    rt_mutex_take(psNuSLcd->lock, RT_WAITING_FOREVER);
 
     switch (cmd)
     {
@@ -176,42 +183,45 @@ static rt_err_t nu_slcd_control(struct rt_device *dev,
     {
         S_LCD_CFG_T *psLCDCfg;
 
-        RT_ASSERT(args != RT_NULL);
+        if (args == RT_NULL)
+        {
+            ret = -RT_EINVAL;
+            break;
+        }
         psLCDCfg = (S_LCD_CFG_T *)args;
 
-        rt_memcpy((void *)&g_SLCDCfg, (void *)psLCDCfg, sizeof(S_LCD_CFG_T));
+        rt_memcpy((void *)&psNuSLcd->cfg, (void *)psLCDCfg, sizeof(S_LCD_CFG_T));
     }
     break;
 
     case NU_SLCD_CMD_SET_CP_VOLTAGE:
     {
-        /*
-        LCD_CP_VOLTAGE_LV_0  2.6 V
-        LCD_CP_VOLTAGE_LV_1  2.8 V
-        LCD_CP_VOLTAGE_LV_2  3.0 V
-        LCD_CP_VOLTAGE_LV_3  3.2 V
-        LCD_CP_VOLTAGE_LV_4  3.4 V
-        LCD_CP_VOLTAGE_LV_5  3.6 V
-        */
-        uint32_t u32CPVol;
+        rt_uint32_t u32CPVol;
 
-        RT_ASSERT(args != RT_NULL);
+        if (args == RT_NULL)
+        {
+            ret = -RT_EINVAL;
+            break;
+        }
 
-        u32CPVol = *((uint32_t *)args);
-        if ((u32CPVol >> LCD_PCTL_CPVSEL_Pos) <= (LCD_CP_VOLTAGE_LV_5 >> LCD_PCTL_CPVSEL_Pos))
+        u32CPVol = *((rt_uint32_t *)args);
+        if (((u32CPVol & ~LCD_PCTL_CPVSEL_Msk) == 0) && (u32CPVol <= LCD_CP_VOLTAGE_LV_5))
         {
             LCD_SET_CP_VOLTAGE(u32CPVol);
         }
         else
         {
-            ret = -RT_ERROR;
+            ret = -RT_EINVAL;
         }
     }
     break;
 
     default:
-        return -RT_EINVAL;
+        ret = -RT_EINVAL;
+        break;
     }
+
+    rt_mutex_release(psNuSLcd->lock);
 
     return ret;
 }
@@ -253,11 +263,17 @@ int rt_hw_slcd_init(void)
 
     for (i = (SLCD_START + 1); i < SLCD_CNT; i++)
     {
-        ret = rt_hw_slcd_register(&nu_slcd_arr[i].dev, nu_slcd_arr[i].m_module.name, RT_DEVICE_FLAG_RDWR, RT_NULL);
-        RT_ASSERT(ret == RT_EOK);
-
+        nu_slcd_arr[i].cfg = s_slcd_default_cfg;
         nu_slcd_arr[i].lock = rt_mutex_create(nu_slcd_arr[i].m_module.name, RT_IPC_FLAG_PRIO);
         RT_ASSERT(nu_slcd_arr[i].lock != RT_NULL);
+
+        ret = rt_hw_slcd_register(&nu_slcd_arr[i].dev, nu_slcd_arr[i].m_module.name, RT_DEVICE_FLAG_RDWR, RT_NULL);
+        if (ret != RT_EOK)
+        {
+            rt_mutex_delete(nu_slcd_arr[i].lock);
+            nu_slcd_arr[i].lock = RT_NULL;
+            return (int)ret;
+        }
     }
 
     return (int)ret;

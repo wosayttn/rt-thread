@@ -90,38 +90,49 @@ static rt_err_t nu_epwm_enable(struct rt_device_pwm *device, struct rt_pwm_confi
 
 static rt_err_t nu_epwm_set(struct rt_device_pwm *device, struct rt_pwm_configuration *configuration)
 {
-    if ((((struct rt_pwm_configuration *)configuration)->period) <= 0)
-        return -(RT_ERROR);
-
     rt_uint8_t  pwm_channel_pair;
-    rt_uint32_t pwm_freq, pwm_dutycycle ;
+    rt_uint32_t pwm_freq, pwm_dutycycle;
     EPWM_T *pwm_base = (EPWM_T *)((nu_epwm_t)device)->m_module.base;
-    rt_uint8_t pwm_channel = ((struct rt_pwm_configuration *)configuration)->channel;
-    rt_uint32_t pwm_period = ((struct rt_pwm_configuration *)configuration)->period;
-    rt_uint32_t pwm_pulse = ((struct rt_pwm_configuration *)configuration)->pulse;
+    rt_uint8_t pwm_channel = (rt_uint8_t)configuration->channel;
+    rt_uint32_t pwm_period = configuration->period;
+    rt_uint32_t pwm_pulse = configuration->pulse;
     rt_uint32_t pre_pwm_prescaler = EPWM_GET_PRESCALER(pwm_base, pwm_channel);
+
+    if (pwm_period == 0U || pwm_period > 1000000000U || pwm_pulse > pwm_period)
+    {
+        return -RT_EINVAL;
+    }
 
     if ((pwm_channel % 2) == 0)
         pwm_channel_pair = pwm_channel + 1;
     else
         pwm_channel_pair = pwm_channel - 1;
 
-    pwm_freq = (uint64_t)1000000000 / pwm_period;
-    pwm_dutycycle = (pwm_pulse * 100) / pwm_period;
+    pwm_freq = 1000000000U / pwm_period;
+    pwm_dutycycle = (rt_uint32_t)(((rt_uint64_t)pwm_pulse * 100ULL) / pwm_period);
 
-    EPWM_ConfigOutputChannel(pwm_base, pwm_channel, pwm_freq, pwm_dutycycle) ;
+    EPWM_ConfigOutputChannel(pwm_base, pwm_channel, pwm_freq, pwm_dutycycle);
 
     if ((pre_pwm_prescaler != 0) || (EPWM_GET_CNR(pwm_base, pwm_channel_pair) != 0) || (EPWM_GET_CMR(pwm_base, pwm_channel_pair) != 0))
     {
-        if (pre_pwm_prescaler < EPWM_GET_PRESCALER(pwm_base, pwm_channel))
+        rt_uint32_t new_prescaler = EPWM_GET_PRESCALER(pwm_base, pwm_channel);
+
+        if (pre_pwm_prescaler < new_prescaler)
         {
-            EPWM_SET_CNR(pwm_base, pwm_channel_pair, ((EPWM_GET_CNR(pwm_base, pwm_channel_pair) + 1) * (pre_pwm_prescaler + 1)) / (EPWM_GET_PRESCALER(pwm_base, pwm_channel) + 1));
-            EPWM_SET_CMR(pwm_base, pwm_channel_pair, (EPWM_GET_CMR(pwm_base, pwm_channel_pair) * (pre_pwm_prescaler + 1)) / (EPWM_GET_PRESCALER(pwm_base, pwm_channel) + 1));
+            rt_uint64_t cnr = (((rt_uint64_t)EPWM_GET_CNR(pwm_base, pwm_channel_pair) + 1ULL) * (pre_pwm_prescaler + 1ULL)) / (new_prescaler + 1ULL);
+            rt_uint64_t cmr = ((rt_uint64_t)EPWM_GET_CMR(pwm_base, pwm_channel_pair) * (pre_pwm_prescaler + 1ULL)) / (new_prescaler + 1ULL);
+
+            EPWM_SET_CNR(pwm_base, pwm_channel_pair, (cnr > 0ULL) ? (rt_uint32_t)(cnr - 1ULL) : 0U);
+            EPWM_SET_CMR(pwm_base, pwm_channel_pair, (rt_uint32_t)cmr);
         }
-        else if (pre_pwm_prescaler > EPWM_GET_PRESCALER(pwm_base, pwm_channel))
+        else if (pre_pwm_prescaler > new_prescaler)
         {
-            EPWM_SET_CNR(pwm_base, pwm_channel, ((EPWM_GET_CNR(pwm_base, pwm_channel) + 1) * (EPWM_GET_PRESCALER(pwm_base, pwm_channel) + 1)) / (pre_pwm_prescaler + 1));
-            EPWM_SET_CMR(pwm_base, pwm_channel, (EPWM_GET_CMR(pwm_base, pwm_channel) * (EPWM_GET_PRESCALER(pwm_base, pwm_channel) + 1)) / (pre_pwm_prescaler + 1));
+            rt_uint64_t cnr = (((rt_uint64_t)EPWM_GET_CNR(pwm_base, pwm_channel) + 1ULL) * (new_prescaler + 1ULL)) / (pre_pwm_prescaler + 1ULL);
+            rt_uint64_t cmr = ((rt_uint64_t)EPWM_GET_CMR(pwm_base, pwm_channel) * (new_prescaler + 1ULL)) / (pre_pwm_prescaler + 1ULL);
+
+            EPWM_SET_PRESCALER(pwm_base, pwm_channel, pre_pwm_prescaler);
+            EPWM_SET_CNR(pwm_base, pwm_channel, (cnr > 0ULL) ? (rt_uint32_t)(cnr - 1ULL) : 0U);
+            EPWM_SET_CMR(pwm_base, pwm_channel, (rt_uint32_t)cmr);
         }
     }
     return RT_EOK;
@@ -129,26 +140,33 @@ static rt_err_t nu_epwm_set(struct rt_device_pwm *device, struct rt_pwm_configur
 
 static rt_uint32_t nu_epwm_clksr(struct rt_device_pwm *device)
 {
-    return CLK_GetPCLK0Freq(); //Both PCLK0 && PCLK1 are the same.
+#if defined(EPWM1)
+    if ((EPWM_T *)((nu_epwm_t)device)->m_module.base == EPWM1)
+    {
+        return CLK_GetPCLK1Freq();
+    }
+#endif
+    return CLK_GetPCLK0Freq();
 }
 
 static rt_err_t nu_epwm_get(struct rt_device_pwm *device, struct rt_pwm_configuration *configuration)
 {
-    rt_uint32_t pwm_real_period, pwm_real_duty, time_tick, u32EPWMClockSrc ;
+    rt_uint32_t u32EPWMClockSrc;
 
     EPWM_T *pwm_base = (EPWM_T *)((nu_epwm_t)device)->m_module.base;
-    rt_uint32_t pwm_channel = ((struct rt_pwm_configuration *)configuration)->channel;
+    rt_uint32_t pwm_channel = configuration->channel;
     rt_uint32_t pwm_prescale = EPWM_GET_PRESCALER(pwm_base, pwm_channel);
     rt_uint32_t pwm_period = EPWM_GET_CNR(pwm_base, pwm_channel);
     rt_uint32_t pwm_pulse = EPWM_GET_CMR(pwm_base, pwm_channel);
 
     u32EPWMClockSrc = nu_epwm_clksr(device);
-    time_tick = (uint64_t)1000000000000 / u32EPWMClockSrc;
+    if (u32EPWMClockSrc == 0U)
+    {
+        return -RT_ERROR;
+    }
 
-    pwm_real_period = (((pwm_prescale + 1) * (pwm_period + 1)) * time_tick) / 1000;
-    pwm_real_duty = (((pwm_prescale + 1) * pwm_pulse * time_tick)) / 1000;
-    ((struct rt_pwm_configuration *)configuration)->period = pwm_real_period;
-    ((struct rt_pwm_configuration *)configuration)->pulse = pwm_real_duty;
+    configuration->period = (rt_uint32_t)(((rt_uint64_t)(pwm_prescale + 1U) * (rt_uint64_t)(pwm_period + 1U) * 1000000000ULL) / u32EPWMClockSrc);
+    configuration->pulse = (rt_uint32_t)(((rt_uint64_t)(pwm_prescale + 1U) * (rt_uint64_t)pwm_pulse * 1000000000ULL) / u32EPWMClockSrc);
 
     LOG_I("%s %d %d %d", ((nu_epwm_t)device)->m_module.name, configuration->channel, configuration->period, configuration->pulse);
 
@@ -162,8 +180,8 @@ static rt_err_t nu_epwm_control(struct rt_device_pwm *device, int cmd, void *arg
     RT_ASSERT(device);
     RT_ASSERT(configuration);
 
-    if (((((struct rt_pwm_configuration *)configuration)->channel) + 1) > EPWM_CHANNEL_NUM)
-        return -(RT_ERROR);
+    if ((rt_uint32_t)configuration->channel >= EPWM_CHANNEL_NUM)
+        return -RT_EINVAL;
 
     switch (cmd)
     {

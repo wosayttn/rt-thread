@@ -2337,8 +2337,11 @@ void ge2dFill_TileBlt(int srcx, int srcy, int destx, int desty, int width, int h
     pitch = GFX_WIDTH << 16 | GFX_WIDTH; // pitch in pixel
     outpw(REG_GE2D_SDPITCH, pitch);
 
-    src_start = srcy << 16 | srcx;     // redundancy ??
-    outpw(REG_GE2D_SRCSPA, src_start); // redundancy ??
+    outpw(REG_GE2D_XYSORG, (int)GFX_START_ADDR);
+    outpw(REG_GE2D_XYDORG, (int)GFX_START_ADDR);
+
+    src_start = srcy << 16 | srcx;
+    outpw(REG_GE2D_SRCSPA, src_start);
 
     dest_start = desty << 16 | destx;
     outpw(REG_GE2D_DSTSPA, dest_start);
@@ -2708,6 +2711,7 @@ void ge2dRotation(int srcx, int srcy, int destx, int desty, int width, int heigh
 
     NU_GE2D_COND_WAIT();
 
+    outpw(REG_GE2D_XYSORG, (int)GFX_START_ADDR);
     rt_free_align(tmpscreen);
 
     NU_GE2D_UNLOCK();
@@ -3194,6 +3198,8 @@ void ge2dColorExpansionBlt(int x, int y, int width, int height, int fore_color, 
 
     NU_GE2D_COND_WAIT();
 
+    outpw(REG_GE2D_XYSORG, (int)GFX_START_ADDR);
+
     NU_GE2D_UNLOCK();
 }
 
@@ -3585,6 +3591,8 @@ void ge2dFont_PutChar(int x, int y, char asc_code, int fore_color, int back_colo
     NU_GE2D_GO();
 
     NU_GE2D_COND_WAIT();
+
+    outpw(REG_GE2D_XYSORG, (int)GFX_START_ADDR);
 
     NU_GE2D_UNLOCK();
 }

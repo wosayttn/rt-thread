@@ -33,10 +33,12 @@ menu "Hardware Drivers Config"
             select BSP_USING_SDH0
             default y
 
-        config BOARD_USING_STORAGE_SPIFLASH
-            bool "SPIFLASH supporting(over qspi0)"
+        config BOARD_USING_QSPI_FLASH
+            bool "Enable QSPI Flash(over qspi0)"
+            select BSP_USING_SPI
             select BSP_USING_QSPI
             select BSP_USING_QSPI0
+            select NU_PKG_USING_QSPINOR
             default y
 
         config BOARD_USING_BUZZER
@@ -45,19 +47,37 @@ menu "Hardware Drivers Config"
             select BSP_USING_PWM0
             default n
 
-        config BOARD_USING_USB0_DEVICE_HOST
-            select BSP_USING_USBH
-            select BSP_USING_USBD
-            bool "Enable USB0 Device/Host"
-            help
-                Choose this option if you need USB device or host function mode.
-                    If you need USB host, please remember short to ground on JP1 jumper.
+        choice
+            prompt "Select USB0 Port Role"
+            default BOARD_USING_USB0_NONE
 
-        config BOARD_USING_USB1_HOST
-            select BSP_USING_USBH
-            bool "Enable USB1 Host"
+            config BOARD_USING_HSUSBD
+                bool "Enable USB0 High-Speed Device (HSUSBD)"
+                select BSP_USING_USB
+                select BSP_USING_HSUSBD
+                help
+                    Configure USB0 port as High-Speed USB 2.0 Device via CherryUSB.
+
+            config BOARD_USING_USB0_HOST
+                bool "Enable USB0 High-Speed Host (EHCI Port 0)"
+                select BSP_USING_USB
+                select BSP_USING_HSUSBH
+                help
+                    Route USB0 PHY to EHCI Host Port 0 via SYS_MISCFCR[11] and SYS_PWRON[16].
+
+            config BOARD_USING_USB0_NONE
+                bool "Disable USB0 Port"
+                help
+                    Disable USB0 port.
+        endchoice
+
+        config BOARD_USING_HSUSBH
+            bool "Enable USB1 High-Speed Host (EHCI Port 1)"
+            select BSP_USING_USB
+            select BSP_USING_HSUSBH
+            default n
             help
-                Choose this option if you need USB1 HOST.
+                Enable USB1 Type-A High-Speed Host port via CherryUSB EHCI.
 
         config BOARD_USING_RS485
             bool "Enable RS485 transceiver test"

@@ -54,8 +54,13 @@ static void nu_pin_i2c_init(void)
 
 static void nu_pin_pwm_init(void)
 {
-    /* PH2=LCD_PWM, PH3=BUZZER */
-    outpw(REG_SYS_GPH_MFPL, (inpw(REG_SYS_GPH_MFPL) & ~0x0000ff00) | 0x0000dd00);
+    /* Keep PH2 (LCD_PWM) driven LOW in GPIO mode at boot so backlight stays OFF;
+     * PH3 (BUZZER) is active-low, so keep PH3 HIGH / PWM3 idle-HIGH (muted). */
+    nu_sys_ipclk_enable(GPIOCKEN);
+    GPIO_ClrBit(GPIOH, BIT2);
+    GPIO_SetBit(GPIOH, BIT3);
+    GPIO_OpenBit(GPIOH, BIT2, DIR_OUTPUT, NO_PULL_UP);
+    outpw(REG_SYS_GPH_MFPL, (inpw(REG_SYS_GPH_MFPL) & ~0x0000ff00UL) | 0x0000d000UL);
 }
 
 static void nu_pin_i2s_init(void)

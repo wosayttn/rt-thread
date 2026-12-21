@@ -373,8 +373,13 @@ menuconfig BSP_USING_SDH
     bool "Enable Secure Digital Host Controller(SDH)"
     select RT_USING_DFS
     select DFS_USING_POSIX
+    select RT_USING_SDIO if !BSP_USING_SDH_LEGACY
 
     if BSP_USING_SDH
+        config BSP_USING_SDH_LEGACY
+            bool "Use legacy standalone SDH block driver(drv_sdh.c)"
+            default n
+
         config BSP_USING_SDH0
             bool "Enable SDH0"
 
@@ -383,14 +388,17 @@ menuconfig BSP_USING_SDH
 
         config NU_SDH_USING_PDMA
             bool "Using PDMA"
+            depends on BSP_USING_SDH_LEGACY
             select BSP_USING_PDMA
 
         config NU_SDH_HOTPLUG
             bool "Using HOTPLUG"
+            depends on BSP_USING_SDH_LEGACY
             default y
 
         config NU_SDH_MOUNT_ON_ROOT
             bool "Mount on root"
+            depends on BSP_USING_SDH_LEGACY
 
     endif
 

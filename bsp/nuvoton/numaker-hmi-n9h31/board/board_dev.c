@@ -8,130 +8,10 @@
 #include <rtdevice.h>
 #include "board.h"
 
-#if defined(BOARD_USING_STORAGE_SPIFLASH)
-#if defined(RT_USING_SFUD)
-#include "dev_spi_flash.h"
-#include "dev_spi_flash_sfud.h"
-#endif
+#if defined(BOARD_USING_QSPI_FLASH)
+#include "qspinor.h"
 
-#include "drv_qspi.h"
-
-#define W25X_REG_READSTATUS  (0x05)
-#define W25X_REG_READSTATUS2 (0x35)
-#define W25X_REG_WRITEENABLE (0x06)
-#define W25X_REG_WRITESTATUS (0x01)
-#define W25X_REG_QUADENABLE  (0x02)
-
-static rt_uint8_t SpiFlash_ReadStatusReg(struct rt_qspi_device *qspi_device)
-{
-    rt_uint8_t u8Val;
-    rt_err_t result = RT_EOK;
-    rt_uint8_t w25x_txCMD1 = W25X_REG_READSTATUS;
-
-    result = rt_qspi_send_then_recv(qspi_device, &w25x_txCMD1, 1, &u8Val, 1);
-    RT_ASSERT(result > 0);
-
-    return u8Val;
-}
-
-static rt_uint8_t SpiFlash_ReadStatusReg2(struct rt_qspi_device *qspi_device)
-{
-    rt_uint8_t u8Val;
-    rt_err_t result = RT_EOK;
-    rt_uint8_t w25x_txCMD1 = W25X_REG_READSTATUS2;
-
-    result = rt_qspi_send_then_recv(qspi_device, &w25x_txCMD1, 1, &u8Val, 1);
-    RT_ASSERT(result > 0);
-
-    return u8Val;
-}
-
-static rt_err_t SpiFlash_WriteStatusReg(struct rt_qspi_device *qspi_device, uint8_t u8Value1, uint8_t u8Value2)
-{
-    rt_uint8_t w25x_txCMD1;
-    rt_uint8_t au8Val[2];
-    rt_err_t result = RT_EOK;
-    struct rt_qspi_message qspi_message = { 0 };
-
-    /* Enable WE */
-    w25x_txCMD1 = W25X_REG_WRITEENABLE;
-    if (rt_qspi_send(qspi_device, &w25x_txCMD1, sizeof(w25x_txCMD1)) != sizeof(w25x_txCMD1))
-    {
-        result = -RT_ERROR;
-        goto exit_SpiFlash_WriteStatusReg;
-    }
-
-    /* Prepare status-1, 2 data */
-    au8Val[0] = u8Value1;
-    au8Val[1] = u8Value2;
-
-    /* 1-bit mode: Instruction+payload */
-    qspi_message.instruction.content = W25X_REG_WRITESTATUS;
-    qspi_message.instruction.qspi_lines = 1;
-
-    qspi_message.qspi_data_lines = 1;
-    qspi_message.parent.cs_take = 1;
-    qspi_message.parent.cs_release = 1;
-    qspi_message.parent.send_buf = &au8Val[0];
-    qspi_message.parent.length = sizeof(au8Val);
-    qspi_message.parent.next = RT_NULL;
-
-    if (rt_qspi_transfer_message(qspi_device, &qspi_message) != sizeof(au8Val))
-    {
-        result = -RT_ERROR;
-    }
-
-exit_SpiFlash_WriteStatusReg:
-
-    return result;
-}
-
-static void SpiFlash_WaitReady(struct rt_qspi_device *qspi_device)
-{
-    rt_tick_t start = rt_tick_get();
-    rt_uint8_t status;
-
-    do
-    {
-        status = SpiFlash_ReadStatusReg(qspi_device) & 0x01U;
-        if ((rt_tick_get() - start) > rt_tick_from_millisecond(5000))
-        {
-            rt_kprintf("SpiFlash_WaitReady timeout!\n");
-            break;
-        }
-    } while (status != 0U); /* check the BUSY bit */
-}
-
-static void SpiFlash_EnterQspiMode(struct rt_qspi_device *qspi_device)
-{
-    rt_err_t result = RT_EOK;
-
-    uint8_t u8Status1 = SpiFlash_ReadStatusReg(qspi_device);
-    uint8_t u8Status2 = SpiFlash_ReadStatusReg2(qspi_device);
-
-    u8Status2 |= W25X_REG_QUADENABLE;
-
-    result = SpiFlash_WriteStatusReg(qspi_device, u8Status1, u8Status2);
-    RT_ASSERT(result == RT_EOK);
-
-    SpiFlash_WaitReady(qspi_device);
-}
-
-static void SpiFlash_ExitQspiMode(struct rt_qspi_device *qspi_device)
-{
-    rt_err_t result = RT_EOK;
-    uint8_t u8Status1 = SpiFlash_ReadStatusReg(qspi_device);
-    uint8_t u8Status2 = SpiFlash_ReadStatusReg2(qspi_device);
-
-    u8Status2 &= ~W25X_REG_QUADENABLE;
-
-    result = SpiFlash_WriteStatusReg(qspi_device, u8Status1, u8Status2);
-    RT_ASSERT(result == RT_EOK);
-
-    SpiFlash_WaitReady(qspi_device);
-}
-
-#ifndef FAL_USING_NOR_FLASH_DEV_NAME
+#if !defined(FAL_USING_NOR_FLASH_DEV_NAME)
 #define FAL_USING_NOR_FLASH_DEV_NAME "norflash0"
 #endif
 
@@ -151,38 +31,15 @@ static int rt_hw_spiflash_init(void)
     return RT_EOK;
 }
 INIT_COMPONENT_EXPORT(rt_hw_spiflash_init);
-#endif /* BOARD_USING_STORAGE_SPIFLASH */
-
-#if defined(RT_USING_MTD_NAND) && defined(BSP_USING_FMINAND)
-struct rt_mtd_nand_device mtd_partitions[MTD_FMINAND_PARTITION_NUM] = {
-    [0] = {
-        /*nand0: U-boot, env, rtthread*/
-        .block_start = 0,
-        .block_end = 63,
-        .block_total = 64,
-    },
-    [1] = {
-        /*nand1: for filesystem mounting*/
-        .block_start = 64,
-        .block_end = 1023,
-        .block_total = 960,
-    },
-    [2] = {
-        /*nand2: Whole blocks size, overlay*/
-        .block_start = 0,
-        .block_end = 1023,
-        .block_total = 1024,
-    }
-};
-#endif
+#endif /* BOARD_USING_QSPI_FLASH */
 
 #if defined(BOARD_USING_NAU8822) && defined(NU_PKG_USING_NAU8822)
 #include <acodec_nau8822.h>
 static S_NU_NAU8822_CONFIG sCodecConfig = {
     .i2c_bus_name = "i2c0",
     .i2s_bus_name = "sound0",
-    .pin_phonejack_en = 0,
-    .pin_phonejack_det = 0,
+    .pin_phonejack_en = -1,
+    .pin_phonejack_det = -1,
 };
 
 static int rt_hw_nau8822_port(void)
@@ -197,17 +54,12 @@ static int rt_hw_nau8822_port(void)
 INIT_COMPONENT_EXPORT(rt_hw_nau8822_port);
 #endif /* BOARD_USING_NAU8822 */
 
-#if defined(BOARD_USING_ADCTOUCH) && defined(NU_PKG_USING_ADC_TOUCH)
-#include "adc_touch.h"
-S_CALIBRATION_MATRIX g_sCalMat = { 13321, -53, -1069280, 96, 8461, -1863312, 65536 };
-#endif
-
 #if defined(NU_PKG_USING_TPC_GT911) && defined(BOARD_USING_GT911)
 #include "drv_gpio.h"
 #include "tpc_gt911.h"
 
-#define GT911_RST_PIN NU_GET_PININDEX(NU_PG, 4)
-#define GT911_IRQ_PIN NU_GET_PININDEX(NU_PG, 5)
+#define GT911_RST_PIN NU_GET_PININDEX(NU_PI, 11)
+#define GT911_IRQ_PIN NU_GET_PININDEX(NU_PI, 1)
 
 extern int tpc_sample(const char *name);
 static int rt_hw_gt911_port(void)
@@ -230,38 +82,10 @@ static int rt_hw_gt911_port(void)
 INIT_ENV_EXPORT(rt_hw_gt911_port);
 #endif /* if defined(NU_PKG_USING_TPC_GT911) && defined(BOARD_USING_GT911) */
 
-#if defined(NU_PKG_USING_TPC_FT5446) && defined(BOARD_USING_FT5446)
-#include "drv_gpio.h"
-#include "tpc_ft5446.h"
-
-#define FT5446_RST_PIN NU_GET_PININDEX(NU_PG, 4)
-#define FT5446_IRQ_PIN NU_GET_PININDEX(NU_PG, 5)
-
-extern int tpc_sample(const char *name);
-static int rt_hw_ft5446_port(void)
-{
-    struct rt_touch_config cfg = { 0 };
-    static rt_uint8_t rst_pin = FT5446_RST_PIN;
-
-    cfg.dev_name = "i2c0";
-    cfg.irq_pin.pin = FT5446_IRQ_PIN;
-    cfg.irq_pin.mode = PIN_MODE_INPUT;
-    cfg.user_data = &rst_pin;
-
-    if (rt_hw_ft5446_init("ft5446", &cfg) != RT_EOK)
-    {
-        return -1;
-    }
-
-    return tpc_sample("ft5446");
-}
-INIT_ENV_EXPORT(rt_hw_ft5446_port);
-#endif /* if defined(NU_PKG_USING_TPC_FT5446) && defined(BOARD_USING_FT5446) */
-
 #if defined(BOARD_USING_BUZZER)
 
 #define BUZZER_PWM_DEV_NAME    "pwm0"
-#define BUZZER_PWM_DEV_CHANNEL (1)
+#define BUZZER_PWM_DEV_CHANNEL (3)
 
 static void PlayRingTone(void)
 {
@@ -311,58 +135,68 @@ MSH_CMD_EXPORT(buzzer_test, Buzzer - Play ring tone);
 #if defined(RT_USING_PIN)
 #include <drv_gpio.h>
 
-/* defined the LCM_BLEN pin: PH3 */
-#define LCM_BACKLIGHT_CTRL NU_GET_PININDEX(NU_PH, 3)
+/* NuMaker-HMI-N9H31: PI11 = LCD_RST (active-low reset) */
+#define LCM_RST_PIN NU_GET_PININDEX(NU_PI, 11)
 #endif
 
+/* NuMaker-HMI-N9H31: PH2 = PWM2_GPH2 (LCD_PWM) */
 #define LCM_PWM_DEV_NAME "pwm0"
-#define LCM_PWM_CHANNEL  (0)
+#define LCM_PWM_CHANNEL  (2)
 
 void nu_lcd_backlight_on(void)
 {
+#if defined(RT_USING_PIN) && !defined(BOARD_USING_GT911) && !defined(BOARD_USING_FT5446)
+    rt_pin_mode(LCM_RST_PIN, PIN_MODE_OUTPUT);
+    rt_pin_write(LCM_RST_PIN, PIN_HIGH);
+#endif
+
 #if defined(RT_USING_PWM)
     struct rt_device_pwm *pwm_dev;
 
     if ((pwm_dev = (struct rt_device_pwm *)rt_device_find(LCM_PWM_DEV_NAME)) != RT_NULL)
     {
+        rt_pwm_set(pwm_dev, LCM_PWM_CHANNEL, 100000, 80000);
         rt_pwm_enable(pwm_dev, LCM_PWM_CHANNEL);
-        rt_pwm_set(pwm_dev, LCM_PWM_CHANNEL, 100000, 100);
+        /* Switch PH2 from GPIO LOW to PWM2 output only after PWM is active */
+        outpw(REG_SYS_GPH_MFPL, (inpw(REG_SYS_GPH_MFPL) & ~0x00000f00UL) | 0x00000d00UL);
     }
     else
     {
         rt_kprintf("Can't find %s\n", LCM_PWM_DEV_NAME);
     }
-#endif
-
-#if defined(RT_USING_PIN)
-    rt_pin_mode(LCM_BACKLIGHT_CTRL, PIN_MODE_OUTPUT);
-    rt_pin_write(LCM_BACKLIGHT_CTRL, PIN_HIGH);
+#else
+    GPIO_SetBit(GPIOH, BIT2);
+    GPIO_OpenBit(GPIOH, BIT2, DIR_OUTPUT, NO_PULL_UP);
+    outpw(REG_SYS_GPH_MFPL, inpw(REG_SYS_GPH_MFPL) & ~0x00000f00UL);
 #endif
 }
 
 void nu_lcd_backlight_off(void)
 {
+    /* Switch PH2 to GPIO Output LOW before disabling PWM2 (disabled PWM idles HIGH) */
+    GPIO_ClrBit(GPIOH, BIT2);
+    GPIO_OpenBit(GPIOH, BIT2, DIR_OUTPUT, NO_PULL_UP);
+    outpw(REG_SYS_GPH_MFPL, inpw(REG_SYS_GPH_MFPL) & ~0x00000f00UL);
+
 #if defined(RT_USING_PWM)
-    struct rt_device_pwm *pwm_dev;
-
-    if ((pwm_dev = (struct rt_device_pwm *)rt_device_find(LCM_PWM_DEV_NAME)) != RT_NULL)
     {
-        rt_pwm_disable(pwm_dev, LCM_PWM_CHANNEL);
-    }
-    else
-    {
-        rt_kprintf("Can't find %s\n", LCM_PWM_DEV_NAME);
-    }
-#endif
+        struct rt_device_pwm *pwm_dev;
 
-#if defined(RT_USING_PIN)
-    rt_pin_mode(LCM_BACKLIGHT_CTRL, PIN_MODE_OUTPUT);
-    rt_pin_write(LCM_BACKLIGHT_CTRL, PIN_LOW);
+        if ((pwm_dev = (struct rt_device_pwm *)rt_device_find(LCM_PWM_DEV_NAME)) != RT_NULL)
+        {
+            rt_pwm_disable(pwm_dev, LCM_PWM_CHANNEL);
+        }
+    }
 #endif
 }
 
 static int rt_hw_lcm_port(void)
 {
+    nu_lcd_backlight_off();
+#if defined(RT_USING_PIN)
+    rt_pin_mode(LCM_RST_PIN, PIN_MODE_OUTPUT);
+    rt_pin_write(LCM_RST_PIN, PIN_HIGH);
+#endif
     return 0;
 }
 INIT_COMPONENT_EXPORT(rt_hw_lcm_port);

@@ -16,7 +16,6 @@
 #define DBG_LVL DBG_INFO
 #include <rtdbg.h>
 
-#include "touch.h"
 #include "tpc_gt911.h"
 
 static struct rt_i2c_client gt911_client;
@@ -607,7 +606,7 @@ int rt_hw_gt911_init(const char *name, struct rt_touch_config *cfg)
     rt_thread_delay(10);
     rt_pin_write(*(rt_uint8_t *)cfg->user_data, PIN_HIGH);
     rt_thread_delay(10);
-    rt_pin_write(cfg->irq_pin.pin, PIN_MODE_INPUT);
+    rt_pin_mode(cfg->irq_pin.pin, cfg->irq_pin.mode);
     rt_thread_delay(100);
 
     gt911_client.bus = (struct rt_i2c_bus_device *)rt_device_find(cfg->dev_name);
@@ -630,7 +629,22 @@ int rt_hw_gt911_init(const char *name, struct rt_touch_config *cfg)
         return -RT_ERROR;
     }
 
-    gt911_client.client_addr = GT911_ADDRESS_HIGH;
+    {
+        rt_uint8_t pid[5] = { 0 };
+
+        gt911_client.client_addr = GT911_ADDRESS_HIGH;
+        if (gt911_get_product_id(&gt911_client, pid, 4) != RT_EOK)
+        {
+            gt911_client.client_addr = GT911_ADDRESS_LOW;
+            if (gt911_get_product_id(&gt911_client, pid, 4) != RT_EOK)
+            {
+                LOG_E("gt911 not found at 0x%02x or 0x%02x on %s",
+                      GT911_ADDRESS_HIGH, GT911_ADDRESS_LOW, cfg->dev_name);
+                return -RT_ERROR;
+            }
+        }
+        LOG_I("gt911 found at 0x%02x, product id: %s", gt911_client.client_addr, pid);
+    }
     gt911_soft_reset(&gt911_client);
 
     rt_memset(&pre_x[0], 0xff, GT911_MAX_TOUCH * sizeof(rt_int16_t));

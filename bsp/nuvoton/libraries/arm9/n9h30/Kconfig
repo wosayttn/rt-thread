@@ -281,8 +281,13 @@ menuconfig BSP_USING_SDH
     bool "Enable Secure Digital Host Controller(SDH)"
     select RT_USING_DFS
     select DFS_USING_POSIX
+    select RT_USING_SDIO if !BSP_USING_SDH_LEGACY
 
     if BSP_USING_SDH
+
+        config BSP_USING_SDH_LEGACY
+            bool "Use legacy standalone SDH block driver(drv_sdh.c)"
+            default n
 
         config BSP_USING_EMMC
             bool "Enable FMI_EMMC"
@@ -295,10 +300,12 @@ menuconfig BSP_USING_SDH
 
         config NU_SDH_HOTPLUG
             bool "Using HOTPLUG"
+            depends on BSP_USING_SDH_LEGACY
             default y
 
         config NU_SDH_MOUNT_ON_ROOT
             bool "Mount on root"
+            depends on BSP_USING_SDH_LEGACY
 
     endif
 
@@ -326,8 +333,13 @@ menuconfig BSP_USING_PWM
                 Choose this option if you need PWM function mode.
     endif
 
+config BSP_USING_SPI
+    bool
+    select RT_USING_SPI
+
 menuconfig BSP_USING_QSPI
     bool "Enable Quad Serial Peripheral Interface(QSPI)"
+    select BSP_USING_SPI
     select RT_USING_SPI
     select RT_USING_QSPI
 
@@ -514,11 +526,30 @@ config BSP_USING_JPEG
     bool "Enable JPEG Codec Engine(JPEG)"
     default n
 
-config BSP_USING_USBD
-    bool "Enable USB Device Controller(USBD)"
+menuconfig BSP_USING_USB
+    bool "Enable USB Interfaces"
+    select RT_USING_CHERRYUSB
+    select RT_USING_TIMER_SOFT
 
-config BSP_USING_USBH
-    bool "Enable USB Host Controller(USBH)"
+    if BSP_USING_USB
+        config BSP_USING_HSUSBD
+            bool "Enable High-Speed USB Device Controller(HSUSBD)"
+            select RT_USING_CHERRYUSB
+            select RT_CHERRYUSB_DEVICE
+
+        config BSP_USING_HSUSBH
+            bool "Enable High-Speed USB Host Controller(HSUSBH)"
+            select RT_USING_CHERRYUSB
+            select RT_CHERRYUSB_HOST
+
+        config BSP_USING_USBD
+            bool "Enable USB Device Controller(USBD)"
+            select BSP_USING_HSUSBD
+
+        config BSP_USING_USBH
+            bool "Enable USB Host Controller(USBH)"
+            select BSP_USING_HSUSBH
+    endif
 
 config RT_SOFT_I2C0_HAS_PIN_DEFAULT
     bool

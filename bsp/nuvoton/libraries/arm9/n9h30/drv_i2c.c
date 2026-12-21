@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+/* Includes ------------------------------------------------------------------*/
 #include "drv_sys.h"
 
 /* Defines / Macros ----------------------------------------------------------*/
@@ -12,15 +13,37 @@
 #define DBG_TAG LOG_TAG
 #include "drv_log.h"
 
-#define I2C_REG_WRITE(dev, addr, byte) outpw((dev)->base + (addr), (byte))
-#define I2C_REG_READ(dev, addr)        inpw((dev)->base + (addr))
+/* N9H30 I2C_CSR register bit definitions */
+#define NU_I2C_CSR_EN    (1UL << 0)  /* I2C core enable */
+#define NU_I2C_CSR_IE    (1UL << 1)  /* Interrupt enable */
+#define NU_I2C_CSR_IF    (1UL << 2)  /* Interrupt flag (W1C) */
+#define NU_I2C_CSR_TIP   (1UL << 8)  /* Transfer in progress */
+#define NU_I2C_CSR_AL    (1UL << 9)  /* Arbitration lost */
+#define NU_I2C_CSR_BUSY  (1UL << 10) /* Bus busy (between START and STOP) */
+#define NU_I2C_CSR_RXACK (1UL << 11) /* Received ACK bit (0: ACK, 1: NACK) */
 
-#define I2C_DISABLE(dev)   I2C_REG_WRITE(dev, I2C_CSR, 0x00) /* Disable i2c core and interrupt */
-#define I2C_ENABLE(dev)    I2C_REG_WRITE(dev, I2C_CSR, 0x3)  /* Enable i2c core and interrupt  */
-#define I2C_ISBUSFREE(dev) (((I2C_REG_READ(dev, I2C_SWR) & 0x18) == 0x18 && (I2C_REG_READ(dev, I2C_CSR) & 0x0400) == 0) ? 1 : 0)
+/* N9H30 I2C_SWR register bit definitions (active when I2C_EN == 0) */
+#define NU_I2C_SWR_SCW  (1UL << 0) /* Software SCL output level */
+#define NU_I2C_SWR_SDW  (1UL << 1) /* Software SDA output level */
+#define NU_I2C_SWR_SCR  (1UL << 3) /* SCL pin readback level */
+#define NU_I2C_SWR_SDR  (1UL << 4) /* SDA pin readback level */
+#define NU_I2C_SWR_IDLE (NU_I2C_SWR_SCR | NU_I2C_SWR_SDR)
 
-#define I2C_SIGNAL_TIMEOUT 5000
+#define NU_I2C_DEFAULT_SPEED_HZ   100000UL
+#define NU_I2C_DEFAULT_TIMEOUT_MS 100U
+#define NU_I2C_STOP_WAIT_LOOPS    20000U
 
+#define DEFINE_NU_I2C(_idx)                   \
+    {                                         \
+        .name = "i2c" #_idx,                  \
+        .base = I2C##_idx##_BA,               \
+        .irqn = IRQ_I2C##_idx,                \
+        .rstidx = I2C##_idx##RST,             \
+        .clkidx = I2C##_idx##CKEN,            \
+        .speed_hz = NU_I2C_DEFAULT_SPEED_HZ,  \
+    }
+
+/* Types / Structures ---------------------------------------------------------*/
 enum
 {
     I2C_START = -1,
@@ -33,511 +56,565 @@ enum
     I2C_CNT
 };
 
-/* Private typedef --------------------------------------------------------------*/
-typedef struct
+typedef enum
 {
-    rt_uint32_t base; /* i2c base address */
-    volatile int32_t state;
-    int32_t addr;
-    volatile uint32_t last_error;
-    int32_t bNackValid;
+    NU_I2C_PHASE_IDLE = 0,
+    NU_I2C_PHASE_ADDR_1ST,
+    NU_I2C_PHASE_ADDR_10BIT_2ND,
+    NU_I2C_PHASE_ADDR_10BIT_RD,
+    NU_I2C_PHASE_TX_DATA,
+    NU_I2C_PHASE_RX_DATA,
+} nu_i2c_phase_t;
 
-    uint32_t subaddr;
-    int32_t subaddr_len;
-
-    volatile uint32_t pos;
-    volatile uint32_t len;
-    uint8_t *buffer;
-
-    struct rt_completion signal;
-} nu_i2c_dev;
-typedef nu_i2c_dev *nu_i2c_dev_t;
-
-typedef struct
+struct nu_i2c_bus
 {
     struct rt_i2c_bus_device parent;
-    char *name;
+    const char *name;
+    rt_uint32_t base;
     IRQn_Type irqn;
     E_SYS_IPRST rstidx;
     E_SYS_IPCLK clkidx;
+    rt_uint32_t speed_hz;
 
-    struct rt_i2c_msg *cur_i2c_msg;
+    struct rt_completion done;
+    struct rt_i2c_msg *msg;
+    volatile rt_size_t byte_idx;
+    volatile nu_i2c_phase_t phase;
+    volatile rt_err_t xfer_err;
+    rt_bool_t send_stop;
+    rt_bool_t cont_rx_next;
+    volatile rt_bool_t need_hw_stop;
+};
+typedef struct nu_i2c_bus *nu_i2c_bus_t;
 
-    nu_i2c_dev dev;
-} nu_i2c_bus;
-typedef nu_i2c_bus *nu_i2c_bus_t;
-/* Private variables ------------------------------------------------------------*/
+/* Static Function Prototypes ------------------------------------------------*/
+static rt_err_t nu_i2c_set_speed(nu_i2c_bus_t bus, rt_uint32_t speed_hz);
+static void nu_i2c_sw_delay(void);
+static void nu_i2c_send_stop_sync(nu_i2c_bus_t bus);
+static void nu_i2c_bus_recover(nu_i2c_bus_t bus);
+static void nu_i2c_start_tx_byte(nu_i2c_bus_t bus);
+static void nu_i2c_start_rx_byte(nu_i2c_bus_t bus);
+static void nu_i2c_isr(int vector, void *param);
+static rt_err_t nu_i2c_xfer_one(nu_i2c_bus_t bus,
+                                struct rt_i2c_msg *msg,
+                                rt_bool_t send_stop,
+                                rt_bool_t cont_rx_next);
+static rt_ssize_t nu_i2c_mst_xfer(struct rt_i2c_bus_device *bus_dev,
+                                  struct rt_i2c_msg msgs[],
+                                  rt_uint32_t num);
+static rt_err_t nu_i2c_bus_control(struct rt_i2c_bus_device *bus_dev,
+                                   int cmd,
+                                   void *args);
 
-static nu_i2c_bus nu_i2c_arr[] = {
+/* Static Variables ----------------------------------------------------------*/
+static struct nu_i2c_bus nu_i2c_arr[] = {
 #if defined(BSP_USING_I2C0)
-    {
-        .dev = {
-            .base = I2C0_BA,
-        },
-        .name = "i2c0",
-        .irqn = IRQ_I2C0,
-        .rstidx = I2C0RST,
-        .clkidx = I2C0CKEN,
-    },
+    DEFINE_NU_I2C(0),
 #endif
 #if defined(BSP_USING_I2C1)
-    {
-        .dev = {
-            .base = I2C1_BA,
-        },
-        .name = "i2c1",
-        .irqn = IRQ_I2C1,
-        .rstidx = I2C1RST,
-        .clkidx = I2C1CKEN,
-    },
+    DEFINE_NU_I2C(1),
 #endif
 };
 
-/* Private functions ------------------------------------------------------------*/
-/**
-  * @brief  Set i2c interface speed
-  * @param[in] dev i2c device structure pointer
-  * @param[in] sp i2c speed
-  * @return 0 or I2C_ERR_NOTTY
-  */
-static int32_t nu_i2c_set_speed(nu_i2c_dev_t psNuI2cDev, int32_t sp)
-{
-    uint32_t d;
+static const struct rt_i2c_bus_device_ops nu_i2c_ops = {
+    .master_xfer = nu_i2c_mst_xfer,
+    .slave_xfer = RT_NULL,
+    .i2c_bus_control = nu_i2c_bus_control,
+};
 
-    if ((sp != 100) && (sp != 400))
+/* Functions Implementation --------------------------------------------------*/
+static rt_err_t nu_i2c_set_speed(nu_i2c_bus_t bus, rt_uint32_t speed_hz)
+{
+    rt_uint32_t pclk_hz;
+    rt_uint32_t div;
+
+    if (speed_hz == 0U)
     {
-        return (I2C_ERR_NOTTY);
+        return -RT_EINVAL;
     }
 
-    d = (sysGetClock(SYS_PCLK) * 1000) / (sp * 5) - 1;
-
-    I2C_REG_WRITE(psNuI2cDev, I2C_DIVIDER, d & 0xffff);
-
-    return 0;
-}
-
-/**
-  * @brief  Configure i2c command
-  * @param[in] dev i2c device structure pointer
-  * @param[in] cmd command
-  * @return None
-  */
-static void nu_i2c_command(nu_i2c_dev_t psNuI2cDev, int32_t cmd)
-{
-    psNuI2cDev->bNackValid = (cmd & I2C_CMD_WRITE) ? 1 : 0;
-    I2C_REG_WRITE(psNuI2cDev, I2C_CMDR, cmd);
-}
-
-/**
-  * @brief Configure slave address data
-  * @param[in] dev i2c device structure pointer
-  * @param[in] mode could be write or read
-  * @return None
-  */
-static void nu_i2c_calculate_address(nu_i2c_dev_t psNuI2cDev, int32_t mode)
-{
-    int32_t i;
-    uint32_t subaddr = psNuI2cDev->subaddr;
-
-    psNuI2cDev->buffer[0] = (((psNuI2cDev->addr << 1) & 0xfe) | I2C_WRITE) & 0xff;
-
-    for (i = psNuI2cDev->subaddr_len; i > 0; i--)
+    /* Accept legacy kHz values (e.g. 100 / 400) as well as standard Hz */
+    if (speed_hz <= 2000U)
     {
-        psNuI2cDev->buffer[i] = subaddr & 0xff;
-        subaddr >>= 8;
+        speed_hz *= 1000U;
     }
 
-    if (mode == I2C_STATE_READ)
+    pclk_hz = (rt_uint32_t)sysGetClock(SYS_PCLK) * 1000000UL;
+    if (pclk_hz == 0U)
     {
-        i = psNuI2cDev->subaddr_len + 1;
-        psNuI2cDev->buffer[i] = (((psNuI2cDev->addr << 1) & 0xfe)) | I2C_READ;
+        return -RT_ERROR;
+    }
+
+    /* SCL = PCLK / (5 * (DIVIDER + 1)); round up divider so SCL <= speed_hz */
+    div = (pclk_hz + (speed_hz * 5U) - 1U) / (speed_hz * 5U);
+    if (div > 0U)
+    {
+        div -= 1U;
+    }
+    if (div > 0xFFFFU)
+    {
+        div = 0xFFFFU;
+    }
+
+    outpw(bus->base + I2C_DIVIDER, div);
+    bus->speed_hz = speed_hz;
+
+    return RT_EOK;
+}
+
+static void nu_i2c_sw_delay(void)
+{
+    volatile rt_uint32_t loops = 400U;
+
+    while (loops-- > 0U)
+    {
+        __asm volatile("nop");
     }
 }
 
-/**
-  * @brief Reset some variables
-  * @param[in] dev i2c device structure pointer
-  * @return None
-  */
-static void nu_i2c_reset(nu_i2c_dev_t psNuI2cDev)
+static void nu_i2c_send_stop_sync(nu_i2c_bus_t bus)
 {
-    psNuI2cDev->addr = -1;
-    psNuI2cDev->last_error = 0;
-    psNuI2cDev->subaddr = 0;
-    psNuI2cDev->subaddr_len = 0;
+    rt_uint32_t wait = NU_I2C_STOP_WAIT_LOOPS;
+
+    /* Mask IE while keeping core enabled so hardware finishes shifting STOP */
+    outpw(bus->base + I2C_CSR, NU_I2C_CSR_EN | NU_I2C_CSR_IF);
+    outpw(bus->base + I2C_CMDR, I2C_CMD_STOP);
+
+    while ((inpw(bus->base + I2C_CSR) & (NU_I2C_CSR_BUSY | NU_I2C_CSR_TIP)) != 0U)
+    {
+        if (--wait == 0U)
+        {
+            break;
+        }
+    }
+
+    outpw(bus->base + I2C_CSR, NU_I2C_CSR_IF);
+}
+
+static void nu_i2c_bus_recover(nu_i2c_bus_t bus)
+{
+    rt_uint32_t pulse;
+
+    /* Disable I2C core to switch pins to I2C_SWR software open-drain control */
+    outpw(bus->base + I2C_CSR, NU_I2C_CSR_IF);
+    outpw(bus->base + I2C_SWR, NU_I2C_SWR_SCW | NU_I2C_SWR_SDW);
+    nu_i2c_sw_delay();
+
+    /* Clock up to 9 SCL pulses until slave releases SDA high */
+    for (pulse = 0U; pulse < 9U; pulse++)
+    {
+        if ((inpw(bus->base + I2C_SWR) & NU_I2C_SWR_SDR) != 0U)
+        {
+            break;
+        }
+        outpw(bus->base + I2C_SWR, NU_I2C_SWR_SDW);
+        nu_i2c_sw_delay();
+        outpw(bus->base + I2C_SWR, NU_I2C_SWR_SCW | NU_I2C_SWR_SDW);
+        nu_i2c_sw_delay();
+    }
+
+    /* Generate a software STOP condition: SDA low->high while SCL is high */
+    outpw(bus->base + I2C_SWR, 0U);
+    nu_i2c_sw_delay();
+    outpw(bus->base + I2C_SWR, NU_I2C_SWR_SCW);
+    nu_i2c_sw_delay();
+    outpw(bus->base + I2C_SWR, NU_I2C_SWR_SCW | NU_I2C_SWR_SDW);
+    nu_i2c_sw_delay();
+
+    /* Reset controller state and restore prescaler */
+    nu_sys_ip_reset(bus->rstidx);
+    nu_i2c_set_speed(bus, bus->speed_hz);
+}
+
+static void nu_i2c_start_tx_byte(nu_i2c_bus_t bus)
+{
+    struct rt_i2c_msg *msg = bus->msg;
+    rt_bool_t is_last = ((bus->byte_idx + 1U) >= msg->len) ? RT_TRUE : RT_FALSE;
+    rt_uint32_t cmd = I2C_CMD_WRITE;
+
+    if (is_last && bus->send_stop)
+    {
+        cmd |= I2C_CMD_STOP;
+    }
+
+    bus->phase = NU_I2C_PHASE_TX_DATA;
+    outpw(bus->base + I2C_TxR, msg->buf[bus->byte_idx]);
+    outpw(bus->base + I2C_CMDR, cmd);
+}
+
+static void nu_i2c_start_rx_byte(nu_i2c_bus_t bus)
+{
+    struct rt_i2c_msg *msg = bus->msg;
+    rt_bool_t is_last = (((bus->byte_idx + 1U) >= msg->len) && !bus->cont_rx_next) ? RT_TRUE : RT_FALSE;
+    rt_uint32_t cmd = I2C_CMD_READ;
+
+    if (is_last || ((msg->flags & RT_I2C_NO_READ_ACK) != 0U))
+    {
+        cmd |= I2C_CMD_NACK;
+    }
+
+    if (is_last && bus->send_stop)
+    {
+        cmd |= I2C_CMD_STOP;
+    }
+
+    bus->phase = NU_I2C_PHASE_RX_DATA;
+    outpw(bus->base + I2C_CMDR, cmd);
 }
 
 static void nu_i2c_isr(int vector, void *param)
 {
-    nu_i2c_bus_t psNuI2CBus = (nu_i2c_bus_t)param;
-    nu_i2c_dev_t psNuI2CDev = (nu_i2c_dev_t)&psNuI2CBus->dev;
-    struct rt_i2c_msg *pmsg = psNuI2CBus->cur_i2c_msg;
-    uint32_t msg_flag;
-    uint32_t csr, val;
+    nu_i2c_bus_t bus = (nu_i2c_bus_t)param;
+    struct rt_i2c_msg *msg;
+    rt_uint32_t csr;
+    rt_bool_t ignore_nack;
 
-    csr = I2C_REG_READ(psNuI2CDev, I2C_CSR);
-    csr |= 0x04;
+    (void)vector;
 
-    /* Clear interrupt flag */
-    I2C_REG_WRITE(psNuI2CDev, I2C_CSR, csr);
+    csr = inpw(bus->base + I2C_CSR);
+    outpw(bus->base + I2C_CSR, csr | NU_I2C_CSR_IF);
 
-    if (psNuI2CDev->state == I2C_STATE_NOP || pmsg == RT_NULL)
+    msg = bus->msg;
+    if ((bus->phase == NU_I2C_PHASE_IDLE) || (msg == RT_NULL) || ((csr & NU_I2C_CSR_TIP) != 0U))
     {
         return;
     }
 
-    msg_flag = pmsg->flags;
+    if ((csr & NU_I2C_CSR_AL) != 0U)
+    {
+        bus->xfer_err = -RT_EIO;
+        bus->phase = NU_I2C_PHASE_IDLE;
+        rt_completion_done(&bus->done);
+        return;
+    }
 
-    /* NACK only valid in WRITE */
-    if ((csr & 0x800) && psNuI2CDev->bNackValid && !(msg_flag & RT_I2C_IGNORE_NACK))
+    ignore_nack = ((msg->flags & RT_I2C_IGNORE_NACK) != 0U) ? RT_TRUE : RT_FALSE;
+
+    switch (bus->phase)
     {
-        psNuI2CDev->last_error = I2C_ERR_NACK;
-        nu_i2c_command(psNuI2CDev, I2C_CMD_STOP);
-        psNuI2CDev->state = I2C_STATE_NOP;
-        rt_completion_done(&psNuI2CDev->signal);
-    }
-    /* Arbitration lost */
-    else if (csr & 0x200)
-    {
-        psNuI2CDev->last_error = I2C_ERR_LOSTARBITRATION;
-        psNuI2CDev->state = I2C_STATE_NOP;
-        rt_completion_done(&psNuI2CDev->signal);
-    }
-    /* Transmit complete */
-    else if (!(csr & 0x100))
-    {
-        /* Send address state */
-        if (psNuI2CDev->pos < psNuI2CDev->subaddr_len + 1)
+    case NU_I2C_PHASE_ADDR_1ST:
+        if (((csr & NU_I2C_CSR_RXACK) != 0U) && !ignore_nack)
         {
-            val = psNuI2CDev->buffer[psNuI2CDev->pos++] & 0xff;
-            I2C_REG_WRITE(psNuI2CDev, I2C_TxR, val);
-            nu_i2c_command(psNuI2CDev, I2C_CMD_WRITE);
-        }
-        else if (psNuI2CDev->state == I2C_STATE_READ)
-        {
-            /* Sub-address send over, begin restart a read command */
-            if (psNuI2CDev->pos == psNuI2CDev->subaddr_len + 1)
-            {
-                val = psNuI2CDev->buffer[psNuI2CDev->pos++];
-                I2C_REG_WRITE(psNuI2CDev, I2C_TxR, val);
-                nu_i2c_command(psNuI2CDev, I2C_CMD_START | I2C_CMD_WRITE);
-            }
-            else
-            {
-                psNuI2CDev->buffer[psNuI2CDev->pos++] = I2C_REG_READ(psNuI2CDev, I2C_RxR) & 0xff;
-                if (psNuI2CDev->pos < psNuI2CDev->len)
-                {
-                    /* Last character */
-                    if (psNuI2CDev->pos == psNuI2CDev->len - 1)
-                    {
-                        nu_i2c_command(psNuI2CDev, I2C_CMD_READ | I2C_CMD_STOP | I2C_CMD_NACK);
-                    }
-                    else
-                    {
-                        nu_i2c_command(psNuI2CDev, I2C_CMD_READ);
-                    }
-                }
-                else
-                {
-                    psNuI2CDev->state = I2C_STATE_NOP;
-                    rt_completion_done(&psNuI2CDev->signal);
-                }
-            }
-        }
-        /* Write data */
-        else if (psNuI2CDev->state == I2C_STATE_WRITE)
-        {
-            if (psNuI2CDev->pos < psNuI2CDev->len)
-            {
-                val = psNuI2CDev->buffer[psNuI2CDev->pos];
-
-                I2C_REG_WRITE(psNuI2CDev, I2C_TxR, val);
-
-                /* Last character */
-                if (psNuI2CDev->pos == psNuI2CDev->len - 1)
-                {
-                    nu_i2c_command(psNuI2CDev, I2C_CMD_WRITE | I2C_CMD_STOP);
-                }
-                else
-                {
-                    nu_i2c_command(psNuI2CDev, I2C_CMD_WRITE);
-                }
-
-                psNuI2CDev->pos++;
-            }
-            else
-            {
-                psNuI2CDev->state = I2C_STATE_NOP;
-                rt_completion_done(&psNuI2CDev->signal);
-            }
-        }
-    }
-}
-
-/**
-  * @brief Read data from I2C slave.
-  * @param[in] psNuI2cDev is interface structure pointer.
-  * @param[in] pmsg is pointer of rt i2c message structure.
-  * @return read status.
-  * @retval >0 length when success.
-  * @retval I2C_ERR_BUSY Interface busy.
-  * @retval I2C_ERR_IO Interface not opened.
-  * @retval I2C_ERR_NODEV No such device.
-  * @retval I2C_ERR_NACK Slave returns an erroneous ACK.
-  * @retval I2C_ERR_LOSTARBITRATION arbitration lost happen.
-  */
-static int32_t nu_i2c_read(nu_i2c_dev_t psNuI2cDev, struct rt_i2c_msg *pmsg)
-{
-    uint8_t *buf = pmsg->buf;
-    uint32_t len = pmsg->len;
-
-    if (buf == RT_NULL || len == 0 || len > (I2C_MAX_BUF_LEN - 10))
-    {
-        return -RT_EINVAL;
-    }
-
-    psNuI2cDev->state = I2C_STATE_READ;
-    psNuI2cDev->pos = 1;
-
-    /* Current ISR design will get one garbage byte plus 1 unused char */
-    psNuI2cDev->len = psNuI2cDev->subaddr_len + 1 + len + 2;
-    psNuI2cDev->last_error = 0;
-
-    /* Get slave address */
-    nu_i2c_calculate_address(psNuI2cDev, I2C_STATE_READ);
-
-    /* Enable I2C-EN */
-    I2C_ENABLE(psNuI2cDev);
-
-    /* Send first byte to transfer the message. */
-    I2C_REG_WRITE(psNuI2cDev, I2C_TxR, psNuI2cDev->buffer[0] & 0xff);
-
-    if (!I2C_ISBUSFREE(psNuI2cDev))
-    {
-        psNuI2cDev->state = I2C_STATE_NOP;
-        I2C_DISABLE(psNuI2cDev);
-        return (I2C_ERR_BUSY);
-    }
-
-    rt_completion_init(&psNuI2cDev->signal);
-
-    nu_i2c_command(psNuI2cDev, I2C_CMD_START | I2C_CMD_WRITE);
-
-    if (RT_EOK == rt_completion_wait(&psNuI2cDev->signal, I2C_SIGNAL_TIMEOUT))
-    {
-        if (psNuI2cDev->last_error == 0)
-        {
-            rt_memcpy(buf, psNuI2cDev->buffer + psNuI2cDev->subaddr_len + 3, len);
-            psNuI2cDev->subaddr += len;
-        }
-    }
-    else
-    {
-        LOG_E("[%s] Wait signal timeout.", __func__);
-        psNuI2cDev->state = I2C_STATE_NOP;
-        nu_i2c_command(psNuI2cDev, I2C_CMD_STOP);
-        psNuI2cDev->last_error = I2C_ERR_IO;
-        len = 0;
-    }
-
-    /* Disable I2C-EN */
-    I2C_DISABLE(psNuI2cDev);
-
-    if (psNuI2cDev->last_error)
-    {
-        return (int32_t)(psNuI2cDev->last_error);
-    }
-
-    return (int32_t)len;
-}
-
-/**
-  * @brief Write data from I2C slave.
-  * @param[in] psNuI2cDev is interface structure pointer.
-  * @param[in] pmsg is pointer of rt i2c message structure.
-  * @return write status.
-  * @retval >0 length when success.
-  * @retval I2C_ERR_BUSY Interface busy.
-  * @retval I2C_ERR_IO Interface not opened.
-  * @retval I2C_ERR_NODEV No such device.
-  * @retval I2C_ERR_NACK Slave returns an erroneous ACK.
-  * @retval I2C_ERR_LOSTARBITRATION arbitration lost happen.
-  */
-static int32_t nu_i2c_write(nu_i2c_dev_t psNuI2cDev, struct rt_i2c_msg *pmsg)
-{
-    uint8_t *buf = pmsg->buf;
-    uint32_t len = pmsg->len;
-
-    if (buf == RT_NULL || len == 0 || len > (I2C_MAX_BUF_LEN - 10))
-    {
-        return -RT_EINVAL;
-    }
-
-    rt_memcpy(psNuI2cDev->buffer + psNuI2cDev->subaddr_len + 1, buf, len);
-
-    psNuI2cDev->state = I2C_STATE_WRITE;
-    psNuI2cDev->pos = 1;
-    psNuI2cDev->len = psNuI2cDev->subaddr_len + 1 + len;
-    psNuI2cDev->last_error = 0;
-
-    /* Get slave address */
-    nu_i2c_calculate_address(psNuI2cDev, I2C_STATE_WRITE);
-
-    /* Enable I2C-EN */
-    I2C_ENABLE(psNuI2cDev);
-
-    /* Send first byte to transfer the message. */
-    I2C_REG_WRITE(psNuI2cDev, I2C_TxR, psNuI2cDev->buffer[0] & 0xff);
-
-    if (!I2C_ISBUSFREE(psNuI2cDev))
-    {
-        psNuI2cDev->state = I2C_STATE_NOP;
-        I2C_DISABLE(psNuI2cDev);
-        return (I2C_ERR_BUSY);
-    }
-
-    rt_completion_init(&psNuI2cDev->signal);
-
-    nu_i2c_command(psNuI2cDev, I2C_CMD_START | I2C_CMD_WRITE);
-
-    if (RT_EOK == rt_completion_wait(&psNuI2cDev->signal, I2C_SIGNAL_TIMEOUT))
-    {
-        if (psNuI2cDev->last_error == 0)
-        {
-            psNuI2cDev->subaddr += len;
-        }
-    }
-    else
-    {
-        LOG_E("[%s] Wait signal timeout.", __func__);
-        psNuI2cDev->state = I2C_STATE_NOP;
-        nu_i2c_command(psNuI2cDev, I2C_CMD_STOP);
-        psNuI2cDev->last_error = I2C_ERR_IO;
-        len = 0;
-    }
-
-    /* Disable I2C-EN */
-    I2C_DISABLE(psNuI2cDev);
-
-    if (psNuI2cDev->last_error)
-    {
-        return (int32_t)(psNuI2cDev->last_error);
-    }
-
-    return (int32_t)len;
-}
-
-/**
-  * @brief Support some I2C driver commands for application.
-  * @param[in] psNuI2cDev is interface structure pointer.
-  * @param[in] cmd is command.
-  * @param[in] arg0 is the first argument of command.
-  * @param[in] arg1 is the second argument of command.
-  * @return command status.
-  * @retval 0 Success.
-  * @retval I2C_ERR_IO Interface not opened.
-  * @retval I2C_ERR_NODEV No such device.
-  * @retval I2C_ERR_NOTTY Command not support, or parameter error.
-  */
-static int32_t nu_i2c_ioctl(nu_i2c_dev_t psNuI2cDev, uint32_t cmd, uint32_t arg0, uint32_t arg1)
-{
-    switch (cmd)
-    {
-    case I2C_IOC_SET_DEV_ADDRESS:
-        psNuI2cDev->addr = arg0;
-        break;
-
-    case I2C_IOC_SET_SPEED:
-        return nu_i2c_set_speed(psNuI2cDev, (int32_t)arg0);
-
-    case I2C_IOC_SET_SUB_ADDRESS:
-        if (arg1 > 4)
-        {
-            return (I2C_ERR_NOTTY);
-        }
-
-        psNuI2cDev->subaddr = arg0;
-        psNuI2cDev->subaddr_len = arg1;
-        break;
-
-    default:
-        return (I2C_ERR_NOTTY);
-    }
-
-    return (0);
-}
-
-static rt_ssize_t nu_i2c_mst_xfer(struct rt_i2c_bus_device *bus,
-                                  struct rt_i2c_msg msgs[],
-                                  rt_uint32_t num)
-{
-    nu_i2c_bus_t psNuI2cBus;
-    nu_i2c_dev_t psNuI2cDev;
-    rt_uint32_t i;
-    int32_t ret;
-    struct rt_i2c_msg *pmsg;
-
-    if (bus == RT_NULL || msgs == RT_NULL)
-    {
-        return -RT_EINVAL;
-    }
-
-    psNuI2cBus = (nu_i2c_bus_t)bus;
-    psNuI2cDev = &psNuI2cBus->dev;
-
-    for (i = 0; i < num; i++)
-    {
-        if (!I2C_ISBUSFREE(psNuI2cDev))
-        {
+            bus->xfer_err = -RT_EIO;
+            bus->need_hw_stop = RT_TRUE;
+            bus->phase = NU_I2C_PHASE_IDLE;
+            rt_completion_done(&bus->done);
             break;
         }
 
-        pmsg = psNuI2cBus->cur_i2c_msg = &msgs[i];
-
-        /* Not support 10bit. */
-        if ((pmsg->flags & RT_I2C_ADDR_10BIT) || (pmsg->len == 0) || (pmsg->buf == RT_NULL))
+        if ((msg->flags & RT_I2C_ADDR_10BIT) != 0U)
         {
+            rt_uint32_t cmd = I2C_CMD_WRITE;
+
+            if ((msg->len == 0U) && ((msg->flags & RT_I2C_RD) == 0U) && bus->send_stop)
+            {
+                cmd |= I2C_CMD_STOP;
+            }
+            bus->phase = NU_I2C_PHASE_ADDR_10BIT_2ND;
+            outpw(bus->base + I2C_TxR, msg->addr & 0xFFU);
+            outpw(bus->base + I2C_CMDR, cmd);
             break;
         }
 
-        /* Set device address */
-        nu_i2c_reset(psNuI2cDev);
-
-        nu_i2c_ioctl(psNuI2cDev, I2C_IOC_SET_DEV_ADDRESS, pmsg->addr, 0);
-
-        if (pmsg->flags & RT_I2C_RD)
+        if (msg->len == 0U)
         {
-            ret = nu_i2c_read(psNuI2cDev, pmsg);
+            bus->need_hw_stop = bus->send_stop;
+            bus->phase = NU_I2C_PHASE_IDLE;
+            rt_completion_done(&bus->done);
+        }
+        else if ((msg->flags & RT_I2C_RD) != 0U)
+        {
+            nu_i2c_start_rx_byte(bus);
         }
         else
         {
-            ret = nu_i2c_write(psNuI2cDev, pmsg);
+            nu_i2c_start_tx_byte(bus);
+        }
+        break;
+
+    case NU_I2C_PHASE_ADDR_10BIT_2ND:
+        if (((csr & NU_I2C_CSR_RXACK) != 0U) && !ignore_nack)
+        {
+            bus->xfer_err = -RT_EIO;
+            bus->need_hw_stop = RT_TRUE;
+            bus->phase = NU_I2C_PHASE_IDLE;
+            rt_completion_done(&bus->done);
+            break;
         }
 
-        if (ret != (int32_t)pmsg->len)
+        if ((msg->flags & RT_I2C_RD) != 0U)
+        {
+            bus->phase = NU_I2C_PHASE_ADDR_10BIT_RD;
+            outpw(bus->base + I2C_TxR, 0xF1U | (((msg->addr >> 8) & 0x03U) << 1));
+            outpw(bus->base + I2C_CMDR, I2C_CMD_START | I2C_CMD_WRITE);
+        }
+        else if (msg->len == 0U)
+        {
+            bus->phase = NU_I2C_PHASE_IDLE;
+            rt_completion_done(&bus->done);
+        }
+        else
+        {
+            nu_i2c_start_tx_byte(bus);
+        }
+        break;
+
+    case NU_I2C_PHASE_ADDR_10BIT_RD:
+        if (((csr & NU_I2C_CSR_RXACK) != 0U) && !ignore_nack)
+        {
+            bus->xfer_err = -RT_EIO;
+            bus->need_hw_stop = RT_TRUE;
+            bus->phase = NU_I2C_PHASE_IDLE;
+            rt_completion_done(&bus->done);
+            break;
+        }
+
+        if (msg->len == 0U)
+        {
+            bus->need_hw_stop = bus->send_stop;
+            bus->phase = NU_I2C_PHASE_IDLE;
+            rt_completion_done(&bus->done);
+        }
+        else
+        {
+            nu_i2c_start_rx_byte(bus);
+        }
+        break;
+
+    case NU_I2C_PHASE_TX_DATA:
+        if (((csr & NU_I2C_CSR_RXACK) != 0U) && !ignore_nack)
+        {
+            rt_bool_t was_last_stop = (((bus->byte_idx + 1U) >= msg->len) && bus->send_stop) ? RT_TRUE : RT_FALSE;
+
+            bus->xfer_err = -RT_EIO;
+            bus->need_hw_stop = was_last_stop ? RT_FALSE : RT_TRUE;
+            bus->phase = NU_I2C_PHASE_IDLE;
+            rt_completion_done(&bus->done);
+            break;
+        }
+
+        bus->byte_idx++;
+        if (bus->byte_idx < msg->len)
+        {
+            nu_i2c_start_tx_byte(bus);
+        }
+        else
+        {
+            bus->phase = NU_I2C_PHASE_IDLE;
+            rt_completion_done(&bus->done);
+        }
+        break;
+
+    case NU_I2C_PHASE_RX_DATA:
+        msg->buf[bus->byte_idx] = (rt_uint8_t)(inpw(bus->base + I2C_RxR) & 0xFFU);
+        bus->byte_idx++;
+        if (bus->byte_idx < msg->len)
+        {
+            nu_i2c_start_rx_byte(bus);
+        }
+        else
+        {
+            bus->phase = NU_I2C_PHASE_IDLE;
+            rt_completion_done(&bus->done);
+        }
+        break;
+
+    default:
+        bus->phase = NU_I2C_PHASE_IDLE;
+        rt_completion_done(&bus->done);
+        break;
+    }
+}
+
+static rt_err_t nu_i2c_xfer_one(nu_i2c_bus_t bus,
+                                struct rt_i2c_msg *msg,
+                                rt_bool_t send_stop,
+                                rt_bool_t cont_rx_next)
+{
+    rt_tick_t timeout_ticks;
+    rt_tick_t min_ticks;
+    rt_err_t wait_ret;
+
+    if ((msg->len > 0U) && (msg->buf == RT_NULL))
+    {
+        return -RT_EINVAL;
+    }
+
+    bus->msg = msg;
+    bus->byte_idx = 0U;
+    bus->xfer_err = RT_EOK;
+    bus->send_stop = send_stop;
+    bus->cont_rx_next = cont_rx_next;
+    bus->need_hw_stop = RT_FALSE;
+
+    rt_completion_init(&bus->done);
+    outpw(bus->base + I2C_CSR, NU_I2C_CSR_EN | NU_I2C_CSR_IE | NU_I2C_CSR_IF);
+
+    if ((msg->flags & RT_I2C_NO_START) != 0U)
+    {
+        if (msg->len == 0U)
+        {
+            if (send_stop)
+            {
+                nu_i2c_send_stop_sync(bus);
+            }
+            bus->msg = RT_NULL;
+            return RT_EOK;
+        }
+
+        if ((msg->flags & RT_I2C_RD) != 0U)
+        {
+            nu_i2c_start_rx_byte(bus);
+        }
+        else
+        {
+            nu_i2c_start_tx_byte(bus);
+        }
+    }
+    else
+    {
+        rt_uint32_t addr_byte;
+
+        if ((msg->flags & RT_I2C_ADDR_10BIT) != 0U)
+        {
+            addr_byte = 0xF0U | (((msg->addr >> 8) & 0x03U) << 1);
+        }
+        else
+        {
+            addr_byte = ((msg->addr & 0x7FU) << 1) | (((msg->flags & RT_I2C_RD) != 0U) ? I2C_READ : I2C_WRITE);
+        }
+
+        bus->phase = NU_I2C_PHASE_ADDR_1ST;
+        outpw(bus->base + I2C_TxR, addr_byte);
+        outpw(bus->base + I2C_CMDR, I2C_CMD_START | I2C_CMD_WRITE);
+    }
+
+    timeout_ticks = bus->parent.timeout;
+    min_ticks = rt_tick_from_millisecond(NU_I2C_DEFAULT_TIMEOUT_MS + (rt_uint32_t)msg->len);
+    if (timeout_ticks < min_ticks)
+    {
+        timeout_ticks = min_ticks;
+    }
+
+    wait_ret = rt_completion_wait(&bus->done, timeout_ticks);
+    bus->phase = NU_I2C_PHASE_IDLE;
+    bus->msg = RT_NULL;
+
+    if (wait_ret != RT_EOK)
+    {
+        LOG_E("%s xfer timeout (addr=0x%02x, flags=0x%02x, idx=%u/%u)",
+              bus->name, msg->addr, msg->flags, (unsigned int)bus->byte_idx, (unsigned int)msg->len);
+        nu_i2c_bus_recover(bus);
+        return -RT_ETIMEOUT;
+    }
+
+    if (bus->need_hw_stop)
+    {
+        nu_i2c_send_stop_sync(bus);
+    }
+
+    return bus->xfer_err;
+}
+
+static rt_ssize_t nu_i2c_mst_xfer(struct rt_i2c_bus_device *bus_dev,
+                                  struct rt_i2c_msg msgs[],
+                                  rt_uint32_t num)
+{
+    nu_i2c_bus_t bus;
+    rt_uint32_t i;
+    rt_err_t ret = RT_EOK;
+    rt_bool_t final_no_stop = RT_FALSE;
+
+    if ((bus_dev == RT_NULL) || (msgs == RT_NULL) || (num == 0U))
+    {
+        return -RT_EINVAL;
+    }
+
+    bus = (nu_i2c_bus_t)bus_dev;
+
+    /* Ensure bus is idle before starting a fresh transaction */
+    if ((msgs[0].flags & RT_I2C_NO_START) == 0U)
+    {
+        rt_uint32_t csr = inpw(bus->base + I2C_CSR);
+
+        if (((csr & NU_I2C_CSR_BUSY) != 0U) ||
+            (((csr & NU_I2C_CSR_EN) == 0U) && ((inpw(bus->base + I2C_SWR) & NU_I2C_SWR_IDLE) != NU_I2C_SWR_IDLE)))
+        {
+            LOG_W("%s bus stuck (CSR=0x%08x, SWR=0x%08x); recovering...",
+                  bus->name, (unsigned int)csr, (unsigned int)inpw(bus->base + I2C_SWR));
+            nu_i2c_bus_recover(bus);
+        }
+    }
+
+    for (i = 0U; i < num; i++)
+    {
+        rt_bool_t is_last_msg = ((i + 1U) == num) ? RT_TRUE : RT_FALSE;
+        rt_bool_t send_stop = (is_last_msg && ((msgs[i].flags & RT_I2C_NO_STOP) == 0U)) ? RT_TRUE : RT_FALSE;
+        rt_bool_t cont_rx_next = RT_FALSE;
+
+        if (!is_last_msg &&
+            ((msgs[i].flags & RT_I2C_RD) != 0U) &&
+            ((msgs[i + 1U].flags & RT_I2C_NO_START) != 0U) &&
+            ((msgs[i + 1U].flags & RT_I2C_RD) != 0U) &&
+            (msgs[i + 1U].len > 0U))
+        {
+            cont_rx_next = RT_TRUE;
+        }
+
+        if (is_last_msg && !send_stop)
+        {
+            final_no_stop = RT_TRUE;
+        }
+
+        ret = nu_i2c_xfer_one(bus, &msgs[i], send_stop, cont_rx_next);
+        if (ret != RT_EOK)
         {
             break;
         }
     }
 
-    psNuI2cBus->cur_i2c_msg = RT_NULL;
+    if (ret != RT_EOK)
+    {
+        if ((inpw(bus->base + I2C_CSR) & NU_I2C_CSR_BUSY) != 0U)
+        {
+            nu_i2c_send_stop_sync(bus);
+        }
+        outpw(bus->base + I2C_CSR, NU_I2C_CSR_IF);
+    }
+    else if (final_no_stop)
+    {
+        /* Keep core enabled to hold bus ownership for a subsequent RT_I2C_NO_START transfer */
+        outpw(bus->base + I2C_CSR, NU_I2C_CSR_EN | NU_I2C_CSR_IF);
+    }
+    else
+    {
+        rt_uint32_t wait = NU_I2C_STOP_WAIT_LOOPS;
+
+        while ((inpw(bus->base + I2C_CSR) & (NU_I2C_CSR_BUSY | NU_I2C_CSR_TIP)) != 0U)
+        {
+            if (--wait == 0U)
+            {
+                break;
+            }
+        }
+        outpw(bus->base + I2C_CSR, NU_I2C_CSR_IF);
+    }
 
     return (rt_ssize_t)i;
 }
 
-static rt_err_t nu_i2c_bus_control(struct rt_i2c_bus_device *bus, int cmd, void *args)
+static rt_err_t nu_i2c_bus_control(struct rt_i2c_bus_device *bus_dev,
+                                   int cmd,
+                                   void *args)
 {
-    nu_i2c_bus_t psNuI2cBus;
-    nu_i2c_dev_t psNuI2cDev;
-    int32_t speed;
+    nu_i2c_bus_t bus;
 
-    if (bus == RT_NULL)
+    if (bus_dev == RT_NULL)
     {
         return -RT_EINVAL;
     }
 
-    psNuI2cBus = (nu_i2c_bus_t)bus;
-    psNuI2cDev = &psNuI2cBus->dev;
+    bus = (nu_i2c_bus_t)bus_dev;
 
     switch (cmd)
     {
@@ -546,30 +623,25 @@ static rt_err_t nu_i2c_bus_control(struct rt_i2c_bus_device *bus, int cmd, void 
         {
             return -RT_EINVAL;
         }
-        speed = *(int32_t *)args;
-        if (speed > 1000)
-        {
-            speed /= 1000;
-        }
-        if (nu_i2c_set_speed(psNuI2cDev, speed) != 0)
+        return nu_i2c_set_speed(bus, *(rt_uint32_t *)args);
+
+    case RT_I2C_DEV_CTRL_TIMEOUT:
+        if (args == RT_NULL)
         {
             return -RT_EINVAL;
         }
-        break;
+        bus->parent.timeout = *(rt_uint32_t *)args;
+        return RT_EOK;
+
+    case RT_I2C_DEV_CTRL_UNLOCK:
+        nu_i2c_bus_recover(bus);
+        return RT_EOK;
+
     default:
         return -RT_EIO;
     }
-
-    return RT_EOK;
 }
 
-static const struct rt_i2c_bus_device_ops nu_i2c_ops = {
-    .master_xfer = nu_i2c_mst_xfer,
-    .slave_xfer = NULL,
-    .i2c_bus_control = nu_i2c_bus_control,
-};
-
-/* Public functions -------------------------------------------------------------*/
 static int rt_hw_i2c_init(void)
 {
     int i;
@@ -577,30 +649,87 @@ static int rt_hw_i2c_init(void)
 
     for (i = (I2C_START + 1); i < I2C_CNT; i++)
     {
-        nu_i2c_dev_t psNuI2cDev = &nu_i2c_arr[i].dev;
+        nu_i2c_bus_t bus = &nu_i2c_arr[i];
 
-        nu_i2c_arr[i].parent.ops = &nu_i2c_ops;
+        bus->parent.ops = &nu_i2c_ops;
+        bus->parent.timeout = rt_tick_from_millisecond(NU_I2C_DEFAULT_TIMEOUT_MS);
+        bus->phase = NU_I2C_PHASE_IDLE;
+        bus->msg = RT_NULL;
 
-        psNuI2cDev->buffer = rt_malloc(I2C_MAX_BUF_LEN);
-        if (psNuI2cDev->buffer == RT_NULL)
+        nu_sys_ipclk_enable(bus->clkidx);
+        nu_sys_ip_reset(bus->rstidx);
+
+        ret = nu_i2c_set_speed(bus, NU_I2C_DEFAULT_SPEED_HZ);
+        if (ret != RT_EOK)
         {
-            return -RT_ENOMEM;
+            return ret;
         }
 
-        /* Enable I2C engine clock and reset. */
-        nu_sys_ipclk_enable(nu_i2c_arr[i].clkidx);
-        nu_sys_ip_reset(nu_i2c_arr[i].rstidx);
+        outpw(bus->base + I2C_CSR, NU_I2C_CSR_IF);
 
-        nu_i2c_ioctl(psNuI2cDev, I2C_IOC_SET_SPEED, 100, 0);
+        rt_hw_interrupt_install(bus->irqn, nu_i2c_isr, bus, bus->name);
+        rt_hw_interrupt_umask(bus->irqn);
 
-        /* Register ISR and Respond IRQ. */
-        rt_hw_interrupt_install(nu_i2c_arr[i].irqn, nu_i2c_isr, &nu_i2c_arr[i], nu_i2c_arr[i].name);
-        rt_hw_interrupt_umask(nu_i2c_arr[i].irqn);
+        ret = rt_i2c_bus_device_register(&bus->parent, bus->name);
+        RT_ASSERT(ret == RT_EOK);
+    }
 
-        ret = rt_i2c_bus_device_register(&nu_i2c_arr[i].parent, nu_i2c_arr[i].name);
-        RT_ASSERT(RT_EOK == ret);
+    return RT_EOK;
+}
+INIT_DEVICE_EXPORT(rt_hw_i2c_init);
+
+/* Other Implementations (MSH commands) --------------------------------------*/
+#if defined(FINSH_USING_MSH)
+static int i2c_scan(int argc, char **argv)
+{
+    const char *bus_name = (argc > 1) ? argv[1] : "i2c0";
+    struct rt_i2c_bus_device *bus;
+    rt_uint16_t addr;
+
+    bus = (struct rt_i2c_bus_device *)rt_device_find(bus_name);
+    if (bus == RT_NULL)
+    {
+        rt_kprintf("I2C bus '%s' not found.\n", bus_name);
+        return -RT_EINVAL;
+    }
+
+    rt_kprintf("     0  1  2  3  4  5  6  7  8  9  a  b  c  d  e  f\n");
+    for (addr = 0U; addr < 0x80U; addr += 0x10U)
+    {
+        rt_uint16_t col;
+
+        rt_kprintf("%02x: ", addr);
+        for (col = 0U; col < 0x10U; col++)
+        {
+            rt_uint16_t target = addr + col;
+
+            if ((target < 0x08U) || (target > 0x77U))
+            {
+                rt_kprintf("   ");
+            }
+            else
+            {
+                struct rt_i2c_msg msg;
+
+                msg.addr = target;
+                msg.flags = RT_I2C_WR;
+                msg.len = 0U;
+                msg.buf = RT_NULL;
+
+                if (rt_i2c_transfer(bus, &msg, 1U) == 1)
+                {
+                    rt_kprintf("%02x ", target);
+                }
+                else
+                {
+                    rt_kprintf("-- ");
+                }
+            }
+        }
+        rt_kprintf("\n");
     }
 
     return 0;
 }
-INIT_DEVICE_EXPORT(rt_hw_i2c_init);
+MSH_CMD_EXPORT(i2c_scan, scan 7-bit I2C bus slaves);
+#endif /* defined(FINSH_USING_MSH) */

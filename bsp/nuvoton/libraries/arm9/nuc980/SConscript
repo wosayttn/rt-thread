@@ -26,7 +26,6 @@ driver_deps = [
     ('drv_qspi.c', ['BSP_USING_QSPI', 'RT_USING_QSPI']),
     ('drv_rtc.c', ['BSP_USING_RTC', 'RT_USING_RTC']),
     ('drv_scuart.c', ['BSP_USING_SCUART', 'RT_USING_SERIAL']),
-    ('drv_sdh.c', 'BSP_USING_SDH'),
     ('drv_uart.c', ['BSP_USING_UART', 'RT_USING_SERIAL']),
     ('drv_wdt.c', ['BSP_USING_WDT', 'RT_USING_WDT']),
 ]
@@ -34,6 +33,12 @@ driver_deps = [
 for file_name, depend in driver_deps:
     if GetDepend(depend):
         src.append(file_name)
+
+if GetDepend('BSP_USING_SDH') and any(GetDepend(dep) for dep in ['BSP_USING_SDH0', 'BSP_USING_SDH1']):
+    if GetDepend('RT_USING_SDIO'):
+        src.append('drv_sdio.c')
+    else:
+        src.append('drv_sdh.c')
 
 if GetDepend(['BSP_USING_SPI', 'RT_USING_SPI']) or GetDepend(['BSP_USING_QSPI', 'RT_USING_QSPI']):
     src.append('drv_spi.c')

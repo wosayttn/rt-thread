@@ -11,7 +11,7 @@
 #include <board.h>
 
 /* ===================== Flash device Configuration ========================= */
-#if defined(RT_USING_SFUD) && defined(FAL_USING_SFUD_PORT)
+#if defined(BOARD_USING_QSPI_FLASH) && defined(RT_USING_SFUD) && defined(FAL_USING_SFUD_PORT)
 extern struct fal_flash_dev nor_flash0;
 
 /* -flash device table------------------------------------------------------- */
@@ -28,7 +28,7 @@ extern struct fal_flash_dev nor_flash0;
 /* ====================== Partition Configuration ============================ */
 #if defined(FAL_PART_HAS_TABLE_CFG)
 
-#if defined(RT_USING_SFUD) && defined(FAL_USING_SFUD_PORT)
+#if defined(BOARD_USING_QSPI_FLASH) && defined(RT_USING_SFUD) && defined(FAL_USING_SFUD_PORT)
 /* partition table------------------------------------------------------------ */
 #define FAL_PART_TABLE                                                                                             \
     {                                                                                                              \

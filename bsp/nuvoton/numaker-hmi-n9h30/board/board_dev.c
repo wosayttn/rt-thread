@@ -8,130 +8,10 @@
 #include <rtdevice.h>
 #include "board.h"
 
-#if defined(BOARD_USING_STORAGE_SPIFLASH)
-#if defined(RT_USING_SFUD)
-#include "dev_spi_flash.h"
-#include "dev_spi_flash_sfud.h"
-#endif
+#if defined(BOARD_USING_QSPI_FLASH)
+#include "qspinor.h"
 
-#include "drv_qspi.h"
-
-#define W25X_REG_READSTATUS  (0x05)
-#define W25X_REG_READSTATUS2 (0x35)
-#define W25X_REG_WRITEENABLE (0x06)
-#define W25X_REG_WRITESTATUS (0x01)
-#define W25X_REG_QUADENABLE  (0x02)
-
-static rt_uint8_t SpiFlash_ReadStatusReg(struct rt_qspi_device *qspi_device)
-{
-    rt_uint8_t u8Val;
-    rt_err_t result = RT_EOK;
-    rt_uint8_t w25x_txCMD1 = W25X_REG_READSTATUS;
-
-    result = rt_qspi_send_then_recv(qspi_device, &w25x_txCMD1, 1, &u8Val, 1);
-    RT_ASSERT(result > 0);
-
-    return u8Val;
-}
-
-static rt_uint8_t SpiFlash_ReadStatusReg2(struct rt_qspi_device *qspi_device)
-{
-    rt_uint8_t u8Val;
-    rt_err_t result = RT_EOK;
-    rt_uint8_t w25x_txCMD1 = W25X_REG_READSTATUS2;
-
-    result = rt_qspi_send_then_recv(qspi_device, &w25x_txCMD1, 1, &u8Val, 1);
-    RT_ASSERT(result > 0);
-
-    return u8Val;
-}
-
-static rt_err_t SpiFlash_WriteStatusReg(struct rt_qspi_device *qspi_device, uint8_t u8Value1, uint8_t u8Value2)
-{
-    rt_uint8_t w25x_txCMD1;
-    rt_uint8_t au8Val[2];
-    rt_err_t result = RT_EOK;
-    struct rt_qspi_message qspi_message = { 0 };
-
-    /* Enable WE */
-    w25x_txCMD1 = W25X_REG_WRITEENABLE;
-    if (rt_qspi_send(qspi_device, &w25x_txCMD1, sizeof(w25x_txCMD1)) != sizeof(w25x_txCMD1))
-    {
-        result = -RT_ERROR;
-        goto exit_SpiFlash_WriteStatusReg;
-    }
-
-    /* Prepare status-1, 2 data */
-    au8Val[0] = u8Value1;
-    au8Val[1] = u8Value2;
-
-    /* 1-bit mode: Instruction+payload */
-    qspi_message.instruction.content = W25X_REG_WRITESTATUS;
-    qspi_message.instruction.qspi_lines = 1;
-
-    qspi_message.qspi_data_lines = 1;
-    qspi_message.parent.cs_take = 1;
-    qspi_message.parent.cs_release = 1;
-    qspi_message.parent.send_buf = &au8Val[0];
-    qspi_message.parent.length = sizeof(au8Val);
-    qspi_message.parent.next = RT_NULL;
-
-    if (rt_qspi_transfer_message(qspi_device, &qspi_message) != sizeof(au8Val))
-    {
-        result = -RT_ERROR;
-    }
-
-exit_SpiFlash_WriteStatusReg:
-
-    return result;
-}
-
-static void SpiFlash_WaitReady(struct rt_qspi_device *qspi_device)
-{
-    rt_tick_t start = rt_tick_get();
-    rt_uint8_t status;
-
-    do
-    {
-        status = SpiFlash_ReadStatusReg(qspi_device) & 0x01U;
-        if ((rt_tick_get() - start) > rt_tick_from_millisecond(5000))
-        {
-            rt_kprintf("SpiFlash_WaitReady timeout!\n");
-            break;
-        }
-    } while (status != 0U); /* check the BUSY bit */
-}
-
-static void SpiFlash_EnterQspiMode(struct rt_qspi_device *qspi_device)
-{
-    rt_err_t result = RT_EOK;
-
-    uint8_t u8Status1 = SpiFlash_ReadStatusReg(qspi_device);
-    uint8_t u8Status2 = SpiFlash_ReadStatusReg2(qspi_device);
-
-    u8Status2 |= W25X_REG_QUADENABLE;
-
-    result = SpiFlash_WriteStatusReg(qspi_device, u8Status1, u8Status2);
-    RT_ASSERT(result == RT_EOK);
-
-    SpiFlash_WaitReady(qspi_device);
-}
-
-static void SpiFlash_ExitQspiMode(struct rt_qspi_device *qspi_device)
-{
-    rt_err_t result = RT_EOK;
-    uint8_t u8Status1 = SpiFlash_ReadStatusReg(qspi_device);
-    uint8_t u8Status2 = SpiFlash_ReadStatusReg2(qspi_device);
-
-    u8Status2 &= ~W25X_REG_QUADENABLE;
-
-    result = SpiFlash_WriteStatusReg(qspi_device, u8Status1, u8Status2);
-    RT_ASSERT(result == RT_EOK);
-
-    SpiFlash_WaitReady(qspi_device);
-}
-
-#ifndef FAL_USING_NOR_FLASH_DEV_NAME
+#if !defined(FAL_USING_NOR_FLASH_DEV_NAME)
 #define FAL_USING_NOR_FLASH_DEV_NAME "norflash0"
 #endif
 
@@ -151,7 +31,7 @@ static int rt_hw_spiflash_init(void)
     return RT_EOK;
 }
 INIT_COMPONENT_EXPORT(rt_hw_spiflash_init);
-#endif /* BOARD_USING_STORAGE_SPIFLASH */
+#endif /* BOARD_USING_QSPI_FLASH */
 
 #if defined(RT_USING_MTD_NAND) && defined(BSP_USING_FMINAND)
 struct rt_mtd_nand_device mtd_partitions[MTD_FMINAND_PARTITION_NUM] = {
@@ -181,8 +61,8 @@ struct rt_mtd_nand_device mtd_partitions[MTD_FMINAND_PARTITION_NUM] = {
 static S_NU_NAU8822_CONFIG sCodecConfig = {
     .i2c_bus_name = "i2c0",
     .i2s_bus_name = "sound0",
-    .pin_phonejack_en = 0,
-    .pin_phonejack_det = 0,
+    .pin_phonejack_en = -1,
+    .pin_phonejack_det = -1,
 };
 
 static int rt_hw_nau8822_port(void)
@@ -325,8 +205,8 @@ void nu_lcd_backlight_on(void)
 
     if ((pwm_dev = (struct rt_device_pwm *)rt_device_find(LCM_PWM_DEV_NAME)) != RT_NULL)
     {
+        rt_pwm_set(pwm_dev, LCM_PWM_CHANNEL, 100000, 80000);
         rt_pwm_enable(pwm_dev, LCM_PWM_CHANNEL);
-        rt_pwm_set(pwm_dev, LCM_PWM_CHANNEL, 100000, 100);
     }
     else
     {

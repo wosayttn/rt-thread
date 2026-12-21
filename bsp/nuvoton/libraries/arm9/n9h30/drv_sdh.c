@@ -22,10 +22,14 @@
 
 /* Private define ---------------------------------------------------------------*/
 
-#if defined(NU_SDH_MOUNT_ON_ROOT)
+#if defined(NU_SDH_MOUNT_ON_ROOT) || defined(RT_USING_DFS_ROMFS)
 
 #if !defined(NU_SDH_MOUNTPOINT_EMMC)
+#if defined(RT_USING_DFS_ROMFS)
+#define NU_SDH_MOUNTPOINT_EMMC "/emmc"
+#else
 #define NU_SDH_MOUNTPOINT_EMMC "/"
+#endif
 #endif
 
 #if !defined(NU_SDH_MOUNTPOINT_SDH0)
@@ -669,7 +673,7 @@ static rt_err_t nu_sdh_hotplug_mount(nu_sdh_t sdh)
     {
         closedir(t);
     }
-#if !defined(NU_SDH_MOUNT_ON_ROOT)
+#if !defined(NU_SDH_MOUNT_ON_ROOT) && !defined(RT_USING_DFS_ROMFS)
     else
     {
         /* Check the ROOT path is valid. */

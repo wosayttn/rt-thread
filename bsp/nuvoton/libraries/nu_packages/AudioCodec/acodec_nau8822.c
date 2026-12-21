@@ -54,25 +54,28 @@ static void nau8822_delay_ms(rt_uint32_t nms)
 static int I2C_ReadNAU8822(uint8_t u8addr, uint16_t *pu16data)
 {
     struct rt_i2c_msg msgs[2];
-    uint8_t u8TxData = (u8addr << 1);
+    uint8_t u8TxData = (uint8_t)(u8addr << 1);
+    uint8_t au8RxData[2] = { 0 };
 
     RT_ASSERT(g_I2cBusDev != NULL);
     RT_ASSERT(pu16data != NULL);
 
     msgs[0].addr = DEF_NAU8822_ADDR;       /* Slave address */
     msgs[0].flags = RT_I2C_WR;             /* Write flag */
-    msgs[0].buf = (rt_uint8_t *)&u8TxData; /* Number of bytes sent */
-    msgs[0].len = sizeof(u8TxData);        /* Number of bytes read */
+    msgs[0].buf = (rt_uint8_t *)&u8TxData; /* Register address */
+    msgs[0].len = sizeof(u8TxData);
 
-    msgs[1].addr = DEF_NAU8822_ADDR;      /* Slave address */
-    msgs[1].flags = RT_I2C_RD;            /* Read flag */
-    msgs[1].buf = (rt_uint8_t *)pu16data; /* Read data pointer */
-    msgs[1].len = 2;                      /* Number of bytes read */
+    msgs[1].addr = DEF_NAU8822_ADDR;        /* Slave address */
+    msgs[1].flags = RT_I2C_RD;              /* Read flag */
+    msgs[1].buf = (rt_uint8_t *)au8RxData;  /* Big-endian 9-bit data */
+    msgs[1].len = sizeof(au8RxData);
 
     if (rt_i2c_transfer(g_I2cBusDev, &msgs[0], 2) != 2)
     {
         return -RT_ERROR;
     }
+
+    *pu16data = (uint16_t)(((uint16_t)(au8RxData[0] & 0x01U) << 8) | au8RxData[1]);
 
     return RT_EOK;
 }
@@ -112,6 +115,11 @@ static int I2C_WriteNAU8822(uint8_t u8addr, uint16_t u16data)
 
 static void nau8822_phonejack_set(S_NU_NAU8822_CONFIG *psCodecConfig, int bEnable)
 {
+    if ((psCodecConfig == RT_NULL) || (psCodecConfig->pin_phonejack_en < 0))
+    {
+        return;
+    }
+
     rt_pin_mode(psCodecConfig->pin_phonejack_en, PIN_MODE_OUTPUT);
 
     if (bEnable)
@@ -446,7 +454,7 @@ static rt_err_t nau8822_mixer_query(rt_uint32_t ui32Units, rt_uint32_t *pui32Val
 
     case AUDIO_MIXER_VOLUME:
         I2C_ReadNAU8822(11, (uint16_t *)&u16RV);
-        *pui32Value = u16RV * 100 / 256;
+        *pui32Value = (u16RV & 0xFFU) * 100U / 256U;
         break;
 
     case AUDIO_MIXER_BASS:

@@ -18,10 +18,12 @@ menu "Hardware Drivers Config"
             select BSP_USING_UART8
             default y
 
-        config BOARD_USING_STORAGE_SPIFLASH
-            bool "SPI NOR FLASH supporting(over qspi0)"
+        config BOARD_USING_QSPI_FLASH
+            bool "Enable QSPI Flash(over qspi0)"
+            select BSP_USING_SPI
             select BSP_USING_QSPI
             select BSP_USING_QSPI0
+            select NU_PKG_USING_QSPINOR
             default y
 
     endmenu

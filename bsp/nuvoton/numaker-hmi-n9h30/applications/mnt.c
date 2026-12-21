@@ -35,7 +35,7 @@
 #define MOUNT_POINT_RAMDISK0 "/"
 #endif
 
-#if defined(BOARD_USING_STORAGE_SPIFLASH)
+#if defined(BOARD_USING_QSPI_FLASH)
 #define PARTITION_NAME_FILESYSTEM "filesystem"
 #define MOUNT_POINT_SPIFLASH0     "/mnt/" PARTITION_NAME_FILESYSTEM
 #endif
@@ -67,7 +67,7 @@ const struct dfs_mount_tbl mount_table[] = {
 #if defined(PKG_USING_RAMDISK)
     { RAMDISK_UDC, "/mnt/ram_usbd", "elm", 0, RT_NULL },
 #endif
-#if defined(BOARD_USING_STORAGE_SPIFLASH) && defined(RT_USING_FAL)
+#if defined(BOARD_USING_QSPI_FLASH) && defined(RT_USING_FAL)
 #if defined(PKG_USING_RAMDISK)
     { PARTITION_NAME_FILESYSTEM, "/mnt/filesystem", "elm", 0, RT_NULL },
 #else
@@ -284,7 +284,7 @@ static int filesystem_init(void)
         }
     }
 
-#if defined(BOARD_USING_STORAGE_SPIFLASH) && defined(RT_USING_FAL)
+#if defined(BOARD_USING_QSPI_FLASH) && defined(RT_USING_FAL)
     {
         struct rt_device *psNorFlash = fal_blk_device_create(PARTITION_NAME_FILESYSTEM);
         if (!psNorFlash)
@@ -320,7 +320,7 @@ static int filesystem_init(void)
         LOG_I("romfs mounted on \"/\".");
     }
 
-#if defined(BOARD_USING_STORAGE_SPIFLASH) && defined(RT_USING_FAL)
+#if defined(BOARD_USING_QSPI_FLASH) && defined(RT_USING_FAL)
     {
         struct rt_device *psNorFlash = fal_blk_device_create(PARTITION_NAME_FILESYSTEM);
         if (!psNorFlash)

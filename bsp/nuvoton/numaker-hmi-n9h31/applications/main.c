@@ -4,88 +4,50 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include <rtconfig.h>
+#include <rtthread.h>
 #include <rtdevice.h>
 
-#if defined(RT_USING_PIN)
-
-/* Defined on-board LEDs and push buttons for NuMaker-HMI-N9H31 */
+/* Defined on-board LEDs for NuMaker-HMI-N9H31 */
 #define LED_1 "PI.10"
 #define LED_2 "PF.10"
-#define KEY_1 "PI.9"
-#define KEY_2 "PH.1"
-
-static rt_base_t s_led2_pin = -1;
-static rt_base_t s_key1_pin = -1;
-static rt_base_t s_key2_pin = -1;
-
-static void nu_button_cb(void *args)
-{
-    rt_base_t key_pin = *((rt_base_t *)args);
-
-    if (s_led2_pin < 0)
-    {
-        return;
-    }
-
-    if (key_pin == s_key1_pin)
-    {
-        rt_pin_write(s_led2_pin, PIN_HIGH);
-    }
-    else if (key_pin == s_key2_pin)
-    {
-        rt_pin_write(s_led2_pin, PIN_LOW);
-    }
-}
-
-#endif
 
 int main(void)
 {
 #if defined(RT_USING_PIN)
-    int counter = 1000;
     rt_base_t led1_pin = rt_pin_get(LED_1);
-
-    s_led2_pin = rt_pin_get(LED_2);
-    s_key1_pin = rt_pin_get(KEY_1);
-    s_key2_pin = rt_pin_get(KEY_2);
+    rt_base_t led2_pin = rt_pin_get(LED_2);
 
     if (led1_pin >= 0)
     {
         rt_pin_mode(led1_pin, PIN_MODE_OUTPUT);
     }
 
-    if (s_led2_pin >= 0)
+    if (led2_pin >= 0)
     {
-        rt_pin_mode(s_led2_pin, PIN_MODE_OUTPUT);
+        rt_pin_mode(led2_pin, PIN_MODE_OUTPUT);
     }
 
-    if (s_key1_pin >= 0)
-    {
-        rt_pin_mode(s_key1_pin, PIN_MODE_INPUT_PULLUP);
-        rt_pin_attach_irq(s_key1_pin, PIN_IRQ_MODE_FALLING, nu_button_cb, &s_key1_pin);
-        rt_pin_irq_enable(s_key1_pin, PIN_IRQ_ENABLE);
-    }
-
-    if (s_key2_pin >= 0)
-    {
-        rt_pin_mode(s_key2_pin, PIN_MODE_INPUT_PULLUP);
-        rt_pin_attach_irq(s_key2_pin, PIN_IRQ_MODE_FALLING, nu_button_cb, &s_key2_pin);
-        rt_pin_irq_enable(s_key2_pin, PIN_IRQ_ENABLE);
-    }
-
-    while (counter--)
+    while (1)
     {
         if (led1_pin >= 0)
         {
             rt_pin_write(led1_pin, PIN_HIGH);
         }
-        rt_thread_mdelay(200);
+        if (led2_pin >= 0)
+        {
+            rt_pin_write(led2_pin, PIN_LOW);
+        }
+        rt_thread_mdelay(500);
+
         if (led1_pin >= 0)
         {
             rt_pin_write(led1_pin, PIN_LOW);
         }
-        rt_thread_mdelay(200);
+        if (led2_pin >= 0)
+        {
+            rt_pin_write(led2_pin, PIN_HIGH);
+        }
+        rt_thread_mdelay(500);
     }
 #endif
 

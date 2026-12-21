@@ -72,7 +72,12 @@ rt_weak void nu_lcd_backlight_off(void)
 static rt_err_t vpost_layer_open(rt_device_t dev, rt_uint16_t oflag)
 {
     nu_vpost_t psVpost = (nu_vpost_t)dev;
+    rt_bool_t va_was_off;
+
+    RT_UNUSED(oflag);
     RT_ASSERT(psVpost != RT_NULL);
+
+    va_was_off = ((inpw(REG_LCM_DCCS) & VPOSTB_DISP_OUT_EN) == 0U) ? RT_TRUE : RT_FALSE;
 
     switch (psVpost->layer)
     {
@@ -107,6 +112,13 @@ static rt_err_t vpost_layer_open(rt_device_t dev, rt_uint16_t oflag)
         return -RT_ERROR;
     }
 
+    /* Let VPOST scan out 2 stable frames before enabling backlight */
+    if (va_was_off)
+    {
+        rt_thread_mdelay(35);
+    }
+    nu_lcd_backlight_on();
+
     return RT_EOK;
 }
 
@@ -121,7 +133,10 @@ static rt_err_t vpost_layer_close(rt_device_t dev)
 #if defined(BSP_USING_VPOST_OSD)
         if (nu_fbdev[eVpost_OSD].dev.ref_count == 0)
 #endif
+        {
             vpostVAStopTrigger();
+            nu_lcd_backlight_off();
+        }
         break;
 
 #if defined(BSP_USING_VPOST_OSD)
@@ -131,6 +146,7 @@ static rt_err_t vpost_layer_close(rt_device_t dev)
         {
             /* Also stop displaying */
             vpostVAStopTrigger();
+            nu_lcd_backlight_off();
         }
         break;
 #endif
@@ -267,9 +283,9 @@ static void nu_vpost_isr(int vector, void *param)
     uint32_t u32EnableBits = u32VpostIRQStatus & (VPOSTB_UNDERRUN_EN | VPOSTB_DISP_F_EN);
     uint32_t u32ClrBits = 0;
 
-    if (u32VpostIRQStatus & VPOSTB_DISP_F_STATUS)
+    if (u32VpostIRQStatus & VPOSTB_DISP_F_INT)
     {
-        u32ClrBits |= VPOSTB_DISP_F_STATUS;
+        u32ClrBits |= VPOSTB_DISP_F_INT;
         s_u32VSyncBlank++;
         rt_completion_done(&vsync_wq);
     }

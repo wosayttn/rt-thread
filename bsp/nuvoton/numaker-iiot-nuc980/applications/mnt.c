@@ -37,7 +37,7 @@
 #define MOUNT_POINT_RAMDISK0 "/"
 #endif
 
-#if defined(BOARD_USING_STORAGE_SPIFLASH)
+#if defined(BOARD_USING_QSPI_FLASH)
 #define PARTITION_NAME_FILESYSTEM "filesystem"
 #if defined(PKG_USING_RAMDISK)
 #define MOUNT_POINT_SPIFLASH0 "/mnt/" PARTITION_NAME_FILESYSTEM
@@ -282,7 +282,7 @@ static int yaffs_dev_init(void)
 INIT_APP_EXPORT(yaffs_dev_init);
 #endif
 
-#if defined(BOARD_USING_STORAGE_SPIFLASH) && defined(RT_USING_FAL)
+#if defined(BOARD_USING_QSPI_FLASH) && defined(RT_USING_FAL)
 static int mnt_init_spiflash0(void)
 {
     extern int fal_init_check(void);

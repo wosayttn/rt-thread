@@ -7,15 +7,10 @@
 #include <rtconfig.h>
 #include <rtdevice.h>
 
-#if defined(BOARD_USING_STORAGE_SPIFLASH)
-#if defined(RT_USING_SFUD)
-#include "dev_spi_flash.h"
-#include "dev_spi_flash_sfud.h"
-#endif
+#if defined(BOARD_USING_QSPI_FLASH)
+#include "qspinor.h"
 
-#include "drv_qspi.h"
-
-#ifndef FAL_USING_NOR_FLASH_DEV_NAME
+#if !defined(FAL_USING_NOR_FLASH_DEV_NAME)
 #define FAL_USING_NOR_FLASH_DEV_NAME "norflash0"
 #endif
 
@@ -36,7 +31,7 @@ static int rt_hw_spiflash_init(void)
     return RT_EOK;
 }
 INIT_COMPONENT_EXPORT(rt_hw_spiflash_init);
-#endif
+#endif /* BOARD_USING_QSPI_FLASH */
 
 #if defined(BOARD_USING_UART8_RS485) && defined(FINSH_USING_MSH)
 

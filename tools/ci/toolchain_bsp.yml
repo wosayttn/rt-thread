@@ -148,10 +148,11 @@ arm-none-eabi-gcc:
   - nrf5x/nrf52840
   - nrf5x/nrf5340
   - nuvoton/ma35-rtp
-  - nuvoton/nk-980iot
-  - nuvoton/nk-n9h30
-  - nuvoton/nk-rtu980
   - nuvoton/numaker-hmi-ma35d1
+  - nuvoton/numaker-hmi-n9h30
+  - nuvoton/numaker-hmi-n9h31
+  - nuvoton/numaker-iiot-nuc980
+  - nuvoton/numaker-rtu-nuc980
   - nuvoton/numaker-iot-m467
   - nuvoton/numaker-iot-m487
   - nuvoton/numaker-iot-ma35d1

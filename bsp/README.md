@@ -378,9 +378,10 @@ This document is based on the RT-Thread mainline repository and categorizes the 
 | BSP Name | GPIO | UART | ADC | PWM | CRC | Crypto | FMC | I2C | Soft I2C | RTC | QSPI | SPI | HWTimer | WDT | USBD | USBH | LCD | SDIO | CANFD | I2S | WHC | Ethernet |
 |----------|------|------|-----|-----|-----|--------|-----|-----|----------|-----|------|-----|---------|-----|------|------|-----|------|-------|-----|-----|----------|
 | [ma35-rtp](nuvoton/ma35-rtp) | ✅ | ✅ | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - | - |
-| [nk-980iot](nuvoton/nk-980iot) | ✅ | ✅ | - | - | - | - | - | ✅ | - | - | ✅ | - | - | - | ✅ | ✅ | - | ✅ | - | - | - | ✅ |
-| [nk-n9h30](nuvoton/nk-n9h30) | ✅ | ✅ | - | ✅ | - | - | - | ✅ | - | - | ✅ | - | - | - | ✅ | ✅ | ✅ | ✅ | - | - | - | ✅ |
-| [nk-rtu980](nuvoton/nk-rtu980) | ✅ | ✅ | - | - | - | - | - | - | - | - | ✅ | - | - | - | ✅ | ✅ | - | - | - | - | - | ✅ |
+| [numaker-hmi-n9h30](nuvoton/numaker-hmi-n9h30) | ✅ | ✅ | - | ✅ | - | - | - | ✅ | - | - | ✅ | - | - | - | ✅ | ✅ | ✅ | ✅ | - | - | - | ✅ |
+| [numaker-hmi-n9h31](nuvoton/numaker-hmi-n9h31) | ✅ | ✅ | - | ✅ | - | - | - | ✅ | - | - | ✅ | - | - | - | ✅ | ✅ | ✅ | ✅ | - | - | - | ✅ |
+| [numaker-iiot-nuc980](nuvoton/numaker-iiot-nuc980) | ✅ | ✅ | - | - | - | - | - | ✅ | - | - | ✅ | - | - | - | ✅ | ✅ | - | ✅ | - | - | - | ✅ |
+| [numaker-rtu-nuc980](nuvoton/numaker-rtu-nuc980) | ✅ | ✅ | - | - | - | - | - | - | - | - | ✅ | - | - | - | ✅ | ✅ | - | - | - | - | - | ✅ |
 | [numaker-hmi-ma35d1](nuvoton/numaker-hmi-ma35d1) | ✅ | ✅ | - | ✅ | - | - | - | ✅ | - | - | ✅ | - | - | - | - | ✅ | ✅ | ✅ | - | - | - | - |
 | [numaker-iot-m467](nuvoton/numaker-iot-m467) | ✅ | ✅ | - | - | - | - | - | ✅ | - | - | ✅ | - | - | - | ✅ | ✅ | ✅ | ✅ | - | - | - | ✅ |
 | [numaker-iot-m487](nuvoton/numaker-iot-m487) | ✅ | ✅ | - | - | - | - | - | ✅ | - | - | ✅ | - | - | - | ✅ | ✅ | ✅ | ✅ | - | - | - | ✅ |

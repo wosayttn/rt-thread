@@ -1,0 +1,50 @@
+# RT-Thread building script for component
+
+Import('RTT_ROOT')
+from building import *
+import os
+
+cwd = GetCurrentDir()
+objs = []
+dir_list = os.listdir(cwd)
+src = ['drv_common.c', 'drv_sys.c', 'drv_systick.c']
+CPPPATH = [cwd]
+
+driver_deps = [
+    ('drv_2dge.c', 'BSP_USING_2DGE', None),
+    ('drv_adc.c', ['BSP_USING_ADC', 'RT_USING_ADC'], None),
+    ('drv_can.c', ['BSP_USING_CAN', 'RT_USING_CAN'], ['BSP_USING_CAN0', 'BSP_USING_CAN1']),
+    ('drv_crypto.c', ['BSP_USING_CRYPTO', 'RT_USING_HWCRYPTO'], None),
+    ('drv_emac.c', ['BSP_USING_EMAC', 'RT_USING_LWIP'], ['BSP_USING_EMAC0', 'BSP_USING_EMAC1']),
+    ('drv_etimer.c', ['BSP_USING_ETIMER', 'RT_USING_CLOCK_TIME'], ['BSP_USING_ETIMER0', 'BSP_USING_ETIMER1', 'BSP_USING_ETIMER2', 'BSP_USING_ETIMER3']),
+    ('drv_etimer_capture.c', ['BSP_USING_ETIMER_CAPTURE', 'RT_USING_INPUT_CAPTURE'], ['BSP_USING_ETIMER0_CAPTURE', 'BSP_USING_ETIMER1_CAPTURE', 'BSP_USING_ETIMER2_CAPTURE', 'BSP_USING_ETIMER3_CAPTURE']),
+    ('drv_gdma.c', 'BSP_USING_GDMA', None),
+    ('drv_gpio.c', ['BSP_USING_GPIO', 'RT_USING_PIN'], None),
+    ('drv_i2c.c', ['BSP_USING_I2C', 'RT_USING_I2C'], ['BSP_USING_I2C0', 'BSP_USING_I2C1']),
+    ('drv_i2s.c', ['BSP_USING_I2S', 'RT_USING_AUDIO'], None),
+    ('drv_jpegcodec.c', 'BSP_USING_JPEG', None),
+    ('drv_pwm.c', ['BSP_USING_PWM', 'RT_USING_PWM', 'BSP_USING_PWM0'], None),
+    ('drv_qspi.c', ['BSP_USING_QSPI', 'RT_USING_QSPI'], ['BSP_USING_QSPI0', 'BSP_USING_QSPI1']),
+    ('drv_rtc.c', ['BSP_USING_RTC', 'RT_USING_RTC'], None),
+    ('drv_scuart.c', ['BSP_USING_SCUART', 'RT_USING_SERIAL'], ['BSP_USING_SCUART0', 'BSP_USING_SCUART1']),
+    ('drv_sdh.c', 'BSP_USING_SDH', ['BSP_USING_EMMC', 'BSP_USING_SDH0', 'BSP_USING_SDH1']),
+    ('drv_timer.c', ['BSP_USING_TIMER', 'RT_USING_CLOCK_TIME'], ['BSP_USING_TIMER0', 'BSP_USING_TIMER1', 'BSP_USING_TIMER2', 'BSP_USING_TIMER3']),
+    ('drv_uart.c', ['BSP_USING_UART', 'RT_USING_SERIAL'], None),
+    ('drv_vpost.c', 'BSP_USING_VPOST', None),
+    ('drv_wdt.c', ['BSP_USING_WDT', 'RT_USING_WDT'], None),
+]
+
+for file_name, depend, any_deps in driver_deps:
+    if GetDepend(depend) and (any_deps is None or any(GetDepend(dep) for dep in any_deps)):
+        src.append(file_name)
+
+group = DefineGroup('Drivers', src, depend = [''], CPPPATH = CPPPATH)
+
+for d in dir_list:
+    path = os.path.join(cwd, d)
+    if os.path.isfile(os.path.join(path, 'SConscript')):
+        objs = objs + SConscript(os.path.join(d, 'SConscript'))
+
+objs += group
+
+Return('objs')

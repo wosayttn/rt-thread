@@ -598,7 +598,11 @@
         "nuvoton/numaker-iot-m487",
         "nuvoton/numaker-pfm-m487",
         "nuvoton/numaker-m5531",
-        "nuvoton/numaker-x-m55m1"
+        "nuvoton/numaker-x-m55m1",
+        "nuvoton/numaker-hmi-n9h30",
+        "nuvoton/numaker-hmi-n9h31",
+        "nuvoton/numaker-iiot-nuc980",
+        "nuvoton/numaker-rtu-nuc980"
       ]
     }
   ]

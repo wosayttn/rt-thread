@@ -1185,28 +1185,34 @@ nuvoton/ma35-rtp:
   gcc: arm-none-eabi-gcc
   mdk5: true
   menuconfig: true
-nuvoton/nk-980iot:
-  .config: true
-  README.md: true
-  gcc: arm-none-eabi-gcc
-  mdk4: true
-  menuconfig: true
-nuvoton/nk-n9h30:
-  .config: true
-  README.md: true
-  gcc: arm-none-eabi-gcc
-  mdk4: true
-  menuconfig: true
-nuvoton/nk-rtu980:
-  .config: true
-  README.md: true
-  gcc: arm-none-eabi-gcc
-  mdk4: true
-  menuconfig: true
 nuvoton/numaker-hmi-ma35d1:
   .config: true
   README.md: true
   gcc: arm-none-eabi-gcc
+  menuconfig: true
+nuvoton/numaker-hmi-n9h30:
+  .config: true
+  README.md: true
+  gcc: arm-none-eabi-gcc
+  mdk4: true
+  menuconfig: true
+nuvoton/numaker-hmi-n9h31:
+  .config: true
+  README.md: true
+  gcc: arm-none-eabi-gcc
+  mdk4: true
+  menuconfig: true
+nuvoton/numaker-iiot-nuc980:
+  .config: true
+  README.md: true
+  gcc: arm-none-eabi-gcc
+  mdk4: true
+  menuconfig: true
+nuvoton/numaker-rtu-nuc980:
+  .config: true
+  README.md: true
+  gcc: arm-none-eabi-gcc
+  mdk4: true
   menuconfig: true
 nuvoton/numaker-iot-m467:
   .config: true

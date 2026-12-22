@@ -62,15 +62,15 @@ static int rt_hw_spinand_init(void)
 {
     if (nu_qspi_bus_attach_device("qspi0", "qspi01", 4, RT_NULL, RT_NULL) != RT_EOK)
     {
-        return -1;
+        return -RT_ERROR;
     }
 
     if (rt_hw_mtd_spinand_register("qspi01") != RT_EOK)
     {
-        return -1;
+        return -RT_ERROR;
     }
 
-    return 0;
+    return RT_EOK;
 }
 
 INIT_COMPONENT_EXPORT(rt_hw_spinand_init);
@@ -89,15 +89,15 @@ static int rt_hw_ili9341_port(void)
 {
     if (rt_hw_lcd_ili9341_spi_init("spi0", RT_NULL) != RT_EOK)
     {
-        return -1;
+        return -RT_ERROR;
     }
 
     if (rt_hw_lcd_ili9341_init() != RT_EOK)
     {
-        return -1;
+        return -RT_ERROR;
     }
 
-    return 0;
+    return RT_EOK;
 }
 INIT_COMPONENT_EXPORT(rt_hw_ili9341_port);
 #endif /* BOARD_USING_LCD_ILI9341 */
@@ -133,7 +133,7 @@ INIT_APP_EXPORT(rt_hw_esp8266_port);
 
 #if defined(BOARD_USING_NAU8822) && defined(NU_PKG_USING_NAU8822)
 #include <acodec_nau8822.h>
-static S_NU_NAU8822_CONFIG sCodecConfig = {
+static S_NU_NAU8822_CONFIG codec_config = {
     .i2c_bus_name = "i2c0",
     .i2s_bus_name = "sound0",
     .pin_phonejack_en = 0,
@@ -142,12 +142,12 @@ static S_NU_NAU8822_CONFIG sCodecConfig = {
 
 static int rt_hw_nau8822_port(void)
 {
-    if (nu_hw_nau8822_init(&sCodecConfig) != RT_EOK)
+    if (nu_hw_nau8822_init(&codec_config) != RT_EOK)
     {
-        return -1;
+        return -RT_ERROR;
     }
 
-    return 0;
+    return RT_EOK;
 }
 INIT_COMPONENT_EXPORT(rt_hw_nau8822_port);
 #endif /* BOARD_USING_NAU8822 */

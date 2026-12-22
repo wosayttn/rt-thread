@@ -602,6 +602,7 @@
         "nuvoton/numaker-hmi-n9h30",
         "nuvoton/numaker-hmi-n9h31",
         "nuvoton/numaker-iiot-nuc980",
+        "nuvoton/numaker-iiot-nuc980g",
         "nuvoton/numaker-rtu-nuc980"
       ]
     }

@@ -22,37 +22,47 @@ static void nu_pin_uart_init(void)
 #endif
 }
 
+#if defined(BSP_USING_EMAC1)
 static void nu_pin_emac_init(void)
 {
     /* EMAC1 */
     outpw(REG_SYS_GPF_MFPL, 0x11111111UL);
     outpw(REG_SYS_GPF_MFPH, (inpw(REG_SYS_GPF_MFPH) & 0xFFFFFF00UL) | 0x00000011UL);
 }
+#endif
 
+#if defined(BSP_USING_QSPI0)
 static void nu_pin_qspi_init(void)
 {
     /* QSPI0: PD[2, 5] */
     outpw(REG_SYS_GPD_MFPL, (inpw(REG_SYS_GPD_MFPL) & 0xFF0000FFUL) | 0x00111100UL);
 }
+#endif
 
+#if defined(BSP_USING_SPI0)
 static void nu_pin_spi_init(void)
 {
     /* SPI0: PC[4, 8] */
     outpw(REG_SYS_GPC_MFPL, (inpw(REG_SYS_GPC_MFPL) & 0xF000FFFFUL) | 0x05560000UL);
     outpw(REG_SYS_GPC_MFPH, (inpw(REG_SYS_GPC_MFPH) & 0xFFFFFFF0UL) | 0x00000005UL);
 }
+#endif
 
+#if defined(BSP_USING_I2C1)
 static void nu_pin_i2c_init(void)
 {
     /* I2C1: PB4, PB6 */
     outpw(REG_SYS_GPB_MFPL, (inpw(REG_SYS_GPB_MFPL) & 0xF0F0FFFFUL) | 0x02020000UL);
 }
+#endif
 
+#if defined(BSP_USING_CAN3)
 static void nu_pin_can_init(void)
 {
     /* CAN3: PA0, PA1 */
     outpw(REG_SYS_GPA_MFPL, (inpw(REG_SYS_GPA_MFPL) & 0xFFFFFF00UL) | 0x00000077UL);
 }
+#endif
 
 void nu_pin_init(void)
 {

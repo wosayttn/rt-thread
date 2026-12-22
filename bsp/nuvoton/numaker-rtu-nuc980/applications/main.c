@@ -56,8 +56,10 @@ int main(void)
     if (s_button_pin >= 0)
     {
         rt_pin_mode(s_button_pin, PIN_MODE_INPUT_PULLUP);
-        rt_pin_attach_irq(s_button_pin, PIN_IRQ_MODE_FALLING, nu_button_cb, &s_button_pin);
-        rt_pin_irq_enable(s_button_pin, PIN_IRQ_ENABLE);
+        if (rt_pin_attach_irq(s_button_pin, PIN_IRQ_MODE_FALLING, nu_button_cb, &s_button_pin) == RT_EOK)
+        {
+            rt_pin_irq_enable(s_button_pin, PIN_IRQ_ENABLE);
+        }
     }
 
     while (counter--)

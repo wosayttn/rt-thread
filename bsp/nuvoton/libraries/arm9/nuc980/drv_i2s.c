@@ -452,7 +452,7 @@ static rt_err_t nu_i2s_configure(struct rt_audio_device *audio, struct rt_audio_
 
         if (bNeedReset)
         {
-            rt_uint32_t actl_rst = inpw(REG_ACTL_RESET);
+            rt_uint32_t actl_rst = inpw(REG_I2S_RESET);
             rt_bool_t play_active = ((actl_rst & I2S_RESET_PLAY_Msk) != 0U) ? RT_TRUE : RT_FALSE;
             rt_bool_t rec_active = ((actl_rst & I2S_RESET_RECORD_Msk) != 0U) ? RT_TRUE : RT_FALSE;
 
@@ -519,12 +519,12 @@ static rt_err_t nu_i2s_start(struct rt_audio_device *audio, int stream)
     psNuI2s = (nu_i2s_t)audio;
     stream_msk = (stream == AUDIO_STREAM_REPLAY) ? I2S_RESET_PLAY_Msk : I2S_RESET_RECORD_Msk;
 
-    if ((inpw(REG_ACTL_RESET) & stream_msk) != 0U)
+    if ((inpw(REG_I2S_RESET) & stream_msk) != 0U)
     {
         nu_i2s_stop(audio, stream);
     }
 
-    if ((inpw(REG_ACTL_RESET) & (I2S_RESET_PLAY_Msk | I2S_RESET_RECORD_Msk)) == 0U)
+    if ((inpw(REG_I2S_RESET) & (I2S_RESET_PLAY_Msk | I2S_RESET_RECORD_Msk)) == 0U)
     {
         if (nu_i2s_dai_setup(psNuI2s, &psNuI2s->config) != RT_EOK)
         {

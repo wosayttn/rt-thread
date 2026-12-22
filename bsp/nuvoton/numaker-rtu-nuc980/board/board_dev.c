@@ -54,7 +54,7 @@ static int test_rs485(int argc, char **argv)
     if (!serial)
     {
         rt_kprintf("Can't find %s. EXIT.\n", NU_UART_DEVNAME);
-        return -1;
+        return -RT_ERROR;
     }
 
     /* Interrupt RX */
@@ -62,7 +62,7 @@ static int test_rs485(int argc, char **argv)
     if (ret != RT_EOK)
     {
         rt_kprintf("Failed to open %s (%d).\n", NU_UART_DEVNAME, ret);
-        return -1;
+        return -RT_ERROR;
     }
 
     /* Nuvoton private command */
@@ -78,10 +78,10 @@ static int test_rs485(int argc, char **argv)
     if (written != str_len)
     {
         rt_kprintf("Write failed (%d/%d).\n", (int)written, str_len);
-        return -1;
+        return -RT_ERROR;
     }
 
-    return 0;
+    return RT_EOK;
 }
 MSH_CMD_EXPORT(test_rs485, test rs485 communication);
 

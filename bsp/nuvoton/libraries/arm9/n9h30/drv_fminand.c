@@ -10,8 +10,9 @@
 #if defined(BSP_USING_FMINAND) && defined(RT_USING_MTD_NAND)
 
 #include "N9H30.h"
+#include "board.h"
 #include "drv_sys.h"
-#include "nu_fminand.h"
+#include "rawnand.h"
 #include <rtdevice.h>
 #include <rthw.h>
 #include <rtthread.h>
@@ -22,22 +23,6 @@
 #define DBG_TAG LOG_TAG
 #include "drv_log.h"
 
-/* Standard ONFI / Raw NAND command opcodes */
-#define FMINAND_CMD_READ0       0x00U
-#define FMINAND_CMD_READSTART   0x30U
-#define FMINAND_CMD_SEQIN       0x80U
-#define FMINAND_CMD_PAGEPROG    0x10U
-#define FMINAND_CMD_ERASE1      0x60U
-#define FMINAND_CMD_ERASE2      0xD0U
-#define FMINAND_CMD_STATUS      0x70U
-#define FMINAND_CMD_READID      0x90U
-#define FMINAND_CMD_PARAM       0xECU
-#define FMINAND_CMD_RESET       0xFFU
-
-#define FMINAND_STATUS_FAIL     0x01U
-#define FMINAND_STATUS_WP       0x80U
-
-/* N9H30 FMI NAND register bit definitions */
 #define FMI_CTL_NAND_EN         0x00000008UL
 #define FMI_DMACTL_EN_RST       0x00000003UL
 #define FMI_DMACTL_SWRST        0x00000002UL
@@ -62,6 +47,7 @@
 #define NANDCTL_ECC_EN          0x00800000UL
 #define NANDCTL_CS_MSK          0x06000000UL
 #define NANDCTL_CS0_ACT         0x04000000UL
+#define NANDCTL_CS_DESELECT     0x06000000UL
 
 #define NANDINTSTS_DMA_IF       0x00000001UL
 #define NANDINTSTS_ECC_FLD_IF   0x00000004UL
@@ -81,15 +67,8 @@
 #define BCH_PARITY_T24          45U
 
 #define FMINAND_TIMEOUT_LOOPS   500000U
-#define ONFI_PARAM_PAGE_LEN     256U
 
 /* Types / Structures --------------------------------------------------------*/
-struct fminand_dev_size_entry
-{
-    rt_uint8_t dev_id;
-    rt_uint32_t size_mb;
-};
-
 struct fminand_bch_field_cfg
 {
     rt_uint32_t field_len;
@@ -99,7 +78,8 @@ struct fminand_bch_field_cfg
 };
 
 /* Static Variables ----------------------------------------------------------*/
-rt_align(32) static rt_uint8_t s_dma_buf[FMINAND_MAX_PAGE_SIZE];
+rt_align(32) static rt_uint8_t s_fmi_dma_buf[RAWNAND_MAX_PAGE_SIZE];
+static struct nu_rawnand_bus s_n9h30_fminand_bus;
 
 static const rt_uint32_t s_bch_algo_reg[5] =
 {
@@ -110,7 +90,6 @@ static const rt_uint32_t s_bch_algo_reg[5] =
     NANDCTL_BCH_T24
 };
 
-/* Total parity bytes per page for {2K, 4K, 8K} x {T4, T8, T12, T15, T24} */
 static const rt_uint32_t s_bch_total_parity[3][5] =
 {
     { 32U,  60U,  92U, 116U,  90U },
@@ -118,24 +97,26 @@ static const rt_uint32_t s_bch_total_parity[3][5] =
     { 128U, 240U, 368U, 464U, 360U }
 };
 
-static const struct fminand_dev_size_entry s_nand_size_table[] =
-{
-    { 0xA1U, 128U  }, { 0xF1U, 128U  }, { 0xB1U, 128U  }, { 0xC1U, 128U  }, { 0xD1U, 128U  },
-    { 0xAAU, 256U  }, { 0xDAU, 256U  }, { 0xBAU, 256U  }, { 0xCAU, 256U  },
-    { 0xACU, 512U  }, { 0xDCU, 512U  }, { 0xBCU, 512U  }, { 0xCCU, 512U  },
-    { 0xA3U, 1024U }, { 0xD3U, 1024U }, { 0xB3U, 1024U }, { 0xC3U, 1024U },
-    { 0xA5U, 2048U }, { 0xD5U, 2048U }, { 0xB5U, 2048U }, { 0xC5U, 2048U }
-};
-
 /* Functions Implementation --------------------------------------------------*/
-static void fminand_select_cs0(void)
+static void fminand_select_cs(struct nu_rawnand_bus *bus, rt_int32_t cs)
 {
-    outpw(REG_NANDCTL, (inpw(REG_NANDCTL) & ~NANDCTL_CS_MSK) | NANDCTL_CS0_ACT);
+    RT_UNUSED(bus);
+
+    if (cs == 0)
+    {
+        outpw(REG_NANDCTL, (inpw(REG_NANDCTL) & ~NANDCTL_CS_MSK) | NANDCTL_CS0_ACT);
+    }
+    else
+    {
+        outpw(REG_NANDCTL, (inpw(REG_NANDCTL) & ~NANDCTL_CS_MSK) | NANDCTL_CS_DESELECT);
+    }
 }
 
-static rt_err_t fminand_wait_ready(void)
+static rt_err_t fminand_wait_ready(struct nu_rawnand_bus *bus)
 {
     rt_uint32_t loops = FMINAND_TIMEOUT_LOOPS;
+
+    RT_UNUSED(bus);
 
     while ((inpw(REG_NANDINTSTS) & NANDINTSTS_RB0_STS) == 0U)
     {
@@ -149,18 +130,26 @@ static rt_err_t fminand_wait_ready(void)
     return RT_EOK;
 }
 
-static rt_err_t fminand_reset_chip(void)
+static void fminand_send_cmd(struct nu_rawnand_bus *bus, rt_uint8_t cmd)
 {
-    fminand_select_cs0();
-    outpw(REG_NANDINTSTS, NANDINTSTS_RB0_IF);
-    outpw(REG_NANDCMD, FMINAND_CMD_RESET);
-    rt_hw_us_delay(5);
-
-    return fminand_wait_ready();
+    RT_UNUSED(bus);
+    outpw(REG_NANDCMD, cmd);
 }
 
-static void fminand_send_addr(rt_int32_t column, rt_int32_t page, rt_bool_t row_3byte)
+static void fminand_send_addr(struct nu_rawnand_bus *bus,
+                              rt_int32_t column,
+                              rt_int32_t page,
+                              rt_bool_t row_addr_3byte)
 {
+    RT_UNUSED(bus);
+
+    if ((column >= 0) && (page < 0) && (column < 0x100))
+    {
+        /* Single-cycle address (e.g., READID 0x00 / 0x20, PARAM 0x00) */
+        outpw(REG_NANDADDR, ((rt_uint32_t)column & 0xFFU) | NANDADDR_ENDADDR);
+        return;
+    }
+
     if (column >= 0)
     {
         outpw(REG_NANDADDR, (rt_uint32_t)column & 0xFFU);
@@ -177,7 +166,7 @@ static void fminand_send_addr(rt_int32_t column, rt_int32_t page, rt_bool_t row_
     if (page >= 0)
     {
         outpw(REG_NANDADDR, (rt_uint32_t)page & 0xFFU);
-        if (row_3byte)
+        if (row_addr_3byte)
         {
             outpw(REG_NANDADDR, ((rt_uint32_t)page >> 8) & 0xFFU);
             outpw(REG_NANDADDR, (((rt_uint32_t)page >> 16) & 0xFFU) | NANDADDR_ENDADDR);
@@ -189,9 +178,11 @@ static void fminand_send_addr(rt_int32_t column, rt_int32_t page, rt_bool_t row_
     }
 }
 
-static void fminand_read_pio(rt_uint8_t *buf, rt_uint32_t len)
+static void fminand_read_buf_pio(struct nu_rawnand_bus *bus, rt_uint8_t *buf, rt_uint32_t len)
 {
     rt_uint32_t i;
+
+    RT_UNUSED(bus);
 
     for (i = 0U; i < len; i++)
     {
@@ -199,108 +190,16 @@ static void fminand_read_pio(rt_uint8_t *buf, rt_uint32_t len)
     }
 }
 
-static void fminand_write_pio(const rt_uint8_t *buf, rt_uint32_t len)
+static void fminand_write_buf_pio(struct nu_rawnand_bus *bus, const rt_uint8_t *buf, rt_uint32_t len)
 {
     rt_uint32_t i;
+
+    RT_UNUSED(bus);
 
     for (i = 0U; i < len; i++)
     {
         outpw(REG_NANDDATA, buf[i]);
     }
-}
-
-static rt_uint8_t fminand_read_status(void)
-{
-    outpw(REG_NANDCMD, FMINAND_CMD_STATUS);
-    return (rt_uint8_t)inpw(REG_NANDDATA);
-}
-
-static rt_uint32_t fminand_get_le32(const rt_uint8_t *p)
-{
-    return (rt_uint32_t)p[0] |
-           ((rt_uint32_t)p[1] << 8) |
-           ((rt_uint32_t)p[2] << 16) |
-           ((rt_uint32_t)p[3] << 24);
-}
-
-static rt_uint16_t fminand_get_le16(const rt_uint8_t *p)
-{
-    return (rt_uint16_t)((rt_uint16_t)p[0] | ((rt_uint16_t)p[1] << 8));
-}
-
-static rt_err_t fminand_try_parse_onfi(nu_fminand_chip_t chip)
-{
-    rt_uint8_t sig[4];
-    rt_uint8_t param[ONFI_PARAM_PAGE_LEN];
-    rt_uint32_t lun_blocks;
-    rt_uint32_t lun_cnt;
-
-    fminand_select_cs0();
-    outpw(REG_NANDCMD, FMINAND_CMD_READID);
-    outpw(REG_NANDADDR, 0x20U | NANDADDR_ENDADDR);
-    fminand_read_pio(sig, sizeof(sig));
-
-    if ((sig[0] != 'O') || (sig[1] != 'N') || (sig[2] != 'F') || (sig[3] != 'I'))
-    {
-        return -RT_ENOSYS;
-    }
-
-    outpw(REG_NANDCMD, FMINAND_CMD_PARAM);
-    outpw(REG_NANDADDR, 0x00U | NANDADDR_ENDADDR);
-    rt_hw_us_delay(10);
-    if (fminand_wait_ready() != RT_EOK)
-    {
-        return -RT_ETIMEOUT;
-    }
-
-    fminand_read_pio(param, sizeof(param));
-    if ((param[0] != 'O') || (param[1] != 'N') || (param[2] != 'F') || (param[3] != 'I'))
-    {
-        return -RT_ERROR;
-    }
-
-    chip->page_size       = fminand_get_le32(&param[80]);
-    chip->oob_size        = fminand_get_le16(&param[84]);
-    chip->pages_per_block = fminand_get_le32(&param[92]);
-    lun_blocks            = fminand_get_le32(&param[96]);
-    lun_cnt               = (param[100] > 0U) ? param[100] : 1U;
-    chip->total_blocks    = lun_blocks * lun_cnt;
-    chip->total_size      = (rt_uint64_t)chip->total_blocks *
-                            (rt_uint64_t)chip->pages_per_block *
-                            (rt_uint64_t)chip->page_size;
-
-    return RT_EOK;
-}
-
-static rt_err_t fminand_parse_ext_id(nu_fminand_chip_t chip)
-{
-    rt_size_t i;
-    rt_uint32_t size_mb = 0U;
-    rt_uint32_t block_size;
-    rt_uint8_t ext = chip->id[3];
-
-    for (i = 0U; i < sizeof(s_nand_size_table) / sizeof(s_nand_size_table[0]); i++)
-    {
-        if (s_nand_size_table[i].dev_id == chip->id[1])
-        {
-            size_mb = s_nand_size_table[i].size_mb;
-            break;
-        }
-    }
-
-    if (size_mb == 0U)
-    {
-        return -RT_ENOSYS;
-    }
-
-    chip->page_size       = 1024U << (ext & 0x03U);
-    chip->oob_size        = (8U << ((ext >> 2) & 0x01U)) * (chip->page_size >> 9);
-    block_size            = (64U * 1024U) << ((ext >> 4) & 0x03U);
-    chip->pages_per_block = block_size / chip->page_size;
-    chip->total_size      = (rt_uint64_t)size_mb << 20;
-    chip->total_blocks    = (rt_uint32_t)(chip->total_size / block_size);
-
-    return RT_EOK;
 }
 
 static rt_int32_t fminand_get_page_size_idx(rt_uint32_t page_size)
@@ -321,7 +220,7 @@ static rt_int32_t fminand_get_page_size_idx(rt_uint32_t page_size)
     return -1;
 }
 
-static void fminand_apply_pwron_overrides(nu_fminand_chip_t chip)
+static void fminand_apply_pwron_overrides(nu_rawnand_chip_t chip)
 {
     rt_uint32_t pwron = inpw(REG_SYS_PWRON);
 
@@ -365,11 +264,13 @@ static void fminand_apply_pwron_overrides(nu_fminand_chip_t chip)
     }
 }
 
-static rt_err_t fminand_configure_bch(nu_fminand_chip_t chip)
+static rt_err_t fminand_configure_bch(struct nu_rawnand_bus *bus, nu_rawnand_chip_t chip)
 {
     rt_int32_t psize_idx;
     rt_uint32_t psize_reg;
     rt_uint32_t ctl;
+
+    RT_UNUSED(bus);
 
     psize_idx = fminand_get_page_size_idx(chip->page_size);
     if (psize_idx < 0)
@@ -388,15 +289,14 @@ static rt_err_t fminand_configure_bch(nu_fminand_chip_t chip)
     }
 
     chip->ecc_bytes = s_bch_total_parity[psize_idx][chip->bch_algo];
-    if (chip->oob_size <= (chip->ecc_bytes + FMINAND_OOB_RSVD_BYTES))
+    if (chip->oob_size <= (chip->ecc_bytes + RAWNAND_OOB_RSVD_BYTES))
     {
         LOG_E("OOB size %u too small for ECC (%u bytes)", chip->oob_size, chip->ecc_bytes);
         return -RT_EINVAL;
     }
 
-    chip->oob_free       = chip->oob_size - chip->ecc_bytes - FMINAND_OOB_RSVD_BYTES;
-    chip->row_addr_3byte = (chip->total_size > (128ULL << 20)) ? RT_TRUE : RT_FALSE;
-    psize_reg            = (rt_uint32_t)(psize_idx + 1) << 16;
+    chip->oob_free = chip->oob_size - chip->ecc_bytes - RAWNAND_OOB_RSVD_BYTES;
+    psize_reg      = (rt_uint32_t)(psize_idx + 1) << 16;
 
     outpw(REG_NANDRACTL, chip->oob_size);
 
@@ -615,7 +515,7 @@ static rt_int32_t fminand_poll_bch_status(rt_uint32_t page_size, rt_uint8_t *dma
     return corrected;
 }
 
-static rt_err_t fminand_prepare_dmac(const struct nu_fminand_chip *chip, rt_bool_t enable_ecc)
+static rt_err_t fminand_prepare_dmac(const struct nu_rawnand_chip *chip, rt_bool_t enable_ecc)
 {
     rt_uint32_t loops = FMINAND_TIMEOUT_LOOPS;
 
@@ -639,7 +539,7 @@ static rt_err_t fminand_prepare_dmac(const struct nu_fminand_chip *chip, rt_bool
 
     outpw(REG_NANDINTSTS, NANDINTSTS_DMA_IF | NANDINTSTS_ECC_FLD_IF | NANDINTSTS_RB0_IF);
     outpw(REG_NANDINTEN, inpw(REG_NANDINTEN) & ~(NANDINTSTS_DMA_IF | NANDINTSTS_ECC_FLD_IF));
-    outpw(REG_FMI_DMASA, (rt_uint32_t)s_dma_buf);
+    outpw(REG_FMI_DMASA, (rt_uint32_t)s_fmi_dma_buf);
     outpw(REG_FMI_DMAINTEN, 0x01U);
     outpw(REG_NANDRACTL, chip->oob_size);
 
@@ -653,7 +553,7 @@ static rt_err_t fminand_prepare_dmac(const struct nu_fminand_chip *chip, rt_bool
         outpw(REG_NANDCTL, inpw(REG_NANDCTL) & ~(NANDCTL_ECC_EN | NANDCTL_ECC_CHK));
     }
 
-    fminand_select_cs0();
+    fminand_select_cs(RT_NULL, 0);
     return RT_EOK;
 }
 
@@ -680,7 +580,7 @@ static rt_err_t fminand_wait_dma_read_ecc(rt_uint32_t page_size)
 
     do
     {
-        rt_int32_t stat = fminand_poll_bch_status(page_size, s_dma_buf);
+        rt_int32_t stat = fminand_poll_bch_status(page_size, s_fmi_dma_buf);
         if (stat < 0)
         {
             fminand_abort_dmac();
@@ -716,7 +616,7 @@ static rt_err_t fminand_wait_dma_done(void)
     return RT_EOK;
 }
 
-static rt_err_t fminand_dma_read(const struct nu_fminand_chip *chip,
+static rt_err_t fminand_dma_read(const struct nu_rawnand_chip *chip,
                                  rt_uint8_t *dst,
                                  rt_uint32_t copy_len,
                                  rt_bool_t enable_ecc)
@@ -730,7 +630,7 @@ static rt_err_t fminand_dma_read(const struct nu_fminand_chip *chip,
     }
 
 #if defined(RT_USING_CACHE)
-    rt_hw_cpu_dcache_ops(RT_HW_CACHE_INVALIDATE, s_dma_buf, (int)chip->page_size);
+    rt_hw_cpu_dcache_ops(RT_HW_CACHE_INVALIDATE, s_fmi_dma_buf, (int)chip->page_size);
 #endif
 
     outpw(REG_NANDCTL, inpw(REG_NANDCTL) | NANDCTL_DREAD);
@@ -744,23 +644,22 @@ static rt_err_t fminand_dma_read(const struct nu_fminand_chip *chip,
     outpw(REG_NANDINTSTS, NANDINTSTS_DMA_IF);
 
 #if defined(RT_USING_CACHE)
-    rt_hw_cpu_dcache_ops(RT_HW_CACHE_INVALIDATE, s_dma_buf, (int)chip->page_size);
+    rt_hw_cpu_dcache_ops(RT_HW_CACHE_INVALIDATE, s_fmi_dma_buf, (int)chip->page_size);
 #endif
     if ((dst != RT_NULL) && (copy_len > 0U))
     {
-        rt_memcpy(dst, s_dma_buf, copy_len);
+        rt_memcpy(dst, s_fmi_dma_buf, copy_len);
     }
 
     return RT_EOK;
 }
 
-static rt_err_t fminand_dma_write(const struct nu_fminand_chip *chip,
+static rt_err_t fminand_dma_write(const struct nu_rawnand_chip *chip,
                                   const rt_uint8_t *src,
                                   rt_uint32_t src_len)
 {
     rt_err_t err;
     rt_uint32_t ra0;
-    rt_uint32_t loops = FMINAND_TIMEOUT_LOOPS;
 
     err = fminand_prepare_dmac(chip, RT_TRUE);
     if (err != RT_EOK)
@@ -770,18 +669,17 @@ static rt_err_t fminand_dma_write(const struct nu_fminand_chip *chip,
 
     if (src_len < chip->page_size)
     {
-        rt_memset(s_dma_buf, 0xFF, chip->page_size);
+        rt_memset(s_fmi_dma_buf, 0xFF, chip->page_size);
     }
     if ((src != RT_NULL) && (src_len > 0U))
     {
-        rt_memcpy(s_dma_buf, src, src_len);
+        rt_memcpy(s_fmi_dma_buf, src, src_len);
     }
 
 #if defined(RT_USING_CACHE)
-    rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, s_dma_buf, (int)chip->page_size);
+    rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, s_fmi_dma_buf, (int)chip->page_size);
 #endif
 
-    /* Clear SMRA bytes 2..3 to mark this page as programmed (non-blank) */
     ra0 = inpw(REG_NANDRA0);
     if ((ra0 & 0xFF000000UL) == 0xFF000000UL)
     {
@@ -794,174 +692,33 @@ static rt_err_t fminand_dma_write(const struct nu_fminand_chip *chip,
     outpw(REG_NANDRA0, ra0);
 
     outpw(REG_NANDCTL, inpw(REG_NANDCTL) | NANDCTL_DWRITE);
-    while ((inpw(REG_NANDINTSTS) & NANDINTSTS_DMA_IF) == 0U)
+    err = fminand_wait_dma_done();
+    if (err != RT_EOK)
     {
-        if (--loops == 0U)
-        {
-            return -RT_ETIMEOUT;
-        }
+        return err;
     }
+
     outpw(REG_NANDINTSTS, NANDINTSTS_DMA_IF);
-
     return RT_EOK;
 }
 
-static rt_err_t fminand_read_oob_raw(const struct nu_fminand_chip *chip,
-                                     rt_uint32_t page,
-                                     rt_uint8_t *oob_buf)
+static rt_err_t fminand_read_page_hwecc(struct nu_rawnand_bus *bus,
+                                        rt_uint32_t page,
+                                        rt_uint8_t *data,
+                                        rt_uint32_t data_len,
+                                        rt_uint8_t *spare,
+                                        rt_uint32_t spare_len)
 {
-    fminand_select_cs0();
-    outpw(REG_NANDCMD, FMINAND_CMD_READ0);
-    fminand_send_addr((rt_int32_t)chip->page_size, (rt_int32_t)page, chip->row_addr_3byte);
-    outpw(REG_NANDCMD, FMINAND_CMD_READSTART);
-
-    if (fminand_wait_ready() != RT_EOK)
-    {
-        return -RT_ETIMEOUT;
-    }
-
-    fminand_read_pio(oob_buf, chip->oob_size);
-    return RT_EOK;
-}
-
-static rt_err_t fminand_write_oob_raw(const struct nu_fminand_chip *chip,
-                                      rt_uint32_t page,
-                                      const rt_uint8_t *oob_buf,
-                                      rt_uint32_t len)
-{
+    const struct nu_rawnand_chip *chip = &bus->chip;
+    rt_uint8_t oob_buf[RAWNAND_MAX_OOB_SIZE];
     rt_err_t err;
-    rt_uint8_t status;
 
-    fminand_select_cs0();
-    outpw(REG_NANDCMD, FMINAND_CMD_SEQIN);
-    fminand_send_addr((rt_int32_t)chip->page_size, (rt_int32_t)page, chip->row_addr_3byte);
-    fminand_write_pio(oob_buf, len);
-    outpw(REG_NANDCMD, FMINAND_CMD_PAGEPROG);
-
-    err = fminand_wait_ready();
-    if (err != RT_EOK)
-    {
-        return err;
-    }
-
-    status = fminand_read_status();
-    if ((status & FMINAND_STATUS_FAIL) != 0U)
-    {
-        return -RT_EIO;
-    }
-
-    return RT_EOK;
-}
-
-static rt_bool_t fminand_is_buf_all_ff(const rt_uint8_t *buf, rt_uint32_t len)
-{
-    rt_uint32_t i;
-
-    for (i = 0U; i < len; i++)
-    {
-        if (buf[i] != 0xFFU)
-        {
-            return RT_FALSE;
-        }
-    }
-
-    return RT_TRUE;
-}
-
-rt_err_t nu_fminand_hw_read_id(rt_uint8_t *id_buf, rt_uint32_t len)
-{
-    if ((id_buf == RT_NULL) || (len == 0U))
+    if (chip->oob_size > RAWNAND_MAX_OOB_SIZE)
     {
         return -RT_EINVAL;
     }
 
-    fminand_select_cs0();
-    outpw(REG_NANDCMD, FMINAND_CMD_READID);
-    outpw(REG_NANDADDR, 0x00U | NANDADDR_ENDADDR);
-    fminand_read_pio(id_buf, len);
-
-    if (((id_buf[0] == 0x00U) || (id_buf[0] == 0xFFU)) &&
-        ((len < 2U) || (id_buf[1] == 0x00U) || (id_buf[1] == 0xFFU)))
-    {
-        return -RT_EIO;
-    }
-
-    return RT_EOK;
-}
-
-rt_err_t nu_fminand_hw_init(nu_fminand_chip_t chip)
-{
-    rt_err_t err;
-    rt_uint32_t loops = FMINAND_TIMEOUT_LOOPS;
-
-    if (chip == RT_NULL)
-    {
-        return -RT_EINVAL;
-    }
-
-    rt_memset(chip, 0, sizeof(*chip));
-
-    nu_sys_ipclk_enable(FMICKEN);
-    nu_sys_ipclk_enable(NANDCKEN);
-
-    outpw(REG_FMI_CTL, FMI_CTL_NAND_EN);
-    outpw(REG_NANDTMCTL, NAND_DEFAULT_TIMING);
-    fminand_select_cs0();
-    outpw(REG_NANDECTL, NANDECTL_WP_DISABLE);
-
-    outpw(REG_NANDCTL, inpw(REG_NANDCTL) | NANDCTL_SWRST);
-    while ((inpw(REG_NANDCTL) & NANDCTL_SWRST) != 0U)
-    {
-        if (--loops == 0U)
-        {
-            return -RT_ETIMEOUT;
-        }
-    }
-
-    err = fminand_reset_chip();
-    if (err != RT_EOK)
-    {
-        return err;
-    }
-
-    err = nu_fminand_hw_read_id(chip->id, FMINAND_ID_LEN);
-    if (err != RT_EOK)
-    {
-        LOG_E("No Raw NAND flash detected on FMI.");
-        return err;
-    }
-
-    err = fminand_try_parse_onfi(chip);
-    if (err != RT_EOK)
-    {
-        err = fminand_parse_ext_id(chip);
-    }
-    if (err != RT_EOK)
-    {
-        LOG_E("Unsupported NAND ID: %02x %02x %02x %02x",
-              chip->id[0], chip->id[1], chip->id[2], chip->id[3]);
-        return err;
-    }
-
-    return fminand_configure_bch(chip);
-}
-
-rt_err_t nu_fminand_hw_read_page(const struct nu_fminand_chip *chip,
-                                 rt_uint32_t page,
-                                 rt_uint8_t *data,
-                                 rt_uint32_t data_len,
-                                 rt_uint8_t *spare,
-                                 rt_uint32_t spare_len)
-{
-    rt_uint8_t oob_buf[FMINAND_MAX_OOB_SIZE];
-    rt_err_t err;
-
-    if ((chip == RT_NULL) || (chip->oob_size > FMINAND_MAX_OOB_SIZE))
-    {
-        return -RT_EINVAL;
-    }
-
-    err = fminand_read_oob_raw(chip, page, oob_buf);
+    err = nu_rawnand_read_oob_raw(bus, page, oob_buf, chip->oob_size);
     if (err != RT_EOK)
     {
         return err;
@@ -969,14 +726,14 @@ rt_err_t nu_fminand_hw_read_page(const struct nu_fminand_chip *chip,
 
     if ((data != RT_NULL) && (data_len > 0U))
     {
-        rt_bool_t use_ecc = !fminand_is_buf_all_ff(oob_buf, chip->oob_size);
+        rt_bool_t use_ecc = !nu_rawnand_is_buf_all_ff(oob_buf, chip->oob_size);
 
         rt_memcpy((void *)REG_NANDRA0, oob_buf, chip->oob_size);
-        outpw(REG_NANDCMD, FMINAND_CMD_READ0);
-        fminand_send_addr(0, (rt_int32_t)page, chip->row_addr_3byte);
-        outpw(REG_NANDCMD, FMINAND_CMD_READSTART);
+        fminand_send_cmd(bus, RAWNAND_CMD_READ0);
+        fminand_send_addr(bus, 0, (rt_int32_t)page, chip->row_addr_3byte);
+        fminand_send_cmd(bus, RAWNAND_CMD_READSTART);
 
-        err = fminand_wait_ready();
+        err = fminand_wait_ready(bus);
         if (err != RT_EOK)
         {
             return err;
@@ -995,7 +752,7 @@ rt_err_t nu_fminand_hw_read_page(const struct nu_fminand_chip *chip,
     {
         if (spare_len <= chip->oob_free)
         {
-            rt_memcpy(spare, &oob_buf[FMINAND_OOB_RSVD_BYTES], spare_len);
+            rt_memcpy(spare, &oob_buf[RAWNAND_OOB_RSVD_BYTES], spare_len);
         }
         else
         {
@@ -1006,19 +763,20 @@ rt_err_t nu_fminand_hw_read_page(const struct nu_fminand_chip *chip,
     return RT_EOK;
 }
 
-rt_err_t nu_fminand_hw_write_page(const struct nu_fminand_chip *chip,
-                                  rt_uint32_t page,
-                                  const rt_uint8_t *data,
-                                  rt_uint32_t data_len,
-                                  const rt_uint8_t *spare,
-                                  rt_uint32_t spare_len)
+static rt_err_t fminand_write_page_hwecc(struct nu_rawnand_bus *bus,
+                                         rt_uint32_t page,
+                                         const rt_uint8_t *data,
+                                         rt_uint32_t data_len,
+                                         const rt_uint8_t *spare,
+                                         rt_uint32_t spare_len)
 {
-    rt_uint8_t oob_buf[FMINAND_MAX_OOB_SIZE];
+    const struct nu_rawnand_chip *chip = &bus->chip;
+    rt_uint8_t oob_buf[RAWNAND_MAX_OOB_SIZE];
     rt_uint32_t non_ecc_len;
-    rt_uint8_t status;
+    rt_uint8_t status = 0U;
     rt_err_t err;
 
-    if ((chip == RT_NULL) || (chip->oob_size > FMINAND_MAX_OOB_SIZE))
+    if (chip->oob_size > RAWNAND_MAX_OOB_SIZE)
     {
         return -RT_EINVAL;
     }
@@ -1030,7 +788,7 @@ rt_err_t nu_fminand_hw_write_page(const struct nu_fminand_chip *chip,
     {
         if (spare_len <= chip->oob_free)
         {
-            rt_memcpy(&oob_buf[FMINAND_OOB_RSVD_BYTES], spare, spare_len);
+            rt_memcpy(&oob_buf[RAWNAND_OOB_RSVD_BYTES], spare, spare_len);
         }
         else
         {
@@ -1041,15 +799,15 @@ rt_err_t nu_fminand_hw_write_page(const struct nu_fminand_chip *chip,
 
     if ((data == RT_NULL) || (data_len == 0U))
     {
-        return fminand_write_oob_raw(chip, page, oob_buf, non_ecc_len);
+        return nu_rawnand_write_oob_raw(bus, page, oob_buf, non_ecc_len);
     }
 
     rt_memset((void *)REG_NANDRA0, 0xFF, chip->oob_size);
     rt_memcpy((void *)REG_NANDRA0, oob_buf, non_ecc_len);
 
-    fminand_select_cs0();
-    outpw(REG_NANDCMD, FMINAND_CMD_SEQIN);
-    fminand_send_addr(0, (rt_int32_t)page, chip->row_addr_3byte);
+    fminand_select_cs(bus, 0);
+    fminand_send_cmd(bus, RAWNAND_CMD_SEQIN);
+    fminand_send_addr(bus, 0, (rt_int32_t)page, chip->row_addr_3byte);
 
     err = fminand_dma_write(chip, data, data_len);
     if (err != RT_EOK)
@@ -1057,135 +815,58 @@ rt_err_t nu_fminand_hw_write_page(const struct nu_fminand_chip *chip,
         return err;
     }
 
-    outpw(REG_NANDCMD, FMINAND_CMD_PAGEPROG);
-    err = fminand_wait_ready();
+    fminand_send_cmd(bus, RAWNAND_CMD_PAGEPROG);
+    err = fminand_wait_ready(bus);
     if (err != RT_EOK)
     {
         return err;
     }
 
-    status = fminand_read_status();
-    if ((status & FMINAND_STATUS_FAIL) != 0U)
-    {
-        return -RT_EIO;
-    }
-
-    return RT_EOK;
+    fminand_send_cmd(bus, RAWNAND_CMD_STATUS);
+    fminand_read_buf_pio(bus, &status, 1U);
+    return ((status & RAWNAND_STATUS_FAIL) != 0U) ? -RT_EIO : RT_EOK;
 }
 
-rt_err_t nu_fminand_hw_write_page_raw(const struct nu_fminand_chip *chip,
-                                      rt_uint32_t page,
-                                      const rt_uint8_t *data,
-                                      rt_uint32_t data_len)
+static const struct nu_rawnand_ops s_n9h30_fminand_ops =
 {
-    rt_uint8_t status;
-    rt_err_t err;
+    .select_cs        = fminand_select_cs,
+    .wait_ready       = fminand_wait_ready,
+    .send_cmd         = fminand_send_cmd,
+    .send_addr        = fminand_send_addr,
+    .read_buf_pio     = fminand_read_buf_pio,
+    .write_buf_pio    = fminand_write_buf_pio,
+    .configure_bch    = fminand_configure_bch,
+    .read_page_hwecc  = fminand_read_page_hwecc,
+    .write_page_hwecc = fminand_write_page_hwecc
+};
 
-    if ((chip == RT_NULL) || (data == RT_NULL) || (data_len == 0U) || (data_len > chip->page_size))
-    {
-        return -RT_EINVAL;
-    }
-
-    fminand_select_cs0();
-    outpw(REG_NANDCMD, FMINAND_CMD_SEQIN);
-    fminand_send_addr(0, (rt_int32_t)page, chip->row_addr_3byte);
-    fminand_write_pio(data, data_len);
-    outpw(REG_NANDCMD, FMINAND_CMD_PAGEPROG);
-
-    err = fminand_wait_ready();
-    if (err != RT_EOK)
-    {
-        return err;
-    }
-
-    status = fminand_read_status();
-    return ((status & FMINAND_STATUS_FAIL) != 0U) ? -RT_EIO : RT_EOK;
-}
-
-rt_err_t nu_fminand_hw_erase_block(const struct nu_fminand_chip *chip, rt_uint32_t block)
+int rt_hw_mtd_fminand_init(void)
 {
-    rt_uint32_t page;
-    rt_uint8_t status;
-    rt_err_t err;
+    rt_uint32_t loops = FMINAND_TIMEOUT_LOOPS;
 
-    if ((chip == RT_NULL) || (block >= chip->total_blocks))
+    nu_sys_ipclk_enable(FMICKEN);
+    nu_sys_ipclk_enable(NANDCKEN);
+
+    outpw(REG_FMI_CTL, FMI_CTL_NAND_EN);
+    outpw(REG_NANDTMCTL, NAND_DEFAULT_TIMING);
+    fminand_select_cs(RT_NULL, 0);
+    outpw(REG_NANDECTL, NANDECTL_WP_DISABLE);
+
+    outpw(REG_NANDCTL, inpw(REG_NANDCTL) | NANDCTL_SWRST);
+    while ((inpw(REG_NANDCTL) & NANDCTL_SWRST) != 0U)
     {
-        return -RT_EINVAL;
-    }
-
-    page = block * chip->pages_per_block;
-
-    fminand_select_cs0();
-    outpw(REG_NANDCMD, FMINAND_CMD_ERASE1);
-    fminand_send_addr(-1, (rt_int32_t)page, chip->row_addr_3byte);
-    outpw(REG_NANDCMD, FMINAND_CMD_ERASE2);
-
-    err = fminand_wait_ready();
-    if (err != RT_EOK)
-    {
-        return err;
-    }
-
-    status = fminand_read_status();
-    if (((status & FMINAND_STATUS_FAIL) != 0U) || ((status & FMINAND_STATUS_WP) == 0U))
-    {
-        return -RT_EIO;
-    }
-
-    return RT_EOK;
-}
-
-rt_bool_t nu_fminand_hw_check_bad(const struct nu_fminand_chip *chip, rt_uint32_t block)
-{
-    rt_uint32_t base_page;
-    rt_uint32_t idx;
-
-    if ((chip == RT_NULL) || (block >= chip->total_blocks))
-    {
-        return RT_TRUE;
-    }
-
-    base_page = block * chip->pages_per_block;
-
-    /* Check factory bad-block marker at OOB byte 0 of page 0 and page 1 */
-    for (idx = 0U; idx < 2U; idx++)
-    {
-        fminand_select_cs0();
-        outpw(REG_NANDCMD, FMINAND_CMD_READ0);
-        fminand_send_addr((rt_int32_t)chip->page_size,
-                          (rt_int32_t)(base_page + idx),
-                          chip->row_addr_3byte);
-        outpw(REG_NANDCMD, FMINAND_CMD_READSTART);
-
-        if (fminand_wait_ready() != RT_EOK)
+        if (--loops == 0U)
         {
-            return RT_TRUE;
-        }
-
-        if (((rt_uint8_t)inpw(REG_NANDDATA)) != 0xFFU)
-        {
-            return RT_TRUE;
+            return -RT_ETIMEOUT;
         }
     }
 
-    return RT_FALSE;
+    s_n9h30_fminand_bus.ops = &s_n9h30_fminand_ops;
+    return (int)nu_rawnand_mtd_register(&s_n9h30_fminand_bus,
+                                        mtd_partitions,
+                                        MTD_FMINAND_PARTITION_NUM,
+                                        "nand");
 }
-
-rt_err_t nu_fminand_hw_mark_badblock(const struct nu_fminand_chip *chip, rt_uint32_t block)
-{
-    rt_uint8_t marker[2] = { 0x00U, 0x00U };
-    rt_uint32_t page;
-
-    if ((chip == RT_NULL) || (block >= chip->total_blocks))
-    {
-        return -RT_EINVAL;
-    }
-
-    /* Best-effort erase before writing non-0xFF factory bad-block marker */
-    (void)nu_fminand_hw_erase_block(chip, block);
-
-    page = block * chip->pages_per_block;
-    return fminand_write_oob_raw(chip, page, marker, sizeof(marker));
-}
+INIT_DEVICE_EXPORT(rt_hw_mtd_fminand_init);
 
 #endif /* defined(BSP_USING_FMINAND) && defined(RT_USING_MTD_NAND) */

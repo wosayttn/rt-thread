@@ -13,4 +13,10 @@ menu "Storages"
         select RT_USING_MTD_NAND
         default n
 
+    config NU_PKG_USING_RAWNAND
+        bool "Raw NAND flash."
+        select RT_USING_MTD_NAND
+        default y if BSP_USING_FMINAND
+        default n
+
 endmenu

@@ -18,6 +18,7 @@ driver_deps = [
     ('drv_emac.c', ['BSP_USING_EMAC', 'RT_USING_LWIP']),
     ('drv_etimer.c', ['BSP_USING_TIMER', 'RT_USING_CLOCK_TIME']),
     ('drv_etimer_capture.c', ['BSP_USING_TIMER_CAPTURE', 'RT_USING_INPUT_CAPTURE']),
+    ('drv_fminand.c', ['BSP_USING_FMINAND', 'RT_USING_MTD_NAND']),
     ('drv_gpio.c', ['BSP_USING_GPIO', 'RT_USING_PIN']),
     ('drv_i2c.c', ['BSP_USING_I2C', 'RT_USING_I2C']),
     ('drv_i2s.c', ['BSP_USING_I2S', 'RT_USING_AUDIO']),

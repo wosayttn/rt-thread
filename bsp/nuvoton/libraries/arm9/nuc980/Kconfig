@@ -213,6 +213,12 @@ if BSP_USING_TMR
 
 endif
 
+config BSP_USING_FMINAND
+    bool "Enable FMI NAND Controller"
+    select RT_USING_MTD_NAND
+    select NU_PKG_USING_RAWNAND
+    default n
+
 menuconfig BSP_USING_UART
     bool "Enable Universal Asynchronous Receiver/Transmitters(UART)"
     select RT_USING_SERIAL

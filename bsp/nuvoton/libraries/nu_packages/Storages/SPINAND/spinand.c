@@ -4,839 +4,1150 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include <rtthread.h>
+/* Includes ------------------------------------------------------------------*/
+#include <rtconfig.h>
 
 #if defined(NU_PKG_USING_SPINAND)
 
-#define LOG_TAG "spinand_flash"
-#define DBG_ENABLE
-#define DBG_SECTION_NAME LOG_TAG
-#define DBG_LEVEL        DBG_INFO
-#define DBG_COLOR
-#include <rtdbg.h>
-
 #include "spinand.h"
+#include <rtthread.h>
 
-const struct nu_spinand_info g_spinandflash_list[] = {
-    /* Winbond */
-    /* Only tested */
+/* Defines / Macros ----------------------------------------------------------*/
+#undef LOG_TAG
+#define LOG_TAG "nu.spinand"
+#define DBG_TAG LOG_TAG
+#include "drv_log.h"
+
+/* Standard SPI-NAND command opcodes */
+#define SPINAND_CMD_RESET         0xFFU
+#define SPINAND_CMD_READ_ID       0x9FU
+#define SPINAND_CMD_GET_FEATURE   0x0FU
+#define SPINAND_CMD_SET_FEATURE   0x1FU
+#define SPINAND_CMD_WRITE_ENABLE  0x06U
+#define SPINAND_CMD_PAGE_READ     0x13U
+#define SPINAND_CMD_READ_NORMAL   0x03U
+#define SPINAND_CMD_QUAD_LOAD     0x32U
+#define SPINAND_CMD_QUAD_RND_LOAD 0x34U
+#define SPINAND_CMD_PROGRAM_EXEC  0x10U
+#define SPINAND_CMD_BLOCK_ERASE   0xD8U
+#define SPINAND_CMD_DIE_SELECT    0xC2U
+
+/* Status register addresses */
+#define SPINAND_REG_PROTECTION 0xA0U
+#define SPINAND_REG_CONFIG     0xB0U
+#define SPINAND_REG_STATUS     0xC0U
+
+/* Status register bitmasks */
+#define SPINAND_CFG_BUF_EN   0x08U
+#define SPINAND_CFG_ECC_EN   0x10U
+#define SPINAND_SR_OIP       0x01U
+#define SPINAND_SR_EFAIL     0x04U
+#define SPINAND_SR_PFAIL     0x08U
+#define SPINAND_SR_ECC_SHIFT 4U
+#define SPINAND_SR_ECC_MASK  0x03U
+
+#define SPINAND_BUSY_TIMEOUT_MS 3000U
+
+/* 2-bit per block RAM bad-block marker cache states */
+#define SPINAND_BBT_UNKNOWN 0x00U
+#define SPINAND_BBT_GOOD    0x01U
+#define SPINAND_BBT_BAD     0x02U
+#define SPINAND_BBT_MASK    0x03U
+
+/* Static Variables ----------------------------------------------------------*/
+static const struct nu_spinand_info s_spinand_flash_list[] = {
+    /* Winbond W25N01GV: 128 MB, 2048+64, 64 ppb, 1024 blocks, 16 B ECC-protected UD1 */
     {
-        0xEFAA21,
-        2048,
-        64,
-        0x6b,
-        0xff,
-        0xff,
-        0xff,
-        0x1,
-        1024,
-        64,
-        0,
-        "Winbond 128MB: 2048+64@64@1024",
-#if defined(RT_USING_DFS_UFFS)
-        { /* For storing Seal-byte at 0x37. Need 15-Bytes */
-          0x04, 0x04, 0x14, 0x04, 0x24, 0x04, 0x34, 0x03, 0xFF, 0x00 },
-        { /* For storing Seal-byte at 0x37 and not report latest ECC part in Spare-3 */
-          0x08, 0x08, 0x18, 0x08, 0x28, 0x08, /*0x38, 0x08,*/ 0xFF, 0x00 }
-#else
-        { 0x04, 0x04, 0x14, 0x04, 0x24, 0x04, 0x34, 0x04, 0xFF, 0x00 },
-        { 0x08, 0x08, 0x18, 0x08, 0x28, 0x08, 0x38, 0x08, 0xFF, 0x00 }
-#endif
+        .jedec_id = 0xEFAA21U,
+        .page_size = 2048U,
+        .oob_size = 64U,
+        .quad_read_cmd = 0x6BU,
+        .read_status_cmd = 0xFFU,
+        .write_status_cmd = 0xFFU,
+        .status_value = 0xFFU,
+        .dummy_bytes = 1U,
+        .blocks_per_die = 1024U,
+        .pages_per_block = 64U,
+        .die_count = 1U,
+        .description = "Winbond W25N01GV 128MB (2048+64@64@1024)",
+        .data_layout = { 0x04U, 0x04U, 0x14U, 0x04U, 0x24U, 0x04U, 0x34U, 0x04U, 0xFFU, 0x00U },
+        .ecc_layout = { 0x08U, 0x08U, 0x18U, 0x08U, 0x28U, 0x08U, 0x38U, 0x08U, 0xFFU, 0x00U },
     },
-
-    { 0xEFBF22, 2048, 64, 0x6b, 0xff, 0xff, 0xff, 0x1, 2048, 64, 0, "Winbond 256MB: 2048+64@64@2048",
-#if defined(RT_USING_DFS_UFFS)
-      { /* For storing Seal-byte at 0x39. Need 15-Bytes */
-        0x08, 0x04, 0x18, 0x04, 0x28, 0x04, 0x38, 0x03, 0xFF, 0x00 },
-      { /* For storing Seal-byte at 0x39 and not report latest ECC part in Spare-3 */
-        0x0C, 0x04, 0x1C, 0x04, 0x2C, 0x04, /*0x3C, 0x04,*/ 0xFF, 0x00 }
-#else
-      { 0x08, 0x04, 0x18, 0x04, 0x28, 0x04, 0x38, 0x04, 0xFF, 0x00 },
-      { 0x0C, 0x04, 0x1C, 0x04, 0x2C, 0x04, 0x3C, 0x04, 0xFF, 0x00 }
-#endif
+    /* Winbond W25M02GV (MCP dual-die): 256 MB, 2048+64, 64 ppb, 2x1024 blocks */
+    {
+        .jedec_id = 0xEFAB21U,
+        .page_size = 2048U,
+        .oob_size = 64U,
+        .quad_read_cmd = 0x6BU,
+        .read_status_cmd = 0xFFU,
+        .write_status_cmd = 0xFFU,
+        .status_value = 0xFFU,
+        .dummy_bytes = 1U,
+        .blocks_per_die = 1024U,
+        .pages_per_block = 64U,
+        .die_count = 2U,
+        .description = "Winbond W25M02GV 256MB MCP (2048+64@64@2x1024)",
+        .data_layout = { 0x04U, 0x04U, 0x14U, 0x04U, 0x24U, 0x04U, 0x34U, 0x04U, 0xFFU, 0x00U },
+        .ecc_layout = { 0x08U, 0x08U, 0x18U, 0x08U, 0x28U, 0x08U, 0x38U, 0x08U, 0xFFU, 0x00U },
     },
-
-    { /* Here, we just only define 64B for spare area, not ECC area. */
-      0xEFBA23,
-      2048,
-      64,
-      0x6b,
-      0x05,
-      0x01,
-      0x02,
-      0x1,
-      4096,
-      64,
-      0,
-      "Winbond 512MB: 2048+128@64@4096",
-#if defined(RT_USING_DFS_UFFS)
-      { /* For storing Seal-byte at 0x39. Need 15-Bytes */
-        0x04, 0x0C, 0x14, 0x0C, 0x24, 0x0C, 0x34, 0x0B, 0xFF, 0x00 },
-      { /* No report latest ECC part in Spare-3 */
-        0xFF, 0x00 }
-#else
-      { 0x04, 0x0C, 0x14, 0x0C, 0x24, 0x0C, 0x34, 0x0C, 0xFF, 0x00 },
-      { 0x40, 0x40, 0xFF, 0x00 }
-#endif
+    /* Winbond W25N02KV: 256 MB, 2048+64, 64 ppb, 2048 blocks, 16 B ECC-protected UD1 */
+    {
+        .jedec_id = 0xEFAA22U,
+        .page_size = 2048U,
+        .oob_size = 64U,
+        .quad_read_cmd = 0x6BU,
+        .read_status_cmd = 0xFFU,
+        .write_status_cmd = 0xFFU,
+        .status_value = 0xFFU,
+        .dummy_bytes = 1U,
+        .blocks_per_die = 2048U,
+        .pages_per_block = 64U,
+        .die_count = 1U,
+        .description = "Winbond W25N02KV 256MB (2048+64@64@2048)",
+        .data_layout = { 0x04U, 0x04U, 0x14U, 0x04U, 0x24U, 0x04U, 0x34U, 0x04U, 0xFFU, 0x00U },
+        .ecc_layout = { 0x08U, 0x08U, 0x18U, 0x08U, 0x28U, 0x08U, 0x38U, 0x08U, 0xFFU, 0x00U },
     },
-
-#if 0
-    { 0xEFAA22, 2048, 64, 0x6b, 0xff, 0xff, 0xff, 0x1, 2048, 64, 0, "Winbond 256MB: 2048+64@64@1024" },
-    { 0xEFAB21, 2048, 64, 0x6b, 0xff, 0xff, 0xff, 0x1, 1024, 64, 1, "Winbond 256MB: 2048+64@64@1024, MCP" },
-
-    /* Not test and supporting yet. */
-    /* MXIC */
-    { 0x00C212, 2048, 64, 0x6b, 0x05, 0x01, 0x40, 0x1, 1024, 64, 0, "MXIC 128MB: 2048+64@64@1024" },
-
-    /* XTX */
-    { 0x0BE20B, 2048, 64, 0x6b, 0xff, 0xff, 0xff, 0x1, 2048, 64, 0, "XTX 256MB: 2048+64@64@2048" },
-    { 0x0BF20B, 2048, 64, 0x6b, 0xff, 0xff, 0xff, 0x1, 2048, 64, 0, "XTX 256MB: 2048+64@64@2048" },
-    { 0x0BE10B, 2048, 64, 0x6b, 0xff, 0xff, 0xff, 0x1, 1024, 64, 0, "XTX 256MB: 2048+64@64@1024" },
-    { 0x0BF10B, 2048, 64, 0x6b, 0xff, 0xff, 0xff, 0x1, 1024, 64, 0, "XTX 256MB: 2048+64@64@1024" },
-
-    /* ATO */
-    { 0x9B129B, 2048, 64, 0x6b, 0x0f, 0x1f, 0x01, 0x1, 1024, 64, 0, "ATO 128MB: 2048+64@64@1024" },
-
-    /* Micro */
-    { 0x2C242C, 2048, 128, 0x6b, 0x0f, 0x1f, 0x01, 0x1, 2048, 64, 0, "Micro 256MB: 2048+128@64@2048" },
-
-    /* GigaDevice */
-    { 0xB148C8, 2048, 128, 0x6b, 0x0f, 0x1f, 0x01, 0x1, 1024, 64, 0, "GD 128MB: 2048+128@64@1024" },
-
-    /* Unknown */
-    { 0x00C8D1, 2048, 128, 0x6b, 0x0f, 0x1f, 0x01, 0x1, 1024, 64, 0, "Unknown 128MB: 2048+128@64@1024" },
-    { 0x00C851, 2048, 128, 0x6b, 0x0f, 0x1f, 0x01, 0x1, 1024, 64, 0, "Unknown 128MB: 2048+128@64@1024" },
-    { 0x98E240, 2048, 128, 0x6b, 0x0f, 0x1f, 0x01, 0x1, 1024, 64, 0, "Unknown 128MB: 2048+128@64@1024" }
-#endif
+    /* Winbond W25N02JW / 0xEFBF22: 256 MB, 2048+64, 64 ppb, 2048 blocks, 16 B ECC-protected UD1 */
+    {
+        .jedec_id = 0xEFBF22U,
+        .page_size = 2048U,
+        .oob_size = 64U,
+        .quad_read_cmd = 0x6BU,
+        .read_status_cmd = 0xFFU,
+        .write_status_cmd = 0xFFU,
+        .status_value = 0xFFU,
+        .dummy_bytes = 1U,
+        .blocks_per_die = 2048U,
+        .pages_per_block = 64U,
+        .die_count = 1U,
+        .description = "Winbond 256MB (2048+64@64@2048)",
+        .data_layout = { 0x08U, 0x04U, 0x18U, 0x04U, 0x28U, 0x04U, 0x38U, 0x04U, 0xFFU, 0x00U },
+        .ecc_layout = { 0x0CU, 0x04U, 0x1CU, 0x04U, 0x2CU, 0x04U, 0x3CU, 0x04U, 0xFFU, 0x00U },
+    },
+    /* Winbond W25N04KV / 0xEFBA23: 512 MB, 2048+64 spare usable, 64 ppb, 4096 blocks, 48 B ECC-protected UD1 */
+    {
+        .jedec_id = 0xEFBA23U,
+        .page_size = 2048U,
+        .oob_size = 64U,
+        .quad_read_cmd = 0x6BU,
+        .read_status_cmd = 0x05U,
+        .write_status_cmd = 0x01U,
+        .status_value = 0x02U,
+        .dummy_bytes = 1U,
+        .blocks_per_die = 4096U,
+        .pages_per_block = 64U,
+        .die_count = 1U,
+        .description = "Winbond 512MB (2048+128@64@4096)",
+        .data_layout = { 0x04U, 0x0CU, 0x14U, 0x0CU, 0x24U, 0x0CU, 0x34U, 0x0CU, 0xFFU, 0x00U },
+        .ecc_layout = { 0x40U, 0x40U, 0xFFU, 0x00U },
+    },
 };
-#define SPINAND_LIST_ELEMENT_NUM (sizeof(g_spinandflash_list) / sizeof(struct nu_spinand_info))
 
-/*
-========================================================
-For 0xEFAA21 description:
+#define SPINAND_LIST_ELEMENT_NUM (sizeof(s_spinand_flash_list) / sizeof(s_spinand_flash_list[0]))
 
-Data Area(2048-Byte)
------------------------------
-|Sect-0|Sect-1|Sect-2|Sect-3|
-|(512B)|(512B)|(512B)|(512B)|
------------------------------
+/* Static Function Prototypes ------------------------------------------------*/
+static const struct nu_spinand_ops s_spinand_ops_wb;
 
-         Spare Area(64-Byte)
-         ---------------------------------
-         |Spare-0|Spare-1|Spare-2|Spare-3|
-         | (16B) | (16B) | (16B) | (16B) |
-         ---------------------------------
-
- ----------------- Spare-0 -------------------
-/                                             \
--------------------------------------------------
-| BBM | UD2 |   UD1   |  ECC Sect-0 | ECC Spare |
-| 0 1 | 2 3 | 4 5 6 7 | 8 9 A B C D | E F       |
--------------------------------------------------
-|  NO ECC   |   ECC PROTECTED       |  ECC 4-D  |
-
-BBM: Bad block marker.
-UD1: User Data 1.
-UD2: User Data 2.
-ECC Sect-n: ECC for sector-n.
-ECC Spare: ECC for spare 4-D.
-
- ---------------- Spare-1 -------------------
-/                                            \
------------------------------------------------
-|   UD2   |   UD1   |  ECC Sect-1 | ECC Spare |
-| 0 1 2 3 | 4 5 6 7 | 8 9 A B C D | E F       |
------------------------------------------------
-|  NO ECC |   ECC PROTECTED       | ECC 14-1D |
-
- ---------------- Spare-2 -------------------
-/                                            \
------------------------------------------------
-|   UD2   |   UD1   |  ECC Sect-2 | ECC Spare |
-| 0 1 2 3 | 4 5 6 7 | 8 9 A B C D | E F       |
------------------------------------------------
-|  NO ECC |   ECC PROTECTED       | ECC 24-2D |
-
- ---------------- Spare-3 -------------------
-/                                            \
------------------------------------------------
-|   UD2   |   UD1   |  ECC Sect-3 | ECC Spare |
-| 0 1 2 3 | 4 5 6 7 | 8 9 A B C D | E F       |
------------------------------------------------
-|  NO ECC |   ECC PROTECTED       | ECC 34-3D |
-
-========================================================
-
-========================================================
-For 0xEFBF22 description:
-
-Data Area(2048-Byte)
------------------------------
-|Sect-0|Sect-1|Sect-2|Sect-3|
-|(512B)|(512B)|(512B)|(512B)|
------------------------------
-
-         Spare Area(64-Byte)
-         ---------------------------------
-         |Spare-0|Spare-1|Spare-2|Spare-3|
-         | (16B) | (16B) | (16B) | (16B) |
-         ---------------------------------
-
- ----------------- Spare-0 -------------------
-/                                             \
------------------------------------------
-| BBM |     UD2     |   UD1   | ECC UD1 |
-| 0 1 | 2 3 4 5 6 7 | 8 9 A B | C D E F |
------------------------------------------
-|       NO ECC      |   ECC PROTECTED   |
-
-BBM: Bad block marker.
-UD1: User Data 1.
-UD2: User Data 2.
-ECC UD1: ECC for UD1.
-
- ---------------- Spare-1 -------------------
-/                                            \
----------------------------------------
-|       UD2       |   UD1   | ECC UD1 |
-| 0 1 2 3 4 5 6 7 | 8 9 A B | C D E F |
----------------------------------------
-|      NO ECC     |   ECC PROTECTED   |
-
- ---------------- Spare-2 -------------------
-/                                            \
----------------------------------------
-|       UD2       |   UD1   | ECC UD1 |
-| 0 1 2 3 4 5 6 7 | 8 9 A B | C D E F |
----------------------------------------
-|      NO ECC     |   ECC PROTECTED   |
-
- ---------------- Spare-3 -------------------
-/                                            \
----------------------------------------
-|       UD2       |   UD1   | ECC UD1 |
-| 0 1 2 3 4 5 6 7 | 8 9 A B | C D E F |
----------------------------------------
-|      NO ECC     |   ECC PROTECTED   |
-
-========================================================
-*/
-
-rt_uint8_t spinand_flash_data_layout[SPINAND_SPARE_LAYOUT_SIZE];
-rt_uint8_t spinand_flash_ecc_layout[SPINAND_SPARE_LAYOUT_SIZE];
-
-static rt_err_t spinand_info_read(struct rt_qspi_device *qspi);
-
-static rt_err_t spinand_die_select(struct rt_qspi_device *qspi, uint8_t select_die)
+/* Functions Implementation --------------------------------------------------*/
+rt_uint16_t nu_spinand_oob_free_size(const struct nu_spinand_info *info)
 {
-    uint8_t au8Cmd[2] = { 0xC2, 0x0 };
-    au8Cmd[1] = select_die;
+    rt_uint32_t idx;
+    rt_uint16_t total = 0U;
 
-    return nu_qspi_send(qspi, &au8Cmd[0], sizeof(au8Cmd));
+    if (info == RT_NULL)
+    {
+        return 0U;
+    }
+
+    for (idx = 0U; (idx + 1U) < SPINAND_SPARE_LAYOUT_SIZE; idx += 2U)
+    {
+        rt_uint8_t offs = info->data_layout[idx];
+        rt_uint8_t len = info->data_layout[idx + 1U];
+
+        if ((offs == 0xFFU) || (len == 0U))
+        {
+            break;
+        }
+        if (((rt_uint32_t)offs + (rt_uint32_t)len) <= info->oob_size)
+        {
+            total = (rt_uint16_t)(total + len);
+        }
+    }
+
+    return total;
 }
 
-static uint8_t spinand_isbusy(struct rt_qspi_device *qspi)
+void nu_spinand_oob_pack(const struct nu_spinand_info *info,
+                         rt_uint8_t *raw_oob,
+                         const rt_uint8_t *user_oob,
+                         rt_uint32_t user_len)
 {
-#define BUSY_CKECKING_TIMEOUT_MS 3000
-    volatile uint8_t SR = 0xFF;
-    rt_err_t result;
-    uint8_t au8Cmd[2] = { 0x0F, 0xC0 };
+    rt_uint32_t idx;
+    rt_uint32_t copied = 0U;
 
-    uint32_t u32CheckingDuration = rt_tick_from_millisecond(BUSY_CKECKING_TIMEOUT_MS);
-    uint32_t u32Start = rt_tick_get();
+    if ((info == RT_NULL) || (raw_oob == RT_NULL))
+    {
+        return;
+    }
+
+    /* Pre-fill with 0xFF so BBM (bytes 0..1) and HW-ECC slots are never disturbed */
+    rt_memset(raw_oob, 0xFF, info->oob_size);
+
+    if ((user_oob == RT_NULL) || (user_len == 0U))
+    {
+        return;
+    }
+
+    for (idx = 0U; ((idx + 1U) < SPINAND_SPARE_LAYOUT_SIZE) && (copied < user_len); idx += 2U)
+    {
+        rt_uint8_t offs = info->data_layout[idx];
+        rt_uint8_t len = info->data_layout[idx + 1U];
+        rt_uint32_t chunk;
+
+        if ((offs == 0xFFU) || (len == 0U))
+        {
+            break;
+        }
+        if (((rt_uint32_t)offs + (rt_uint32_t)len) > info->oob_size)
+        {
+            break;
+        }
+
+        chunk = user_len - copied;
+        if (chunk > len)
+        {
+            chunk = len;
+        }
+
+        rt_memcpy(&raw_oob[offs], &user_oob[copied], chunk);
+        copied += chunk;
+    }
+}
+
+void nu_spinand_oob_unpack(const struct nu_spinand_info *info,
+                           const rt_uint8_t *raw_oob,
+                           rt_uint8_t *user_oob,
+                           rt_uint32_t user_len)
+{
+    rt_uint32_t idx;
+    rt_uint32_t copied = 0U;
+
+    if ((info == RT_NULL) || (raw_oob == RT_NULL) || (user_oob == RT_NULL) || (user_len == 0U))
+    {
+        return;
+    }
+
+    rt_memset(user_oob, 0xFF, user_len);
+
+    for (idx = 0U; ((idx + 1U) < SPINAND_SPARE_LAYOUT_SIZE) && (copied < user_len); idx += 2U)
+    {
+        rt_uint8_t offs = info->data_layout[idx];
+        rt_uint8_t len = info->data_layout[idx + 1U];
+        rt_uint32_t chunk;
+
+        if ((offs == 0xFFU) || (len == 0U))
+        {
+            break;
+        }
+        if (((rt_uint32_t)offs + (rt_uint32_t)len) > info->oob_size)
+        {
+            break;
+        }
+
+        chunk = user_len - copied;
+        if (chunk > len)
+        {
+            chunk = len;
+        }
+
+        rt_memcpy(&user_oob[copied], &raw_oob[offs], chunk);
+        copied += chunk;
+    }
+}
+
+static rt_err_t spinand_get_feature(struct rt_qspi_device *qspi, rt_uint8_t reg_addr, rt_uint8_t *val)
+{
+    rt_uint8_t cmd[2] = { SPINAND_CMD_GET_FEATURE, reg_addr };
+
+    if ((qspi == RT_NULL) || (val == RT_NULL))
+    {
+        return -RT_EINVAL;
+    }
+
+    return nu_qspi_send_then_recv(qspi, cmd, sizeof(cmd), val, 1U);
+}
+
+static rt_err_t spinand_wait_ready(struct rt_qspi_device *qspi, rt_uint8_t *out_sr)
+{
+    rt_tick_t start = rt_tick_get();
+    rt_tick_t timeout = rt_tick_from_millisecond(SPINAND_BUSY_TIMEOUT_MS);
+    rt_uint8_t sr = 0xFFU;
+    rt_err_t ret;
 
     do
     {
-        result = nu_qspi_send_then_recv(qspi, &au8Cmd[0], sizeof(au8Cmd), (void *)&SR, 1);
-        if (result != RT_EOK)
+        ret = spinand_get_feature(qspi, SPINAND_REG_STATUS, &sr);
+        if (ret != RT_EOK)
         {
-            goto timeout_spinand_isbusy;
+            return -RT_EIO;
         }
 
-        if ((rt_tick_get() - u32Start) >= u32CheckingDuration)
+        if ((sr & SPINAND_SR_OIP) == 0U)
         {
-            goto timeout_spinand_isbusy;
+            if (out_sr != RT_NULL)
+            {
+                *out_sr = sr;
+            }
+            return RT_EOK;
         }
+    } while ((rt_tick_get() - start) < timeout);
 
-    } while ((SR & 0x1) != 0x00);
-
-    return 0;
-
-timeout_spinand_isbusy:
-
-    LOG_E("Error: spinand timeout.");
-
-    return 1;
+    LOG_E("SPI-NAND wait ready timeout (SR=0x%02X).", sr);
+    return -RT_ETIMEOUT;
 }
 
-static rt_err_t spinand_program_dataload(
-    struct rt_qspi_device *qspi,
-    uint8_t u8AddrH,
-    uint8_t u8AddrL,
-    uint8_t *pu8DataBuff,
-    uint32_t u32DataCount,
-    uint8_t *pu8SpareBuff,
-    uint32_t u32SpareCount)
+static rt_err_t spinand_set_feature(struct rt_qspi_device *qspi, rt_uint8_t reg_addr, rt_uint8_t val)
 {
-    uint8_t u8WECmd = 0x06;
-    rt_err_t result = RT_EOK;
+    rt_uint8_t cmd[3] = { SPINAND_CMD_SET_FEATURE, reg_addr, val };
+    rt_err_t ret;
 
-    struct rt_qspi_message qspi_messages[2] = { 0 };
-
-    /* 1-bit mode */
-    qspi_messages[0].instruction.content = 0x32;
-    qspi_messages[0].instruction.qspi_lines = 1;
-
-    qspi_messages[0].address.content = (u8AddrH << 8) | (u8AddrL);
-    qspi_messages[0].address.size = 2 * 8;
-    qspi_messages[0].address.qspi_lines = 1;
-
-    /* 4-bit mode */
-    qspi_messages[0].qspi_data_lines = 4;
-    qspi_messages[0].parent.cs_take = 1;
-    qspi_messages[0].parent.cs_release = 0;
-    qspi_messages[0].parent.send_buf = pu8DataBuff;
-    qspi_messages[0].parent.length = u32DataCount;
-    qspi_messages[0].parent.next = &qspi_messages[1].parent;
-
-    qspi_messages[1].qspi_data_lines = 4;
-    qspi_messages[1].parent.cs_take = 0;
-    qspi_messages[1].parent.cs_release = 1;
-    qspi_messages[1].parent.send_buf = pu8SpareBuff;
-    qspi_messages[1].parent.length = u32SpareCount;
-
-    if ((result = nu_qspi_send(qspi, &u8WECmd, sizeof(u8WECmd))) != RT_EOK)
+    if (qspi == RT_NULL)
     {
-        goto exit_spinand_program_dataload;
+        return -RT_EINVAL;
     }
 
-    result = nu_qspi_transfer_message(qspi, (struct rt_qspi_message *)&qspi_messages[0]);
+    ret = nu_qspi_send(qspi, cmd, sizeof(cmd));
+    if (ret != RT_EOK)
+    {
+        return ret;
+    }
 
-exit_spinand_program_dataload:
-
-    return result;
+    return spinand_wait_ready(qspi, RT_NULL);
 }
 
-static uint8_t spinand_status_register_read(struct rt_qspi_device *qspi, uint8_t u8SRSel)
+static rt_err_t spinand_write_enable(struct rt_qspi_device *qspi)
 {
-    uint8_t u8SR = 0;
-    uint8_t au8Cmd[2];
+    rt_uint8_t cmd = SPINAND_CMD_WRITE_ENABLE;
 
-    switch (u8SRSel)
-    {
-    case 0x01:
-        au8Cmd[0] = 0x05;
-        au8Cmd[1] = 0xA0;
-        break;
-
-    case 0x02:
-        au8Cmd[0] = 0x0F;
-        au8Cmd[1] = 0xB0;
-        break;
-
-    case 0x03:
-        au8Cmd[0] = 0x05;
-        au8Cmd[1] = 0xC0;
-        break;
-
-    default:
-        RT_ASSERT(0);
-        break;
-    }
-
-    if (nu_qspi_send_then_recv(qspi, &au8Cmd[0], sizeof(au8Cmd), &u8SR, 1) != RT_EOK)
-    {
-        RT_ASSERT(0);
-    }
-
-    return u8SR;
+    return nu_qspi_send(qspi, &cmd, 1U);
 }
 
-static rt_err_t spinand_status_register_write(struct rt_qspi_device *qspi, uint8_t u8SRSel, uint8_t u8Value)
+static rt_err_t spinand_wb_die_select(nu_spinand_bus_t bus, rt_uint8_t die_id)
 {
-    rt_err_t result = RT_EOK;
-    uint8_t au8Cmd[3];
+    rt_uint8_t cmd[2] = { SPINAND_CMD_DIE_SELECT, die_id };
+    rt_err_t ret;
 
-    switch (u8SRSel)
+    if ((bus == RT_NULL) || (bus->qspi_device == RT_NULL))
     {
-    case 0x01:
-        au8Cmd[0] = 0x01;
-        au8Cmd[1] = 0xA0;
-        break;
-
-    case 0x02:
-        au8Cmd[0] = 0x01;
-        au8Cmd[1] = 0xB0;
-        break;
-
-    case 0x03:
-        au8Cmd[0] = 0x01;
-        au8Cmd[1] = 0xC0;
-        break;
-
-    default:
-        result = -RT_EINVAL;
-        goto exit_spinand_status_register_write;
+        return -RT_EINVAL;
     }
 
-    au8Cmd[2] = u8Value;
-
-    if ((result = nu_qspi_send(qspi, &au8Cmd[0], sizeof(au8Cmd))) != RT_EOK)
+    if (bus->info.die_count <= 1U)
     {
-        goto exit_spinand_status_register_write;
+        return RT_EOK;
     }
 
-    if (spinand_isbusy(qspi))
+    if (bus->active_die == die_id)
     {
-        result = -RT_EIO;
-        goto exit_spinand_status_register_write;
+        return RT_EOK;
     }
 
-exit_spinand_status_register_write:
+    ret = nu_qspi_send(bus->qspi_device, cmd, sizeof(cmd));
+    if (ret == RT_EOK)
+    {
+        bus->active_die = die_id;
+    }
 
-    return result;
+    return ret;
 }
 
-static rt_err_t spinand_program_execute(struct rt_qspi_device *qspi, uint8_t u8Addr2, uint8_t u8Addr1, uint8_t u8Addr0)
+static rt_err_t spinand_select_die_for_page(nu_spinand_bus_t bus, rt_uint32_t page, rt_uint32_t *die_page)
 {
-    rt_err_t result;
-    uint8_t au8Cmd[4], u8SR;
+    rt_uint32_t pages_per_die;
+    rt_uint8_t target_die;
 
-    au8Cmd[0] = 0x10;
-    au8Cmd[1] = u8Addr2;
-    au8Cmd[2] = u8Addr1;
-    au8Cmd[3] = u8Addr0;
-
-    if ((result = nu_qspi_send(qspi, &au8Cmd, sizeof(au8Cmd))) != RT_EOK)
+    if ((bus == RT_NULL) || (die_page == RT_NULL))
     {
-        goto exit_spinand_program_execute;
+        return -RT_EINVAL;
     }
 
-    if (spinand_isbusy(qspi))
+    if (bus->info.die_count <= 1U)
     {
-        result = -RT_MTD_EIO;
-        goto exit_spinand_program_execute;
+        *die_page = page;
+        return RT_EOK;
     }
 
-    u8SR = (spinand_status_register_read(SPINAND_FLASH_QSPI, 3) & 0x0C) >> 2;
-    if (u8SR == 1)
+    pages_per_die = bus->info.blocks_per_die * bus->info.pages_per_block;
+    target_die = (rt_uint8_t)(page / pages_per_die);
+    if (target_die >= bus->info.die_count)
     {
-        result = -RT_MTD_EIO;
-        LOG_E("Error write status!");
+        return -RT_EINVAL;
     }
 
-exit_spinand_program_execute:
-
-    return result;
+    *die_page = page % pages_per_die;
+    return bus->ops->die_select(bus, target_die);
 }
 
-static rt_err_t spinand_normal_read(struct rt_qspi_device *qspi, uint8_t u8AddrH, uint8_t u8AddrL, uint8_t *pu8Buff, uint32_t u32Count)
+static rt_err_t spinand_wb_program_dataload(nu_spinand_bus_t bus,
+                                            rt_uint16_t col_addr,
+                                            const rt_uint8_t *data_buf,
+                                            rt_uint32_t data_len,
+                                            const rt_uint8_t *spare_buf,
+                                            rt_uint32_t spare_len)
 {
-    uint8_t au8Cmd[4];
+    struct rt_qspi_message msgs[2];
+    rt_err_t ret;
 
-    au8Cmd[0] = 0x03;
-    au8Cmd[1] = u8AddrH;
-    au8Cmd[2] = u8AddrL;
-    au8Cmd[3] = 0x00;
-
-    return nu_qspi_send_then_recv(qspi, &au8Cmd[0], sizeof(au8Cmd), pu8Buff, u32Count);
-}
-
-static rt_err_t spinand_protect_set(struct rt_qspi_device *qspi, uint8_t u8Protect)
-{
-    /* Read status register 1 */
-    uint8_t u8SR = spinand_status_register_read(qspi, 1);
-
-    if (u8Protect)
+    if ((bus == RT_NULL) || (bus->qspi_device == RT_NULL))
     {
-        /* protect */
-        u8SR |= 0x7C;
+        return -RT_EINVAL;
+    }
+
+    ret = spinand_write_enable(bus->qspi_device);
+    if (ret != RT_EOK)
+    {
+        return ret;
+    }
+
+    rt_memset(msgs, 0, sizeof(msgs));
+
+    msgs[0].instruction.content = SPINAND_CMD_QUAD_LOAD;
+    msgs[0].instruction.qspi_lines = 1;
+    msgs[0].address.content = col_addr;
+    msgs[0].address.size = 16;
+    msgs[0].address.qspi_lines = 1;
+    msgs[0].qspi_data_lines = 4;
+    msgs[0].parent.cs_take = 1;
+
+    if ((data_buf != RT_NULL) && (data_len > 0U))
+    {
+        msgs[0].parent.send_buf = data_buf;
+        msgs[0].parent.length = data_len;
+
+        if ((spare_buf != RT_NULL) && (spare_len > 0U))
+        {
+            msgs[0].parent.cs_release = 0;
+            msgs[0].parent.next = &msgs[1].parent;
+
+            msgs[1].qspi_data_lines = 4;
+            msgs[1].parent.cs_take = 0;
+            msgs[1].parent.cs_release = 1;
+            msgs[1].parent.send_buf = spare_buf;
+            msgs[1].parent.length = spare_len;
+        }
+        else
+        {
+            msgs[0].parent.cs_release = 1;
+            msgs[0].parent.next = RT_NULL;
+        }
+    }
+    else if ((spare_buf != RT_NULL) && (spare_len > 0U))
+    {
+        msgs[0].parent.send_buf = spare_buf;
+        msgs[0].parent.length = spare_len;
+        msgs[0].parent.cs_release = 1;
+        msgs[0].parent.next = RT_NULL;
     }
     else
     {
-        /* unprotect */
-        u8SR &= 0x83;
+        return -RT_EINVAL;
     }
 
-    return spinand_status_register_write(qspi, 1, u8SR);
+    return nu_qspi_transfer_message(bus->qspi_device, &msgs[0]);
 }
 
-static uint8_t spinand_program_erase_isfail(struct rt_qspi_device *qspi)
+static rt_err_t spinand_wb_program_random_dataload(nu_spinand_bus_t bus,
+                                                   rt_uint16_t col_addr,
+                                                   const rt_uint8_t *buf,
+                                                   rt_uint32_t len)
 {
-    /* Read status register 3 */
-    uint8_t u8SR = spinand_status_register_read(qspi, 3);
-    return (u8SR & 0x0C) >> 2; /* Check P-Fail, E-Fail bit */
+    struct rt_qspi_message msg;
+
+    if ((bus == RT_NULL) || (bus->qspi_device == RT_NULL) || (buf == RT_NULL) || (len == 0U))
+    {
+        return -RT_EINVAL;
+    }
+
+    rt_memset(&msg, 0, sizeof(msg));
+
+    msg.instruction.content = SPINAND_CMD_QUAD_RND_LOAD;
+    msg.instruction.qspi_lines = 1;
+    msg.address.content = col_addr;
+    msg.address.size = 16;
+    msg.address.qspi_lines = 1;
+    msg.qspi_data_lines = 4;
+    msg.parent.cs_take = 1;
+    msg.parent.cs_release = 1;
+    msg.parent.send_buf = buf;
+    msg.parent.length = len;
+    msg.parent.next = RT_NULL;
+
+    return nu_qspi_transfer_message(bus->qspi_device, &msg);
 }
 
-static uint8_t spinand_hwecc_status_get(struct rt_qspi_device *qspi)
+static rt_err_t spinand_wb_program_execute(nu_spinand_bus_t bus, rt_uint32_t page_addr)
 {
-    /* Read status register 3 */
-    uint8_t u8SR = spinand_status_register_read(qspi, 3);
-    return (u8SR & 0x30) >> 4; /* ECC-1, ECC0 bit */
+    rt_uint8_t cmd[4];
+    rt_uint8_t sr = 0U;
+    rt_err_t ret;
+
+    cmd[0] = SPINAND_CMD_PROGRAM_EXEC;
+    cmd[1] = (rt_uint8_t)((page_addr >> 16) & 0xFFU);
+    cmd[2] = (rt_uint8_t)((page_addr >> 8) & 0xFFU);
+    cmd[3] = (rt_uint8_t)(page_addr & 0xFFU);
+
+    ret = nu_qspi_send(bus->qspi_device, cmd, sizeof(cmd));
+    if (ret != RT_EOK)
+    {
+        return ret;
+    }
+
+    ret = spinand_wait_ready(bus->qspi_device, &sr);
+    if (ret != RT_EOK)
+    {
+        return -RT_MTD_EIO;
+    }
+
+    if ((sr & SPINAND_SR_PFAIL) != 0U)
+    {
+        LOG_E("SPI-NAND program fail at page %u (SR=0x%02X).", page_addr, sr);
+        return -RT_MTD_EIO;
+    }
+
+    return RT_EOK;
 }
 
-static rt_err_t spinand_hwecc_set(struct rt_qspi_device *qspi, uint8_t u8Enable)
+static rt_err_t spinand_wb_read_dataload(nu_spinand_bus_t bus, rt_uint32_t page_addr)
 {
-    uint8_t u8SR = spinand_status_register_read(qspi, 2); // Read status register 2
+    rt_uint8_t cmd[4];
+    rt_uint8_t sr = 0U;
+    rt_uint8_t ecc_status;
+    rt_err_t ret;
 
-    if (u8Enable)
+    cmd[0] = SPINAND_CMD_PAGE_READ;
+    cmd[1] = (rt_uint8_t)((page_addr >> 16) & 0xFFU);
+    cmd[2] = (rt_uint8_t)((page_addr >> 8) & 0xFFU);
+    cmd[3] = (rt_uint8_t)(page_addr & 0xFFU);
+
+    ret = nu_qspi_send(bus->qspi_device, cmd, sizeof(cmd));
+    if (ret != RT_EOK)
     {
-        u8SR |= 0x10; // Enable ECC-E bit
-    }
-    else
-    {
-        u8SR &= 0xEF; // Disable ECC-E bit
+        return -RT_MTD_EIO;
     }
 
-    return spinand_status_register_write(qspi, 2, u8SR);
+    ret = spinand_wait_ready(bus->qspi_device, &sr);
+    if (ret != RT_EOK)
+    {
+        return -RT_MTD_EIO;
+    }
+
+    ecc_status = (rt_uint8_t)((sr >> SPINAND_SR_ECC_SHIFT) & SPINAND_SR_ECC_MASK);
+    if (ecc_status == 0x00U)
+    {
+        return RT_EOK;
+    }
+    if (ecc_status == 0x01U)
+    {
+        return -RT_MTD_EECC_CORRECT;
+    }
+
+    LOG_E("SPI-NAND uncorrectable ECC error at page %u (ECC=0x%x).", page_addr, ecc_status);
+    return -RT_MTD_EECC;
 }
 
-static uint8_t spinand_hwecc_get(struct rt_qspi_device *qspi)
+static rt_err_t spinand_wb_read_quadoutput(nu_spinand_bus_t bus,
+                                           rt_uint16_t col_addr,
+                                           rt_uint8_t *buf,
+                                           rt_uint32_t len)
 {
-    /* Read status register 2 */
-    uint8_t u8SR = spinand_status_register_read(qspi, 2);
-    return (u8SR & 0x10) >> 4;
+    struct rt_qspi_message msg;
+
+    if ((bus == RT_NULL) || (bus->qspi_device == RT_NULL) || (buf == RT_NULL) || (len == 0U))
+    {
+        return -RT_EINVAL;
+    }
+
+    rt_memset(&msg, 0, sizeof(msg));
+
+    msg.instruction.content = bus->info.quad_read_cmd;
+    msg.instruction.qspi_lines = 1;
+    msg.address.content = col_addr;
+    msg.address.size = 16;
+    msg.address.qspi_lines = 1;
+    msg.dummy_cycles = (rt_uint32_t)bus->info.dummy_bytes * 8U;
+    msg.qspi_data_lines = 4;
+    msg.parent.cs_take = 1;
+    msg.parent.cs_release = 1;
+    msg.parent.recv_buf = buf;
+    msg.parent.length = len;
+    msg.parent.next = RT_NULL;
+
+    return nu_qspi_transfer_message(bus->qspi_device, &msg);
 }
 
-static rt_err_t spinand_read_dataload(struct rt_qspi_device *qspi, uint8_t u8Addr2, uint8_t u8Addr1, uint8_t u8Addr0)
+static rt_err_t spinand_wb_read_normal(nu_spinand_bus_t bus,
+                                       rt_uint16_t col_addr,
+                                       rt_uint8_t *buf,
+                                       rt_uint32_t len)
 {
-    rt_err_t result = RT_EOK;
-    uint8_t au8Cmd[4];
-    uint8_t u8SR;
+    rt_uint8_t cmd[4];
 
-    au8Cmd[0] = 0x13;
-    au8Cmd[1] = u8Addr2;
-    au8Cmd[2] = u8Addr1;
-    au8Cmd[3] = u8Addr0;
-
-    if ((result = nu_qspi_send(qspi, &au8Cmd[0], sizeof(au8Cmd))) != RT_EOK)
+    if ((bus == RT_NULL) || (bus->qspi_device == RT_NULL) || (buf == RT_NULL) || (len == 0U))
     {
-        goto exit_spinand_read_dataload;
+        return -RT_EINVAL;
     }
 
-    if (spinand_isbusy(qspi))
-    {
-        result = -RT_EIO;
-        goto exit_spinand_read_dataload;
-    }
+    cmd[0] = SPINAND_CMD_READ_NORMAL;
+    cmd[1] = (rt_uint8_t)((col_addr >> 8) & 0xFFU);
+    cmd[2] = (rt_uint8_t)(col_addr & 0xFFU);
+    cmd[3] = 0x00U; /* 8 dummy clock cycles */
 
-    u8SR = spinand_hwecc_status_get(SPINAND_FLASH_QSPI);
-    if ((u8SR != 0x00) && (u8SR != 0x01))
-    {
-        result = -RT_MTD_EECC;
-        LOG_E("Error ECC status error[0x%x].", u8SR);
-    }
-
-exit_spinand_read_dataload:
-
-    return result;
+    return nu_qspi_send_then_recv(bus->qspi_device, cmd, sizeof(cmd), buf, len);
 }
 
-static uint8_t spinand_block_isbad(struct rt_qspi_device *qspi, uint32_t u32PageAddr)
+static rt_err_t spinand_wb_block_erase(nu_spinand_bus_t bus, rt_uint32_t page_addr)
 {
-    rt_err_t result;
-    uint8_t read_buf;
+    rt_uint8_t cmd[4];
+    rt_uint8_t sr = 0U;
+    rt_err_t ret;
 
-again_spinand_block_isbad:
-
-    result = spinand_read_dataload(qspi, (u32PageAddr >> 16) & 0xFF, (u32PageAddr >> 8) & 0xFF, u32PageAddr & 0xFF); // Read the first page of a block
-    RT_ASSERT(result == RT_EOK);
-
-    result = spinand_normal_read(qspi, (SPINAND_FLASH_PAGE_SIZE >> 8) & 0xff, SPINAND_FLASH_PAGE_SIZE & 0xff, &read_buf, 1); // Read bad block mark at 0x800 update at v.1.0.8
-    RT_ASSERT(result == RT_EOK);
-
-    if (read_buf != 0xFF)
+    ret = spinand_write_enable(bus->qspi_device);
+    if (ret != RT_EOK)
     {
-        // update at v.1.0.7
-        return 1;
+        return ret;
     }
 
-    if (((u32PageAddr % (SPINAND_FLASH_PAGE_PER_BLOCK_NUM * SPINAND_FLASH_PAGE_SIZE)) == 0))
+    cmd[0] = SPINAND_CMD_BLOCK_ERASE;
+    cmd[1] = (rt_uint8_t)((page_addr >> 16) & 0xFFU);
+    cmd[2] = (rt_uint8_t)((page_addr >> 8) & 0xFFU);
+    cmd[3] = (rt_uint8_t)(page_addr & 0xFFU);
+
+    ret = nu_qspi_send(bus->qspi_device, cmd, sizeof(cmd));
+    if (ret != RT_EOK)
     {
-        /* Need check second page again. */
-        u32PageAddr++;
-        goto again_spinand_block_isbad;
+        return ret;
     }
 
-    return 0;
+    ret = spinand_wait_ready(bus->qspi_device, &sr);
+    if (ret != RT_EOK)
+    {
+        return -RT_EIO;
+    }
+
+    if ((sr & SPINAND_SR_EFAIL) != 0U)
+    {
+        LOG_E("SPI-NAND erase fail at page %u (SR=0x%02X).", page_addr, sr);
+        return -RT_EIO;
+    }
+
+    return RT_EOK;
 }
 
-static rt_err_t spinand_buffermode_set(struct rt_qspi_device *qspi, uint8_t u8Enable)
+rt_err_t nu_spinand_jedecid_get(struct rt_qspi_device *qspi, rt_uint32_t *jedec_id)
 {
-    uint8_t u8SR = spinand_status_register_read(qspi, 2); // Read status register 2
+    rt_uint8_t raw[4] = { 0 };
+    rt_uint32_t id;
+    rt_uint8_t cmd = SPINAND_CMD_READ_ID;
 
-    if (u8Enable)
+    if ((qspi == RT_NULL) || (jedec_id == RT_NULL))
     {
-        u8SR |= 0x08; // Enable BUF bit
-    }
-    else
-    {
-        u8SR &= 0xF7; // Disable BUF bit
-    }
-    return spinand_status_register_write(qspi, 2, u8SR);
-}
-
-/**
- * @brief Erase a NAND block based on an absolute page address.
- * * @param qspi        Pointer to the QSPI device structure.
- * @param u32PageAddr Absolute page address (Full range across all Dies).
- * @return rt_err_t   RT_EOK on success, error code otherwise.
- */
-static rt_err_t spinand_block_erase(struct rt_qspi_device *qspi, uint32_t u32PageAddr)
-{
-    rt_err_t result = RT_EOK;
-    uint8_t u8WECmd = 0x06; // Write Enable Command
-    uint8_t au8EraseCmd[4], u8SR;
-
-    au8EraseCmd[0] = 0xD8;
-    au8EraseCmd[1] = (uint8_t)((u32PageAddr >> 16) & 0xFF);
-    au8EraseCmd[2] = (uint8_t)((u32PageAddr >> 8) & 0xFF);
-    au8EraseCmd[3] = (uint8_t)(u32PageAddr & 0xFF);
-
-    if ((result = nu_qspi_send(qspi, &u8WECmd, sizeof(u8WECmd))) != RT_EOK)
-    {
-        goto exit_spinand_block_erase;
+        return -RT_EINVAL;
     }
 
-    if ((result = nu_qspi_send(qspi, &au8EraseCmd[0], sizeof(au8EraseCmd))) != RT_EOK)
+    if (nu_qspi_send_then_recv(qspi, &cmd, 1U, raw, sizeof(raw)) != RT_EOK)
     {
-        goto exit_spinand_block_erase;
+        return -RT_EIO;
     }
 
-    if (spinand_isbusy(qspi))
+    /* Byte 0 is dummy; bytes 1..3 hold manufacturer + device ID */
+    id = ((rt_uint32_t)raw[1] << 16) | ((rt_uint32_t)raw[2] << 8) | (rt_uint32_t)raw[3];
+    if ((id == 0x000000U) || (id == 0xFFFFFFU))
     {
-        result = -RT_EIO;
-        goto exit_spinand_block_erase;
+        return -RT_EIO;
     }
 
-    u8SR = spinand_program_erase_isfail(SPINAND_FLASH_QSPI);
-    if (u8SR != 0)
-    {
-        /* Fail to erase */
-        LOG_E("Fail to erase. Will mark it bad.");
-        result = -RT_ERROR;
-        goto exit_spinand_block_erase;
-    }
-
-exit_spinand_block_erase:
-
-    return result;
-}
-
-static rt_err_t spinand_block_markbad(struct rt_qspi_device *qspi, uint32_t u32PageAddr)
-{
-    rt_err_t result = RT_EOK;
-
-    uint8_t u8BadBlockMarker = 0xF0;
-
-    result = spinand_block_erase(qspi, u32PageAddr);
-    if (result != RT_EOK)
-    {
-        return result;
-    }
-
-    result = spinand_program_dataload(qspi, (SPINAND_FLASH_PAGE_SIZE >> 8) & 0xff, SPINAND_FLASH_PAGE_SIZE & 0xff, &u8BadBlockMarker, 1, 0, 0);
-    if (result != RT_EOK)
-    {
-        return result;
-    }
-
-    return spinand_program_execute(qspi, (u32PageAddr >> 16) & 0xFF, (u32PageAddr >> 8) & 0xFF, u32PageAddr & 0xFF);
-}
-
-static rt_err_t spinand_read_quadoutput(
-    struct rt_qspi_device *qspi,
-    uint8_t u8AddrH,
-    uint8_t u8AddrL,
-    uint8_t *pu8DataBuff,
-    uint32_t u32DataCount)
-{
-    struct rt_qspi_message qspi_messages = { 0 };
-
-    /* 1-bit mode */
-    qspi_messages.instruction.content = SPINAND_FLASH_QUADREAD_CMDID;
-    qspi_messages.instruction.qspi_lines = 1;
-
-    qspi_messages.address.content = (u8AddrH << 8) | (u8AddrL);
-    qspi_messages.address.size = 2 * 8;
-    qspi_messages.address.qspi_lines = 1;
-
-    qspi_messages.dummy_cycles = SPINAND_FLASH_DUMMYBYTE * 8; //In bit
-
-    /* 4-bit mode */
-    qspi_messages.qspi_data_lines = 4;
-    qspi_messages.parent.cs_take = 1;
-    qspi_messages.parent.cs_release = 1;
-    qspi_messages.parent.recv_buf = pu8DataBuff;
-    qspi_messages.parent.length = u32DataCount;
-    qspi_messages.parent.next = RT_NULL;
-
-    return nu_qspi_transfer_message(qspi, (struct rt_qspi_message *)&qspi_messages);
-}
-
-rt_err_t spinand_jedecid_get(struct rt_qspi_device *qspi, uint32_t *pu32ID)
-{
-    uint32_t u32JedecId = 0;
-    uint32_t u32JedecId_real = 0;
-    uint8_t u8Cmd = 0x9F;
-
-    if (nu_qspi_send_then_recv(qspi, &u8Cmd, 1, &u32JedecId, 4) != RT_EOK)
-    {
-        return -RT_ERROR;
-    }
-
-    /* Reverse order. */
-    nu_set32_be((uint8_t *)&u32JedecId_real, u32JedecId);
-
-    /* Only keep 3-bytes. */
-    u32JedecId_real &= 0x00ffffff;
-
-    *pu32ID = u32JedecId_real;
-
+    *jedec_id = id;
     return RT_EOK;
 }
 
 static rt_err_t spinand_reset(struct rt_qspi_device *qspi)
 {
-    rt_err_t result;
-    uint8_t u8Cmd = 0xFF;
+    rt_uint8_t cmd = SPINAND_CMD_RESET;
+    rt_err_t ret;
 
-    if ((result = nu_qspi_send(qspi, &u8Cmd, 1)) != RT_EOK)
+    ret = nu_qspi_send(qspi, &cmd, 1U);
+    if (ret != RT_EOK)
     {
-        goto exit_spinand_reset;
+        return ret;
     }
 
-    if (spinand_isbusy(qspi))
-    {
-        result = -RT_EIO;
-        goto exit_spinand_reset;
-    }
-
-exit_spinand_reset:
-
-    return result;
+    return spinand_wait_ready(qspi, RT_NULL);
 }
 
-rt_err_t spinand_flash_init(struct rt_qspi_device *qspi)
+static rt_err_t spinand_configure_die(struct rt_qspi_device *qspi)
 {
-    rt_err_t result;
+    rt_uint8_t sr = 0U;
+    rt_err_t ret;
 
-    if ((result = spinand_reset(qspi)) != RT_EOK)
+    /* Unprotect all blocks (clear BP0..BP3, TB) */
+    ret = spinand_get_feature(qspi, SPINAND_REG_PROTECTION, &sr);
+    if (ret != RT_EOK)
     {
-        goto exit_spinand_init;
+        return ret;
+    }
+    sr &= (rt_uint8_t)~0x7CU;
+    ret = spinand_set_feature(qspi, SPINAND_REG_PROTECTION, sr);
+    if (ret != RT_EOK)
+    {
+        return ret;
     }
 
-    if ((result = spinand_info_read(qspi)) != RT_EOK)
+    /* Enable buffer read mode (BUF) and on-die hardware ECC (ECC-E) */
+    ret = spinand_get_feature(qspi, SPINAND_REG_CONFIG, &sr);
+    if (ret != RT_EOK)
     {
-        goto exit_spinand_init;
+        return ret;
+    }
+    sr |= (SPINAND_CFG_BUF_EN | SPINAND_CFG_ECC_EN);
+    ret = spinand_set_feature(qspi, SPINAND_REG_CONFIG, sr);
+    if (ret != RT_EOK)
+    {
+        return ret;
     }
 
-    /* Un-protect */
-    if ((result = spinand_protect_set(qspi, 0)) != RT_EOK)
+    /* Verify ECC-E is active */
+    ret = spinand_get_feature(qspi, SPINAND_REG_CONFIG, &sr);
+    if ((ret != RT_EOK) || ((sr & SPINAND_CFG_ECC_EN) == 0U))
     {
-        goto exit_spinand_init;
+        LOG_E("Failed to enable on-die HWECC (CFG=0x%02X).", sr);
+        return -RT_EIO;
     }
 
-    /* Enable BUF mode */
-    if ((result = spinand_buffermode_set(qspi, 1)) != RT_EOK)
+    return RT_EOK;
+}
+
+/* RAM Bad Block Table Cache (2 bits per block) ------------------------------*/
+static rt_uint8_t spinand_bbt_get(const struct nu_spinand_bus *bus, rt_uint32_t block)
+{
+    rt_uint32_t byte_idx;
+    rt_uint32_t shift;
+
+    if ((bus->bbt_cache == RT_NULL) || (block >= bus->total_blocks))
     {
-        goto exit_spinand_init;
+        return SPINAND_BBT_UNKNOWN;
     }
 
-    /* Enable HWECC */
-    if ((result = spinand_hwecc_set(qspi, 1)) != RT_EOK)
+    byte_idx = block >> 2;
+    shift = (block & 0x03U) << 1;
+    return (rt_uint8_t)((bus->bbt_cache[byte_idx] >> shift) & SPINAND_BBT_MASK);
+}
+
+static void spinand_bbt_set(nu_spinand_bus_t bus, rt_uint32_t block, rt_uint8_t state)
+{
+    rt_uint32_t byte_idx;
+    rt_uint32_t shift;
+    rt_uint8_t val;
+
+    if ((bus->bbt_cache == RT_NULL) || (block >= bus->total_blocks))
     {
-        goto exit_spinand_init;
+        return;
     }
 
-    /* Check HWECC */
-    if (!(spinand_hwecc_get(qspi)))
+    byte_idx = block >> 2;
+    shift = (block & 0x03U) << 1;
+    val = bus->bbt_cache[byte_idx] & (rt_uint8_t) ~(SPINAND_BBT_MASK << shift);
+    bus->bbt_cache[byte_idx] = val | (rt_uint8_t)((state & SPINAND_BBT_MASK) << shift);
+}
+
+rt_err_t nu_spinand_bbt_init(nu_spinand_bus_t bus)
+{
+    rt_size_t cache_bytes;
+
+    if ((bus == RT_NULL) || (bus->total_blocks == 0U))
     {
-        goto exit_spinand_init;
+        return -RT_EINVAL;
     }
 
-    if (SPINAND_FLASH_MCP == 1)
+    nu_spinand_bbt_deinit(bus);
+
+    cache_bytes = (rt_size_t)((bus->total_blocks + 3U) >> 2);
+    bus->bbt_cache = (rt_uint8_t *)rt_calloc(1U, cache_bytes);
+    if (bus->bbt_cache == RT_NULL)
     {
-        /* Select die. */
-        if ((result = spinand_die_select(qspi, SPINAND_DIE_ID1)) != RT_EOK)
+        return -RT_ENOMEM;
+    }
+
+    return RT_EOK;
+}
+
+void nu_spinand_bbt_deinit(nu_spinand_bus_t bus)
+{
+    if ((bus != RT_NULL) && (bus->bbt_cache != RT_NULL))
+    {
+        rt_free(bus->bbt_cache);
+        bus->bbt_cache = RT_NULL;
+    }
+}
+
+void nu_spinand_bbt_invalidate(nu_spinand_bus_t bus, rt_uint32_t block)
+{
+    if (bus == RT_NULL)
+    {
+        return;
+    }
+
+    spinand_bbt_set(bus, block, SPINAND_BBT_UNKNOWN);
+}
+
+rt_err_t nu_spinand_chip_init(nu_spinand_bus_t bus)
+{
+    rt_uint32_t idx;
+    rt_uint32_t jedec_id = 0U;
+    rt_uint8_t die;
+    rt_err_t ret;
+
+    if ((bus == RT_NULL) || (bus->qspi_device == RT_NULL))
+    {
+        return -RT_EINVAL;
+    }
+
+    ret = spinand_reset(bus->qspi_device);
+    if (ret != RT_EOK)
+    {
+        return ret;
+    }
+
+    ret = nu_spinand_jedecid_get(bus->qspi_device, &jedec_id);
+    if (ret != RT_EOK)
+    {
+        LOG_E("No SPI-NAND flash detected.");
+        return ret;
+    }
+
+    bus->ops = RT_NULL;
+    for (idx = 0U; idx < SPINAND_LIST_ELEMENT_NUM; idx++)
+    {
+        if (jedec_id == s_spinand_flash_list[idx].jedec_id)
         {
-            goto exit_spinand_init;
+            rt_memcpy(&bus->info, &s_spinand_flash_list[idx], sizeof(struct nu_spinand_info));
+            if ((jedec_id & 0xFF0000U) == 0xEF0000U)
+            {
+                bus->ops = &s_spinand_ops_wb;
+            }
+            break;
+        }
+    }
+
+    if (bus->ops == RT_NULL)
+    {
+        LOG_E("Unsupported SPI-NAND JEDEC ID: 0x%06X.", jedec_id);
+        return -RT_ENOSYS;
+    }
+
+    bus->active_die = SPINAND_DIE_ID0;
+    bus->oob_free = nu_spinand_oob_free_size(&bus->info);
+    bus->total_blocks = bus->info.blocks_per_die * ((bus->info.die_count > 0U) ? bus->info.die_count : 1U);
+
+    for (die = 0U; die < ((bus->info.die_count > 0U) ? bus->info.die_count : 1U); die++)
+    {
+        if (bus->info.die_count > 1U)
+        {
+            ret = bus->ops->die_select(bus, die);
+            if (ret != RT_EOK)
+            {
+                return ret;
+            }
         }
 
-        /* Unprotect */
-        if ((result = spinand_protect_set(qspi, 0)) != RT_EOK)
+        ret = spinand_configure_die(bus->qspi_device);
+        if (ret != RT_EOK)
         {
-            goto exit_spinand_init;
+            return ret;
         }
     }
 
-    LOG_I("Enabled BUF, HWECC. Unprotected.");
+    if (bus->info.die_count > 1U)
+    {
+        (void)bus->ops->die_select(bus, SPINAND_DIE_ID0);
+    }
 
-exit_spinand_init:
+    LOG_I("SPI-NAND [%06X] %s, oob_free=%u B (HWECC+BUF enabled, unprotected).",
+          jedec_id,
+          bus->info.description,
+          bus->oob_free);
 
-    return result;
+    return RT_EOK;
 }
 
-int spinand_supported_flash_size(void)
+rt_err_t nu_spinand_chip_read_page(nu_spinand_bus_t bus,
+                                   rt_uint32_t page,
+                                   rt_uint8_t *data,
+                                   rt_uint32_t data_len,
+                                   rt_uint8_t *spare,
+                                   rt_uint32_t spare_len)
 {
-    return SPINAND_LIST_ELEMENT_NUM;
+    rt_uint32_t die_page = 0U;
+    rt_err_t ecc_ret;
+    rt_err_t io_ret;
+
+    if ((bus == RT_NULL) || (bus->ops == RT_NULL))
+    {
+        return -RT_EINVAL;
+    }
+
+    io_ret = spinand_select_die_for_page(bus, page, &die_page);
+    if (io_ret != RT_EOK)
+    {
+        return -RT_MTD_EIO;
+    }
+
+    ecc_ret = bus->ops->read_dataload(bus, die_page);
+    if ((ecc_ret != RT_EOK) && (ecc_ret != -RT_MTD_EECC_CORRECT))
+    {
+        return ecc_ret;
+    }
+
+    if ((data != RT_NULL) && (data_len > 0U))
+    {
+        io_ret = bus->ops->read_quadoutput(bus, 0U, data, data_len);
+        if (io_ret != RT_EOK)
+        {
+            return -RT_MTD_EIO;
+        }
+    }
+
+    if ((spare != RT_NULL) && (spare_len > 0U))
+    {
+        rt_uint8_t raw_oob[SPINAND_MAX_OOB_SIZE];
+
+        if (bus->info.oob_size > sizeof(raw_oob))
+        {
+            return -RT_EINVAL;
+        }
+
+        io_ret = bus->ops->read_quadoutput(bus, bus->info.page_size, raw_oob, bus->info.oob_size);
+        if (io_ret != RT_EOK)
+        {
+            return -RT_MTD_EIO;
+        }
+
+        nu_spinand_oob_unpack(&bus->info, raw_oob, spare, spare_len);
+    }
+
+    /* Preserve -RT_MTD_EECC_CORRECT so upper FS (e.g., YAFFS2) can scrub aging blocks */
+    return ecc_ret;
 }
 
-nu_spinand_info_t spinand_info_get(int idx)
+rt_err_t nu_spinand_chip_write_page(nu_spinand_bus_t bus,
+                                    rt_uint32_t page,
+                                    const rt_uint8_t *data,
+                                    rt_uint32_t data_len,
+                                    const rt_uint8_t *spare,
+                                    rt_uint32_t spare_len)
 {
-    return (nu_spinand_info_t)&g_spinandflash_list[idx];
+    rt_uint32_t die_page = 0U;
+    rt_uint8_t raw_oob[SPINAND_MAX_OOB_SIZE];
+    rt_err_t ret;
+
+    if ((bus == RT_NULL) || (bus->ops == RT_NULL))
+    {
+        return -RT_EINVAL;
+    }
+    if (bus->info.oob_size > sizeof(raw_oob))
+    {
+        return -RT_EINVAL;
+    }
+
+    ret = spinand_select_die_for_page(bus, page, &die_page);
+    if (ret != RT_EOK)
+    {
+        return -RT_MTD_EIO;
+    }
+
+    if ((spare != RT_NULL) && (spare_len > 0U))
+    {
+        nu_spinand_oob_pack(&bus->info, raw_oob, spare, spare_len);
+    }
+
+    if ((data != RT_NULL) && (data_len > 0U))
+    {
+        if ((spare != RT_NULL) && (spare_len > 0U))
+        {
+            if (data_len == bus->info.page_size)
+            {
+                ret = bus->ops->program_dataload(bus, 0U, data, data_len, raw_oob, bus->info.oob_size);
+            }
+            else
+            {
+                ret = bus->ops->program_dataload(bus, 0U, data, data_len, RT_NULL, 0U);
+                if (ret == RT_EOK)
+                {
+                    ret = bus->ops->program_random_dataload(bus, bus->info.page_size, raw_oob, bus->info.oob_size);
+                }
+            }
+        }
+        else
+        {
+            ret = bus->ops->program_dataload(bus, 0U, data, data_len, RT_NULL, 0U);
+        }
+    }
+    else if ((spare != RT_NULL) && (spare_len > 0U))
+    {
+        /* Load at col=page_size: 0x32 fills unused data bytes 0..page_size-1 with 0xFF */
+        ret = bus->ops->program_dataload(bus, bus->info.page_size, RT_NULL, 0U, raw_oob, bus->info.oob_size);
+    }
+    else
+    {
+        return -RT_EINVAL;
+    }
+
+    if (ret != RT_EOK)
+    {
+        return -RT_MTD_EIO;
+    }
+
+    return bus->ops->program_execute(bus, die_page);
 }
 
-struct spinand_ops spinand_ops_wb = {
-    .block_erase = spinand_block_erase,
-    .block_isbad = spinand_block_isbad,
-    .block_markbad = spinand_block_markbad,
-    .die_select = spinand_die_select,
-    .jedecid_get = spinand_jedecid_get,
-    .program_dataload = spinand_program_dataload,
-    .program_execute = spinand_program_execute,
-    .read_dataload = spinand_read_dataload,
-    .read_quadoutput = spinand_read_quadoutput
+rt_err_t nu_spinand_chip_erase_block(nu_spinand_bus_t bus, rt_uint32_t block)
+{
+    rt_uint32_t page;
+    rt_uint32_t die_page = 0U;
+    rt_err_t ret;
+
+    if ((bus == RT_NULL) || (bus->ops == RT_NULL) || (block >= bus->total_blocks))
+    {
+        return -RT_EINVAL;
+    }
+
+    page = block * bus->info.pages_per_block;
+    ret = spinand_select_die_for_page(bus, page, &die_page);
+    if (ret != RT_EOK)
+    {
+        return ret;
+    }
+
+    return bus->ops->block_erase(bus, die_page);
+}
+
+rt_bool_t nu_spinand_chip_check_bad(nu_spinand_bus_t bus, rt_uint32_t block)
+{
+    rt_uint32_t base_page;
+    rt_uint32_t idx;
+    rt_uint8_t cached;
+
+    if ((bus == RT_NULL) || (bus->ops == RT_NULL) || (block >= bus->total_blocks))
+    {
+        return RT_TRUE;
+    }
+
+    cached = spinand_bbt_get(bus, block);
+    if (cached == SPINAND_BBT_GOOD)
+    {
+        return RT_FALSE;
+    }
+    if (cached == SPINAND_BBT_BAD)
+    {
+        return RT_TRUE;
+    }
+
+    base_page = block * bus->info.pages_per_block;
+
+    /* Check factory bad-block marker at OOB byte 0 of page 0 and page 1 */
+    for (idx = 0U; idx < 2U; idx++)
+    {
+        rt_uint32_t die_page = 0U;
+        rt_uint8_t marker = 0U;
+        rt_err_t ret;
+
+        if (spinand_select_die_for_page(bus, base_page + idx, &die_page) != RT_EOK)
+        {
+            return RT_TRUE;
+        }
+
+        ret = bus->ops->read_dataload(bus, die_page);
+        if ((ret != RT_EOK) && (ret != -RT_MTD_EECC_CORRECT) && (ret != -RT_MTD_EECC))
+        {
+            return RT_TRUE;
+        }
+
+        if (bus->ops->read_normal(bus, bus->info.page_size, &marker, 1U) != RT_EOK)
+        {
+            return RT_TRUE;
+        }
+
+        if (marker != 0xFFU)
+        {
+            spinand_bbt_set(bus, block, SPINAND_BBT_BAD);
+            return RT_TRUE;
+        }
+    }
+
+    spinand_bbt_set(bus, block, SPINAND_BBT_GOOD);
+    return RT_FALSE;
+}
+
+rt_err_t nu_spinand_chip_mark_bad(nu_spinand_bus_t bus, rt_uint32_t block)
+{
+    rt_uint8_t marker[2] = { 0x00U, 0x00U };
+    rt_uint32_t page;
+    rt_uint32_t die_page = 0U;
+    rt_err_t ret;
+
+    if ((bus == RT_NULL) || (bus->ops == RT_NULL) || (block >= bus->total_blocks))
+    {
+        return -RT_EINVAL;
+    }
+
+    (void)nu_spinand_chip_erase_block(bus, block);
+
+    page = block * bus->info.pages_per_block;
+    ret = spinand_select_die_for_page(bus, page, &die_page);
+    if (ret != RT_EOK)
+    {
+        return ret;
+    }
+
+    ret = bus->ops->program_dataload(bus, bus->info.page_size, RT_NULL, 0U, marker, sizeof(marker));
+    if (ret != RT_EOK)
+    {
+        return ret;
+    }
+
+    ret = bus->ops->program_execute(bus, die_page);
+    if (ret == RT_EOK)
+    {
+        spinand_bbt_set(bus, block, SPINAND_BBT_BAD);
+    }
+
+    return ret;
+}
+
+int nu_spinand_supported_flash_size(void)
+{
+    return (int)SPINAND_LIST_ELEMENT_NUM;
+}
+
+nu_spinand_info_t nu_spinand_info_get(int idx)
+{
+    if ((idx < 0) || ((rt_size_t)idx >= SPINAND_LIST_ELEMENT_NUM))
+    {
+        return RT_NULL;
+    }
+
+    return &s_spinand_flash_list[idx];
+}
+
+static const struct nu_spinand_ops s_spinand_ops_wb = {
+    .block_erase = spinand_wb_block_erase,
+    .die_select = spinand_wb_die_select,
+    .jedecid_get = nu_spinand_jedecid_get,
+    .program_dataload = spinand_wb_program_dataload,
+    .program_random_dataload = spinand_wb_program_random_dataload,
+    .program_execute = spinand_wb_program_execute,
+    .read_dataload = spinand_wb_read_dataload,
+    .read_quadoutput = spinand_wb_read_quadoutput,
+    .read_normal = spinand_wb_read_normal,
 };
 
-static rt_err_t spinand_info_read(struct rt_qspi_device *qspi)
-{
-    int i;
-    uint32_t u32JedecId = 0;
-
-    if (spinand_jedecid_get(qspi, &u32JedecId) != RT_EOK)
-    {
-        goto exit_spinand_info_read;
-    }
-
-    for (i = 0; i < SPINAND_LIST_ELEMENT_NUM; i++)
-    {
-        if (u32JedecId == g_spinandflash_list[i].u32JEDECID) /* Match JEDECID? */
-        {
-            rt_memcpy((void *)&spinand_flash_data_layout[0], (void *)&g_spinandflash_list[i].au8DataLayout[0], SPINAND_SPARE_LAYOUT_SIZE);
-            rt_memcpy((void *)&spinand_flash_ecc_layout[0], (void *)&g_spinandflash_list[i].au8EccLayout[0], SPINAND_SPARE_LAYOUT_SIZE);
-
-            rt_memcpy(SPINAND_FLASH_INFO, &g_spinandflash_list[i], sizeof(struct nu_spinand_info));
-            LOG_I("Found: [%08X] %s.", u32JedecId, SPINAND_FLASH_DESCRIPTION);
-
-            switch (u32JedecId & 0xff0000)
-            {
-            case 0xEF0000: /* Winbond */
-                SPINAND_FLASH_OPS = &spinand_ops_wb;
-                break;
-
-            default:
-                goto exit_spinand_info_read;
-            }
-
-            return RT_EOK;
-        }
-    }
-
-exit_spinand_info_read:
-
-    LOG_E("Can't find the flash[%08X] in supported list.", u32JedecId);
-    return -RT_ERROR;
-}
-
-#endif
+#endif /* defined(NU_PKG_USING_SPINAND) */

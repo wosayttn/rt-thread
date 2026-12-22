@@ -6,6 +6,7 @@
 
 #include <rtconfig.h>
 #include <rtdevice.h>
+#include <board.h>
 
 #if defined(BOARD_USING_QSPI_FLASH)
 #include "qspinor.h"
@@ -58,6 +59,8 @@ struct rt_mtd_nand_device mtd_partitions[MTD_SPINAND_PARTITION_NUM] = {
     }
 };
 
+static struct nu_spinand_bus s_spinand_bus;
+
 static int rt_hw_spinand_init(void)
 {
     if (nu_qspi_bus_attach_device("qspi0", "qspi01", 4, RT_NULL, RT_NULL) != RT_EOK)
@@ -65,7 +68,7 @@ static int rt_hw_spinand_init(void)
         return -RT_ERROR;
     }
 
-    if (rt_hw_mtd_spinand_register("qspi01") != RT_EOK)
+    if (nu_spinand_mtd_register(&s_spinand_bus, "qspi01", mtd_partitions, MTD_SPINAND_PARTITION_NUM, "nand") != RT_EOK)
     {
         return -RT_ERROR;
     }

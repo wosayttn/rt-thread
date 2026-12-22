@@ -49,11 +49,6 @@ const struct dfs_mount_tbl mount_table[] = {
 #if !defined(RT_USING_SDIO) && !defined(NU_SDH_HOTPLUG) && defined(BSP_USING_SDH1)
     { "sdh1", "/sd0", "elm", 0, RT_NULL },
 #endif
-#if defined(PKG_USING_DFS_YAFFS)
-    { "nand1", "/nand", "yaffs", 0, RT_NULL },
-#elif defined(RT_USING_DFS_UFFS)
-    { "nand1", "/nand", "uffs", 0, RT_NULL },
-#endif
 #else
 #if !defined(RT_USING_SDIO) && !defined(NU_SDH_HOTPLUG) && defined(BSP_USING_SDH1)
     { "sdh1", "/", "elm", 0, RT_NULL },
@@ -63,33 +58,11 @@ const struct dfs_mount_tbl mount_table[] = {
 };
 #endif
 
-#if defined(PKG_USING_DFS_YAFFS) && defined(RT_USING_DFS_MNTTABLE)
-#include "yaffs_guts.h"
+#if defined(PKG_USING_DFS_YAFFS) && defined(NU_PKG_USING_SPINAND)
+#include <spinand.h>
 static int yaffs_dev_init(void)
 {
-    rt_size_t i;
-
-    for (i = 0; i < sizeof(mount_table) / sizeof(struct dfs_mount_tbl); i++)
-    {
-        if (mount_table[i].filesystemtype && !rt_strcmp(mount_table[i].filesystemtype, "yaffs"))
-        {
-            struct rt_mtd_nand_device *mtd_nand_dev = RT_MTD_NAND_DEVICE(rt_device_find(mount_table[i].device_name));
-            if (mtd_nand_dev)
-            {
-                yaffs_start_up(mtd_nand_dev, (const char *)mount_table[i].path);
-                if (dfs_mount(mount_table[i].device_name,
-                              mount_table[i].path,
-                              mount_table[i].filesystemtype,
-                              mount_table[i].rwflag,
-                              mount_table[i].data) != 0)
-                {
-                    LOG_E("mount fs[%s] on %s failed.", mount_table[i].filesystemtype, mount_table[i].path);
-                }
-            }
-        }
-    }
-
-    return 0;
+    return (nu_spinand_mount_yaffs_partition("nand1", "/nand") == RT_EOK) ? 0 : -1;
 }
 INIT_APP_EXPORT(yaffs_dev_init);
 #endif

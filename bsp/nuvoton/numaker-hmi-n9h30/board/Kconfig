@@ -45,6 +45,7 @@ menu "Hardware Drivers Config"
             bool "Enable Raw NAND Flash(over fmi)"
             select BSP_USING_FMINAND
             select RT_USING_MTD_NAND
+            select NU_PKG_USING_RAWNAND
             default n
 
         config BOARD_USING_BUZZER

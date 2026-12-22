@@ -320,6 +320,8 @@ static void SDH_Enable(nu_sdh_t NuSdh)
 
     SDH_CLR_INT_FLAG(sdh, 0xFFFFFFFFUL);
     sdh->INTEN |= cd_en;
+    rt_hw_us_delay(500);
+    SDH_CLR_INT_FLAG(sdh, SDH_INTSTS_CDIF_Msk | SDH_INTSTS_CDIF1_Msk);
 }
 
 static void nu_sdh_sendcmd_done(SDH_T *sdh, struct rt_mmcsd_cmd *cmd)
@@ -565,7 +567,17 @@ exit_nu_sdh_sendcmd:
     cmd->resp[2] = 0U;
     cmd->resp[3] = 0U;
     sdh->TOUT = 0U;
-    SDH_Enable(NuSdh);
+    {
+        rt_uint32_t saved_ctl = sdh->CTL & (SDH_CTL_SDPORT_Msk | SDH_CTL_DBW_Msk);
+        sdh->CTL = saved_ctl | SDH_CTL_CTLRST_Msk;
+        timeout = NU_SDH_POLL_TIMEOUT;
+        while (((sdh->CTL & SDH_CTL_CTLRST_Msk) == SDH_CTL_CTLRST_Msk) && (timeout-- > 0U))
+        {
+        }
+        sdh->CTL = saved_ctl;
+    }
+    SDH_CLR_INT_FLAG(sdh, SDH_INTSTS_RTOIF_Msk | SDH_INTSTS_DITOIF_Msk |
+                          SDH_INTSTS_BLKDIF_Msk | SDH_INTSTS_CRCIF_Msk);
 
     return ret;
 }
@@ -967,10 +979,15 @@ void nu_sd_attach(void)
 
     for (i = (SDH_START + 1); i < SDH_CNT; i++)
     {
-        if ((nu_sdh_arr[i].host != RT_NULL) &&
-            (SDH_GetCD(&nu_sdh_arr[i]) || (nu_sdh_arr[i].host->card != RT_NULL)))
+        if (nu_sdh_arr[i].host != RT_NULL)
         {
-            mmcsd_change(nu_sdh_arr[i].host);
+            rt_bool_t present = (SDH_GetCD(&nu_sdh_arr[i]) != 0) ? RT_TRUE : RT_FALSE;
+            rt_bool_t attached = (nu_sdh_arr[i].host->card != RT_NULL) ? RT_TRUE : RT_FALSE;
+
+            if (present != attached)
+            {
+                mmcsd_change(nu_sdh_arr[i].host);
+            }
         }
     }
 }

@@ -448,7 +448,17 @@ exit_nu_sdh_sendcmd:
     cmd->resp[2] = 0U;
     cmd->resp[3] = 0U;
     sdh->TOUT = 0U;
-    SDH_Enable(sdh);
+    {
+        rt_uint32_t saved_ctl = sdh->CTL & SDH_CTL_DBW_Msk;
+        sdh->CTL = saved_ctl | SDH_CTL_CTLRST_Msk;
+        timeout = NU_SDH_POLL_TIMEOUT;
+        while (((sdh->CTL & SDH_CTL_CTLRST_Msk) == SDH_CTL_CTLRST_Msk) && (timeout-- > 0U))
+        {
+        }
+        sdh->CTL = saved_ctl;
+    }
+    SDH_CLR_INT_FLAG(sdh, SDH_INTSTS_RTOIF_Msk | SDH_INTSTS_DITOIF_Msk |
+                          SDH_INTSTS_BLKDIF_Msk | SDH_INTSTS_CRCIF_Msk);
 
     return ret;
 }

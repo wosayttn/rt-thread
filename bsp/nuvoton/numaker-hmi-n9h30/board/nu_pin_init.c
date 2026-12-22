@@ -50,7 +50,7 @@ static void nu_pin_emac_init(void)
 static void nu_pin_sdh_init(void)
 {
     /* SDH0: PD[0, 6] */
-    outpw(REG_SYS_GPD_MFPL, (inpw(REG_SYS_GPD_MFPL) & 0xf0000000) | 0x06666666);
+    outpw(REG_SYS_GPD_MFPL, (inpw(REG_SYS_GPD_MFPL) & 0xf0000000UL) | 0x06666666UL);
 }
 
 static void nu_pin_spi_init(void)
@@ -71,11 +71,16 @@ static void nu_pin_i2c_init(void)
 
 static void nu_pin_pwm_init(void)
 {
-    /* PWM0: PB2, LCD_PWM */
-    outpw(REG_SYS_GPB_MFPL, (inpw(REG_SYS_GPB_MFPL) & 0xfffff0ff) | 0x00000d00);
-
-    /* PWM1: PB3, Buzzer */
-    outpw(REG_SYS_GPB_MFPL, (inpw(REG_SYS_GPB_MFPL) & 0xffff0fff) | 0x0000d000);
+    /* Keep PB2 (PWM0, LCD_PWM) and PH3 (LCM_BLEN) driven LOW in GPIO mode at boot
+     * so the LCD backlight stays OFF before VPOST scans valid frames;
+     * PB3 (PWM1, BUZZER) is active-low, so keep PB3 HIGH / PWM1 idle-HIGH (muted). */
+    nu_sys_ipclk_enable(GPIOCKEN);
+    GPIO_ClrBit(GPIOB, BIT2);
+    GPIO_OpenBit(GPIOB, BIT2, DIR_OUTPUT, NO_PULL_UP);
+    GPIO_ClrBit(GPIOH, BIT3);
+    GPIO_OpenBit(GPIOH, BIT3, DIR_OUTPUT, NO_PULL_UP);
+    GPIO_SetBit(GPIOB, BIT3);
+    outpw(REG_SYS_GPB_MFPL, (inpw(REG_SYS_GPB_MFPL) & ~0x0000ff00UL) | 0x0000d000UL);
 }
 
 static void nu_pin_i2s_init(void)
@@ -103,15 +108,10 @@ static void nu_pin_vpost_init(void)
     /* VSYNC: PG8, DEN: PG9 */
     outpw(REG_SYS_GPG_MFPH, (inpw(REG_SYS_GPG_MFPH) & 0xffffff00) | 0x00000022);
 
-    /* DATA pin: 24bit RGB */
-    /* PA[0, 7] */
+    /* DATA pin: 24bit RGB (PA[0..15] + PD[8..15]) */
     outpw(REG_SYS_GPA_MFPL, 0x22222222);
-    /* PA[8, 15] */
     outpw(REG_SYS_GPA_MFPH, 0x22222222);
-#if (BSP_LCD_BPP == 32)
-    /* PD[8, 15 ] */
     outpw(REG_SYS_GPD_MFPH, 0x22222222);
-#endif
 }
 
 #if defined(BSP_USING_FMINAND)

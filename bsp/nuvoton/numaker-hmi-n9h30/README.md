@@ -28,6 +28,7 @@ Nuvoton NuMaker-HMI-N9H30 is an HMI evaluation board powered by the Nuvoton N9H3
 | USB Device | VCOM + Mass Storage | Supported |
 | USB Host | Mass Storage | Supported |
 | SPI NOR Flash | W25Q256JVEQ (32 MB, QSPI0) | Supported |
+| Raw NAND Flash | W29N01HV (128 MB, FMI) | Supported |
 | SD Card | microSD slot (SDH0) | Supported |
 
 ## 2. Supported Toolchains

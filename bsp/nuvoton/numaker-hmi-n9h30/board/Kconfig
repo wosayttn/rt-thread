@@ -41,6 +41,12 @@ menu "Hardware Drivers Config"
             select NU_PKG_USING_QSPINOR
             default y
 
+        config BOARD_USING_STORAGE_RAWNAND
+            bool "Enable Raw NAND Flash(over fmi)"
+            select BSP_USING_FMINAND
+            select RT_USING_MTD_NAND
+            default n
+
         config BOARD_USING_BUZZER
             bool "BUZZER.(over pwm0_ch1)"
             select BSP_USING_PWM

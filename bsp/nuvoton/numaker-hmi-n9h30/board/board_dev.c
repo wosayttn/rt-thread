@@ -207,11 +207,17 @@ void nu_lcd_backlight_on(void)
     {
         rt_pwm_set(pwm_dev, LCM_PWM_CHANNEL, 100000, 80000);
         rt_pwm_enable(pwm_dev, LCM_PWM_CHANNEL);
+        /* Switch PB2 from GPIO LOW to PWM0 output only after PWM is active */
+        outpw(REG_SYS_GPB_MFPL, (inpw(REG_SYS_GPB_MFPL) & ~0x00000f00UL) | 0x00000d00UL);
     }
     else
     {
         rt_kprintf("Can't find %s\n", LCM_PWM_DEV_NAME);
     }
+#else
+    GPIO_SetBit(GPIOB, BIT2);
+    GPIO_OpenBit(GPIOB, BIT2, DIR_OUTPUT, NO_PULL_UP);
+    outpw(REG_SYS_GPB_MFPL, inpw(REG_SYS_GPB_MFPL) & ~0x00000f00UL);
 #endif
 
 #if defined(RT_USING_PIN)
@@ -222,6 +228,16 @@ void nu_lcd_backlight_on(void)
 
 void nu_lcd_backlight_off(void)
 {
+    /* Switch PB2 back to GPIO Output LOW before disabling PWM0 (which idles HIGH) */
+    GPIO_ClrBit(GPIOB, BIT2);
+    GPIO_OpenBit(GPIOB, BIT2, DIR_OUTPUT, NO_PULL_UP);
+    outpw(REG_SYS_GPB_MFPL, inpw(REG_SYS_GPB_MFPL) & ~0x00000f00UL);
+
+#if defined(RT_USING_PIN)
+    rt_pin_mode(LCM_BACKLIGHT_CTRL, PIN_MODE_OUTPUT);
+    rt_pin_write(LCM_BACKLIGHT_CTRL, PIN_LOW);
+#endif
+
 #if defined(RT_USING_PWM)
     struct rt_device_pwm *pwm_dev;
 
@@ -233,11 +249,6 @@ void nu_lcd_backlight_off(void)
     {
         rt_kprintf("Can't find %s\n", LCM_PWM_DEV_NAME);
     }
-#endif
-
-#if defined(RT_USING_PIN)
-    rt_pin_mode(LCM_BACKLIGHT_CTRL, PIN_MODE_OUTPUT);
-    rt_pin_write(LCM_BACKLIGHT_CTRL, PIN_LOW);
 #endif
 }
 

@@ -22,7 +22,7 @@ extern struct fal_flash_dev nor_flash0;
 #else
 #define FAL_FLASH_DEV_TABLE \
     {                       \
-        }
+    }
 #endif
 
 /* ====================== Partition Configuration ============================ */

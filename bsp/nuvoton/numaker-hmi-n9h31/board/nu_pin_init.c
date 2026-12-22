@@ -103,6 +103,10 @@ static void nu_pin_gpio_init(void)
     outpw(REG_SYS_GPI_MFPH, (inpw(REG_SYS_GPI_MFPH) & ~0x0000fff0) | 0x00000000);
 }
 
+static void nu_pin_usbh_init(void)
+{
+}
+
 static void nu_pin_usbd_init(void)
 {
     /* PH0=USB0_VBUSVLD */
@@ -122,6 +126,7 @@ void nu_pin_init(void)
     nu_pin_vpost_init();
     nu_pin_gpio_init();
     nu_pin_usbd_init();
+    nu_pin_usbh_init();
 }
 
 void nu_pin_deinit(void)

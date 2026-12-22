@@ -26,6 +26,8 @@
 #define RAWNAND_STATUS_WP          0x80U
 
 #define RAWNAND_ID_LEN             5U
+#define RAWNAND_VENDOR_LEN         12U
+#define RAWNAND_MODEL_LEN          20U
 #define RAWNAND_MAX_PAGE_SIZE      8192U
 #define RAWNAND_MAX_OOB_SIZE       512U
 #define RAWNAND_OOB_RSVD_BYTES     4U
@@ -36,6 +38,8 @@ struct nu_rawnand_bus;
 struct nu_rawnand_chip
 {
     rt_uint8_t id[RAWNAND_ID_LEN];
+    char vendor[RAWNAND_VENDOR_LEN + 1U];
+    char model[RAWNAND_MODEL_LEN + 1U];
     rt_uint32_t page_size;
     rt_uint32_t oob_size;
     rt_uint32_t oob_free;
@@ -45,6 +49,7 @@ struct nu_rawnand_chip
     rt_uint64_t total_size;
     rt_int32_t bch_algo;
     rt_bool_t row_addr_3byte;
+    rt_bool_t is_onfi;
 };
 typedef struct nu_rawnand_chip *nu_rawnand_chip_t;
 
@@ -82,12 +87,16 @@ struct nu_rawnand_bus
     struct rt_mutex lock;
     struct rt_mtd_nand_device *partitions;
     rt_uint32_t partition_num;
+    rt_uint8_t *bbt_cache;
     void *hw_ctx;
     rt_bool_t initialized;
 };
 typedef struct nu_rawnand_bus *nu_rawnand_bus_t;
 
 /* Protocol & ONFI/JEDEC identification helpers (rawnand.c) */
+rt_err_t nu_rawnand_bbt_init(nu_rawnand_bus_t bus);
+void nu_rawnand_bbt_deinit(nu_rawnand_bus_t bus);
+void nu_rawnand_bbt_invalidate(nu_rawnand_bus_t bus, rt_uint32_t block);
 rt_err_t nu_rawnand_chip_reset(nu_rawnand_bus_t bus);
 rt_err_t nu_rawnand_chip_read_id(nu_rawnand_bus_t bus, rt_uint8_t *id_buf, rt_uint32_t len);
 rt_err_t nu_rawnand_chip_detect(nu_rawnand_bus_t bus);

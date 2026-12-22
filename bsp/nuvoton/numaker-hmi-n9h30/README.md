@@ -63,9 +63,14 @@ scons --target=mdk5
    - Connect USB to the NuWriter port and open [NuWriter](https://github.com/OpenNuvoton/NUC970_NuWriter).
    - Select the matching N9H30 part number, choose type `DDR/SRAM`, click **Re-Connect**, select `rtthread.bin`, set Execute Address `0x0`, choose **Download and run**, and click **Download**.
 2. **SPI NOR Flash Programming (NuWriter)**:
-   - Choose type `SPI`, click **Re-Connect**, select `rtthread.bin`, set Image Type `Loader` and Execute Address `0x0`, click **Program**, then set power-on boot switches to SPI NOR and reset the board.
+   - Choose type `SPI`, click **Re-Connect**, select `rtthread.bin`, set Image Type `Loader` and Execute Address `0x0`, click **Program**, then set power-on boot switches `SW1` (`S0=OFF, S1=OFF`) to SPI NOR and reset the board.
    - (For Nuvoton Cortex-M boards using Nu-Link, see [NuMicro ICP Programming Tool](https://www.nuvoton.com/resource-download.jsp?tp_GUID=UG1320200721113745).)
-3. **Serial Console**:
+3. **Raw NAND Flash Programming (NuWriter)**:
+   - Choose type `NAND` and click **Re-Connect** (with `SW1`: `S0=ON, S1=ON` for USB Boot, `S6..S9=OFF`).
+   - Program `preload/nand_spl.bin` as Image Type `Loader` at Start `0x0` with Execute Address `0x03800000`.
+   - Program `rtthread.bin` as Image Type `Data` at Start `0x200000` (inside `nand0`, leaving `nand1` at `0x800000` free for YAFFS2).
+   - Set `SW1` to NAND Boot (`S0=OFF, S1=ON`, keeping `S6..S9=OFF` for auto-detected 2KB + BCH T4) and reset the board.
+4. **Serial Console**:
    - Connect the Nuvoton Virtual COM Port (`UART0`) at **115200 8-N-1** to access the `msh >` shell.
 
 ## 5. Resources

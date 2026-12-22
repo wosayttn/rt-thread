@@ -88,8 +88,16 @@ static rt_err_t rawnand_mtd_read_id(struct rt_mtd_nand_device *device)
 
     if (ret == RT_EOK)
     {
-        LOG_I("Raw NAND ID: %02x %02x %02x %02x %02x",
-              id[0], id[1], id[2], id[3], id[4]);
+        LOG_I("Raw NAND ID: %02x %02x %02x %02x %02x (%s%s%s%s)",
+              id[0],
+              id[1],
+              id[2],
+              id[3],
+              id[4],
+              bus->chip.is_onfi ? "ONFI: " : "JEDEC: ",
+              bus->chip.vendor,
+              (bus->chip.model[0] != '\0') ? " " : "",
+              bus->chip.model);
     }
 
     return ret;
@@ -340,6 +348,10 @@ rt_err_t nu_rawnand_erase_block_force(struct rt_mtd_nand_device *device, rt_uint
     }
 
     hw_err = nu_rawnand_chip_erase_block(bus, block);
+    if (hw_err == RT_EOK)
+    {
+        nu_rawnand_bbt_invalidate(bus, block);
+    }
     rt_mutex_release(&bus->lock);
 
     return (hw_err == RT_EOK) ? RT_EOK : -RT_MTD_EIO;
@@ -405,11 +417,22 @@ rt_err_t nu_rawnand_mtd_register(nu_rawnand_bus_t bus,
         return ret;
     }
 
-    LOG_I("Raw NAND ID [%02x %02x %02x %02x]: %u MB, page=%u+%u B (free=%u), ppb=%u, blocks=%u",
+    ret = nu_rawnand_bbt_init(bus);
+    if (ret != RT_EOK)
+    {
+        rt_mutex_detach(&bus->lock);
+        return ret;
+    }
+
+    LOG_I("Raw NAND ID [%02x %02x %02x %02x] %s%s%s%s: %u MB, page=%u+%u B (free=%u), ppb=%u, blocks=%u",
           bus->chip.id[0],
           bus->chip.id[1],
           bus->chip.id[2],
           bus->chip.id[3],
+          bus->chip.is_onfi ? "ONFI " : "",
+          bus->chip.vendor,
+          (bus->chip.model[0] != '\0') ? " " : "",
+          bus->chip.model,
           (rt_uint32_t)(bus->chip.total_size >> 20),
           bus->chip.page_size,
           bus->chip.oob_size,
@@ -448,6 +471,7 @@ rt_err_t nu_rawnand_mtd_register(nu_rawnand_bus_t bus,
                 idx--;
                 rt_device_unregister(&partitions[idx].parent);
             }
+            nu_rawnand_bbt_deinit(bus);
             rt_mutex_detach(&bus->lock);
             return ret;
         }
@@ -576,6 +600,16 @@ static int nlist(int argc, char **argv)
     {
         return -1;
     }
+
+    rt_kprintf("\n[Raw NAND Chip] %s%s%s (%s, ID: %02X %02X %02X %02X)\n",
+               s_default_bus->chip.vendor,
+               (s_default_bus->chip.model[0] != '\0') ? " " : "",
+               s_default_bus->chip.model,
+               s_default_bus->chip.is_onfi ? "ONFI" : "JEDEC",
+               s_default_bus->chip.id[0],
+               s_default_bus->chip.id[1],
+               s_default_bus->chip.id[2],
+               s_default_bus->chip.id[3]);
 
     for (idx = 0U; idx < s_default_bus->partition_num; idx++)
     {

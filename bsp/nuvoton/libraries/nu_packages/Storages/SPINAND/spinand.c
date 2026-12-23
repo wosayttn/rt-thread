@@ -38,13 +38,21 @@
 #define SPINAND_REG_STATUS     0xC0U
 
 /* Status register bitmasks */
+#define SPINAND_CFG_QE_EN    0x01U
 #define SPINAND_CFG_BUF_EN   0x08U
 #define SPINAND_CFG_ECC_EN   0x10U
+#define SPINAND_CFG_OTP_EN   0x40U
 #define SPINAND_SR_OIP       0x01U
 #define SPINAND_SR_EFAIL     0x04U
 #define SPINAND_SR_PFAIL     0x08U
 #define SPINAND_SR_ECC_SHIFT 4U
 #define SPINAND_SR_ECC_MASK  0x03U
+
+/* ONFI Parameter Page constants (ONFI 1.0+) */
+#define SPINAND_ONFI_PAGE_SIZE 256U
+#define SPINAND_ONFI_COPIES    3U
+#define SPINAND_ONFI_CRC_INIT  0x4F4EU
+#define SPINAND_ONFI_CRC_POLY  0x8005U
 
 #define SPINAND_BUSY_TIMEOUT_MS 3000U
 
@@ -670,6 +678,250 @@ rt_err_t nu_spinand_jedecid_get(struct rt_qspi_device *qspi, rt_uint32_t *jedec_
     return RT_EOK;
 }
 
+static rt_uint16_t spinand_onfi_crc16(const rt_uint8_t *buf, rt_size_t len)
+{
+    rt_uint16_t crc = SPINAND_ONFI_CRC_INIT;
+    rt_size_t i;
+
+    for (i = 0U; i < len; i++)
+    {
+        rt_uint8_t bit;
+
+        crc ^= (rt_uint16_t)((rt_uint16_t)buf[i] << 8);
+        for (bit = 0U; bit < 8U; bit++)
+        {
+            if ((crc & 0x8000U) != 0U)
+            {
+                crc = (rt_uint16_t)((crc << 1) ^ SPINAND_ONFI_CRC_POLY);
+            }
+            else
+            {
+                crc = (rt_uint16_t)(crc << 1);
+            }
+        }
+    }
+
+    return crc;
+}
+
+static rt_uint16_t spinand_le16(const rt_uint8_t *p)
+{
+    return (rt_uint16_t)(((rt_uint16_t)p[1] << 8) | (rt_uint16_t)p[0]);
+}
+
+static rt_uint32_t spinand_le32(const rt_uint8_t *p)
+{
+    return ((rt_uint32_t)p[3] << 24) |
+           ((rt_uint32_t)p[2] << 16) |
+           ((rt_uint32_t)p[1] << 8) |
+           (rt_uint32_t)p[0];
+}
+
+static void spinand_copy_trimmed_ascii(char *dst, const rt_uint8_t *src, rt_size_t len)
+{
+    rt_size_t end = len;
+    rt_size_t i;
+
+    while ((end > 0U) && ((src[end - 1U] == ' ') || (src[end - 1U] == '\0') || (src[end - 1U] == 0xFFU)))
+    {
+        end--;
+    }
+
+    for (i = 0U; i < end; i++)
+    {
+        rt_uint8_t ch = src[i];
+        dst[i] = ((ch >= 0x20U) && (ch <= 0x7EU)) ? (char)ch : ' ';
+    }
+    dst[end] = '\0';
+}
+
+static rt_err_t spinand_onfi_parse_page(const rt_uint8_t *raw,
+                                        rt_uint8_t copy_idx,
+                                        struct nu_spinand_onfi_params *params)
+{
+    rt_uint16_t expected_crc;
+    rt_uint16_t calc_crc;
+    rt_uint32_t page_size;
+    rt_uint16_t oob_size;
+    rt_uint32_t pages_per_block;
+    rt_uint32_t blocks_per_lun;
+
+    if ((raw[0] != 'O') || (raw[1] != 'N') || (raw[2] != 'F') || (raw[3] != 'I'))
+    {
+        return -RT_ERROR;
+    }
+
+    expected_crc = spinand_le16(&raw[254]);
+    calc_crc = spinand_onfi_crc16(raw, 254U);
+    if (calc_crc != expected_crc)
+    {
+        return -RT_ERROR;
+    }
+
+    page_size = spinand_le32(&raw[80]);
+    oob_size = spinand_le16(&raw[84]);
+    pages_per_block = spinand_le32(&raw[92]);
+    blocks_per_lun = spinand_le32(&raw[96]);
+
+    if ((page_size < 512U) || (page_size > 16384U) ||
+        (oob_size < 16U) || (oob_size > SPINAND_MAX_OOB_SIZE) ||
+        (pages_per_block == 0U) || (blocks_per_lun == 0U))
+    {
+        return -RT_EINVAL;
+    }
+
+    rt_memset(params, 0, sizeof(*params));
+    params->revision = spinand_le16(&raw[4]);
+    spinand_copy_trimmed_ascii(params->manufacturer, &raw[32], 12U);
+    spinand_copy_trimmed_ascii(params->model, &raw[44], 20U);
+    params->jedec_mfr_id = raw[64];
+    params->page_size = page_size;
+    params->oob_size = oob_size;
+    params->pages_per_block = pages_per_block;
+    params->blocks_per_lun = blocks_per_lun;
+    params->lun_count = (raw[100] > 0U) ? raw[100] : 1U;
+    params->bits_per_cell = raw[102];
+    params->max_bad_blocks_per_lun = spinand_le16(&raw[103]);
+    params->ecc_bits = raw[112];
+    params->copy_index = copy_idx;
+    params->crc = calc_crc;
+
+    return RT_EOK;
+}
+
+rt_err_t nu_spinand_onfi_read(struct rt_qspi_device *qspi, struct nu_spinand_onfi_params *params)
+{
+    static const rt_uint32_t s_onfi_otp_pages[2] = { 0x01U, 0x04U };
+    rt_uint8_t orig_cfg = 0U;
+    rt_uint8_t otp_cfg;
+    rt_uint8_t raw[SPINAND_ONFI_PAGE_SIZE];
+    rt_uint32_t page_try;
+    rt_err_t ret;
+
+    if ((qspi == RT_NULL) || (params == RT_NULL))
+    {
+        return -RT_EINVAL;
+    }
+
+    ret = spinand_get_feature(qspi, SPINAND_REG_CONFIG, &orig_cfg);
+    if (ret != RT_EOK)
+    {
+        return ret;
+    }
+
+    /* Enter OTP area access mode with buffer read enabled */
+    otp_cfg = (rt_uint8_t)(orig_cfg | SPINAND_CFG_OTP_EN | SPINAND_CFG_BUF_EN);
+    ret = spinand_set_feature(qspi, SPINAND_REG_CONFIG, otp_cfg);
+    if (ret != RT_EOK)
+    {
+        return ret;
+    }
+
+    ret = -RT_ENOSYS;
+    for (page_try = 0U; page_try < (sizeof(s_onfi_otp_pages) / sizeof(s_onfi_otp_pages[0])); page_try++)
+    {
+        rt_uint32_t otp_page = s_onfi_otp_pages[page_try];
+        rt_uint8_t read_page_cmd[4];
+        rt_uint8_t copy_idx;
+
+        read_page_cmd[0] = SPINAND_CMD_PAGE_READ;
+        read_page_cmd[1] = (rt_uint8_t)((otp_page >> 16) & 0xFFU);
+        read_page_cmd[2] = (rt_uint8_t)((otp_page >> 8) & 0xFFU);
+        read_page_cmd[3] = (rt_uint8_t)(otp_page & 0xFFU);
+
+        if (nu_qspi_send(qspi, read_page_cmd, sizeof(read_page_cmd)) != RT_EOK)
+        {
+            continue;
+        }
+        if (spinand_wait_ready(qspi, RT_NULL) != RT_EOK)
+        {
+            continue;
+        }
+
+        for (copy_idx = 0U; copy_idx < SPINAND_ONFI_COPIES; copy_idx++)
+        {
+            rt_uint16_t col_addr = (rt_uint16_t)((rt_uint32_t)copy_idx * SPINAND_ONFI_PAGE_SIZE);
+            rt_uint8_t read_cmd[4];
+
+            read_cmd[0] = SPINAND_CMD_READ_NORMAL;
+            read_cmd[1] = (rt_uint8_t)((col_addr >> 8) & 0xFFU);
+            read_cmd[2] = (rt_uint8_t)(col_addr & 0xFFU);
+            read_cmd[3] = 0x00U; /* 8 dummy clock cycles */
+
+            if (nu_qspi_send_then_recv(qspi, read_cmd, sizeof(read_cmd), raw, sizeof(raw)) != RT_EOK)
+            {
+                break;
+            }
+
+            if (spinand_onfi_parse_page(raw, copy_idx, params) == RT_EOK)
+            {
+                ret = RT_EOK;
+                break;
+            }
+        }
+
+        if (ret == RT_EOK)
+        {
+            break;
+        }
+    }
+
+    /* Always restore original CONFIG register so chip exits OTP mode */
+    if (spinand_set_feature(qspi, SPINAND_REG_CONFIG, orig_cfg) != RT_EOK)
+    {
+        LOG_W("Failed to restore SPI-NAND CONFIG register after ONFI probe.");
+    }
+
+    return ret;
+}
+
+static void spinand_fill_info_from_onfi(nu_spinand_bus_t bus,
+                                        rt_uint32_t jedec_id,
+                                        const struct nu_spinand_onfi_params *onfi)
+{
+    static const rt_uint8_t s_layout_oob64[SPINAND_SPARE_LAYOUT_SIZE] = {
+        0x04U, 0x04U, 0x14U, 0x04U, 0x24U, 0x04U, 0x34U, 0x04U, 0xFFU, 0x00U
+    };
+    static const rt_uint8_t s_ecc_oob64[SPINAND_SPARE_LAYOUT_SIZE] = {
+        0x08U, 0x08U, 0x18U, 0x08U, 0x28U, 0x08U, 0x38U, 0x08U, 0xFFU, 0x00U
+    };
+    static const rt_uint8_t s_layout_oob128[SPINAND_SPARE_LAYOUT_SIZE] = {
+        0x04U, 0x0CU, 0x14U, 0x0CU, 0x24U, 0x0CU, 0x34U, 0x0CU, 0xFFU, 0x00U
+    };
+    static const rt_uint8_t s_ecc_oob128[SPINAND_SPARE_LAYOUT_SIZE] = {
+        0x40U, 0x40U, 0xFFU, 0x00U
+    };
+
+    rt_memset(&bus->info, 0, sizeof(bus->info));
+    bus->info.jedec_id = jedec_id;
+    bus->info.page_size = (rt_uint16_t)onfi->page_size;
+    bus->info.oob_size = onfi->oob_size;
+    bus->info.quad_read_cmd = 0x6BU;
+    bus->info.read_status_cmd = 0xFFU;
+    bus->info.write_status_cmd = 0xFFU;
+    bus->info.status_value = 0xFFU;
+    bus->info.dummy_bytes = 1U;
+    bus->info.blocks_per_die = onfi->blocks_per_lun;
+    bus->info.pages_per_block = onfi->pages_per_block;
+    bus->info.die_count = onfi->lun_count;
+
+    if (onfi->oob_size >= 128U)
+    {
+        rt_memcpy(bus->info.data_layout, s_layout_oob128, sizeof(bus->info.data_layout));
+        rt_memcpy(bus->info.ecc_layout, s_ecc_oob128, sizeof(bus->info.ecc_layout));
+    }
+    else
+    {
+        rt_memcpy(bus->info.data_layout, s_layout_oob64, sizeof(bus->info.data_layout));
+        rt_memcpy(bus->info.ecc_layout, s_ecc_oob64, sizeof(bus->info.ecc_layout));
+    }
+
+    rt_snprintf(bus->onfi_desc, sizeof(bus->onfi_desc), "%s %s (ONFI)",
+                (onfi->manufacturer[0] != '\0') ? onfi->manufacturer : "SPI-NAND",
+                (onfi->model[0] != '\0') ? onfi->model : "Generic");
+    bus->info.description = bus->onfi_desc;
+}
+
 static rt_err_t spinand_reset(struct rt_qspi_device *qspi)
 {
     rt_uint8_t cmd = SPINAND_CMD_RESET;
@@ -684,7 +936,7 @@ static rt_err_t spinand_reset(struct rt_qspi_device *qspi)
     return spinand_wait_ready(qspi, RT_NULL);
 }
 
-static rt_err_t spinand_configure_die(struct rt_qspi_device *qspi)
+static rt_err_t spinand_configure_die(struct rt_qspi_device *qspi, rt_uint32_t jedec_id)
 {
     rt_uint8_t sr = 0U;
     rt_err_t ret;
@@ -702,13 +954,21 @@ static rt_err_t spinand_configure_die(struct rt_qspi_device *qspi)
         return ret;
     }
 
-    /* Enable buffer read mode (BUF) and on-die hardware ECC (ECC-E) */
+    /* Enable on-die HWECC; enable BUF on Winbond or QE on other ONFI-compliant vendors */
     ret = spinand_get_feature(qspi, SPINAND_REG_CONFIG, &sr);
     if (ret != RT_EOK)
     {
         return ret;
     }
-    sr |= (SPINAND_CFG_BUF_EN | SPINAND_CFG_ECC_EN);
+    sr |= SPINAND_CFG_ECC_EN;
+    if ((jedec_id & 0xFF0000U) == 0xEF0000U)
+    {
+        sr |= SPINAND_CFG_BUF_EN;
+    }
+    else
+    {
+        sr |= SPINAND_CFG_QE_EN;
+    }
     ret = spinand_set_feature(qspi, SPINAND_REG_CONFIG, sr);
     if (ret != RT_EOK)
     {
@@ -825,6 +1085,7 @@ rt_err_t nu_spinand_chip_init(nu_spinand_bus_t bus)
     }
 
     bus->ops = RT_NULL;
+    bus->onfi_detected = RT_FALSE;
     for (idx = 0U; idx < SPINAND_LIST_ELEMENT_NUM; idx++)
     {
         if (jedec_id == s_spinand_flash_list[idx].jedec_id)
@@ -840,8 +1101,28 @@ rt_err_t nu_spinand_chip_init(nu_spinand_bus_t bus)
 
     if (bus->ops == RT_NULL)
     {
-        LOG_E("Unsupported SPI-NAND JEDEC ID: 0x%06X.", jedec_id);
-        return -RT_ENOSYS;
+        struct nu_spinand_onfi_params onfi;
+
+        if (nu_spinand_onfi_read(bus->qspi_device, &onfi) == RT_EOK)
+        {
+            spinand_fill_info_from_onfi(bus, jedec_id, &onfi);
+            bus->ops = &s_spinand_ops_wb;
+            bus->onfi_detected = RT_TRUE;
+            LOG_I("SPI-NAND [%06X] discovered via ONFI (copy %u, ECC=%u-bit): %u+%u@%u@%ux%u.",
+                  jedec_id,
+                  onfi.copy_index,
+                  onfi.ecc_bits,
+                  bus->info.page_size,
+                  bus->info.oob_size,
+                  bus->info.pages_per_block,
+                  bus->info.blocks_per_die,
+                  bus->info.die_count);
+        }
+        else
+        {
+            LOG_E("Unsupported SPI-NAND JEDEC ID: 0x%06X (no valid ONFI parameter page).", jedec_id);
+            return -RT_ENOSYS;
+        }
     }
 
     bus->active_die = SPINAND_DIE_ID0;
@@ -859,7 +1140,7 @@ rt_err_t nu_spinand_chip_init(nu_spinand_bus_t bus)
             }
         }
 
-        ret = spinand_configure_die(bus->qspi_device);
+        ret = spinand_configure_die(bus->qspi_device, jedec_id);
         if (ret != RT_EOK)
         {
             return ret;

@@ -668,6 +668,48 @@ static int nid(int argc, char **argv)
     return (spinand_mtd_read_id(RT_NULL) == RT_EOK) ? 0 : -1;
 }
 
+static int nonfi(int argc, char **argv)
+{
+    struct nu_spinand_onfi_params onfi;
+    rt_err_t ret;
+
+    RT_UNUSED(argc);
+    RT_UNUSED(argv);
+
+    if ((s_default_bus == RT_NULL) || (s_default_bus->qspi_device == RT_NULL))
+    {
+        rt_kprintf("SPI-NAND bus not initialized.\n");
+        return -1;
+    }
+
+    ret = rt_mutex_take(&s_default_bus->lock, RT_WAITING_FOREVER);
+    if (ret != RT_EOK)
+    {
+        return -1;
+    }
+
+    ret = nu_spinand_onfi_read(s_default_bus->qspi_device, &onfi);
+    rt_mutex_release(&s_default_bus->lock);
+
+    if (ret != RT_EOK)
+    {
+        rt_kprintf("ONFI parameter page not found or CRC mismatch (err=%d).\n", ret);
+        return -1;
+    }
+
+    rt_kprintf("[SPI-NAND ONFI Parameter Page] (copy #%u, CRC=0x%04X OK)\n", onfi.copy_index, onfi.crc);
+    rt_kprintf("  Manufacturer    : %s (JEDEC MFR: 0x%02X)\n", onfi.manufacturer, onfi.jedec_mfr_id);
+    rt_kprintf("  Model           : %s\n", onfi.model);
+    rt_kprintf("  ONFI Revision   : 0x%04X\n", onfi.revision);
+    rt_kprintf("  Page + OOB      : %u + %u bytes\n", onfi.page_size, onfi.oob_size);
+    rt_kprintf("  Pages / Block   : %u\n", onfi.pages_per_block);
+    rt_kprintf("  Blocks / LUN    : %u (LUNs: %u, max bad/LUN: %u)\n",
+               onfi.blocks_per_lun, onfi.lun_count, onfi.max_bad_blocks_per_lun);
+    rt_kprintf("  Bits/Cell / ECC : %u-bit/cell, %u-bit ECC\n", onfi.bits_per_cell, onfi.ecc_bits);
+
+    return 0;
+}
+
 static int nlist(int argc, char **argv)
 {
     rt_uint32_t idx;
@@ -1011,6 +1053,7 @@ MSH_CMD_EXPORT(nprobe, check valid window);
 #endif
 
 MSH_CMD_EXPORT(nid, spinand jedec id);
+MSH_CMD_EXPORT(nonfi, dump spinand onfi parameter page);
 MSH_CMD_EXPORT(nlist, list all spinand partitions);
 MSH_CMD_EXPORT(nread, spinand read page);
 MSH_CMD_EXPORT(nwrite, spinand write page);

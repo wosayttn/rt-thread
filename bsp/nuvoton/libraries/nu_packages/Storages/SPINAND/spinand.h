@@ -13,10 +13,30 @@
 
 #define SPINAND_SPARE_LAYOUT_SIZE 16U
 #define SPINAND_MAX_OOB_SIZE      256U
+#define SPINAND_ONFI_DESC_SIZE    48U
 #define SPINAND_DIE_ID0           0U
 #define SPINAND_DIE_ID1           1U
 
 struct nu_spinand_bus;
+
+/* Parsed ONFI Parameter Page subset (ONFI 1.0+) */
+struct nu_spinand_onfi_params
+{
+    rt_uint16_t revision;
+    char manufacturer[13];
+    char model[21];
+    rt_uint8_t jedec_mfr_id;
+    rt_uint32_t page_size;
+    rt_uint16_t oob_size;
+    rt_uint32_t pages_per_block;
+    rt_uint32_t blocks_per_lun;
+    rt_uint8_t lun_count;
+    rt_uint8_t bits_per_cell;
+    rt_uint16_t max_bad_blocks_per_lun;
+    rt_uint8_t ecc_bits;
+    rt_uint8_t copy_index;
+    rt_uint16_t crc;
+};
 
 /* SPI-NAND flash chip descriptor */
 struct nu_spinand_info
@@ -81,6 +101,8 @@ struct nu_spinand_bus
     rt_uint16_t oob_free;
     rt_uint32_t total_blocks;
     rt_bool_t initialized;
+    rt_bool_t onfi_detected;
+    char onfi_desc[SPINAND_ONFI_DESC_SIZE];
 };
 typedef struct nu_spinand_bus *nu_spinand_bus_t;
 
@@ -107,6 +129,7 @@ void nu_spinand_oob_unpack(const struct nu_spinand_info *info,
                            rt_uint8_t *user_oob,
                            rt_uint32_t user_len);
 rt_err_t nu_spinand_jedecid_get(struct rt_qspi_device *qspi, rt_uint32_t *jedec_id);
+rt_err_t nu_spinand_onfi_read(struct rt_qspi_device *qspi, struct nu_spinand_onfi_params *params);
 rt_err_t nu_spinand_chip_init(nu_spinand_bus_t bus);
 rt_err_t nu_spinand_chip_read_page(nu_spinand_bus_t bus,
                                    rt_uint32_t page,

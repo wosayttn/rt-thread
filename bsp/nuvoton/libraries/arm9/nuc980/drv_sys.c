@@ -217,7 +217,13 @@ static void nu_sys_any_go(void)
         pu32ExcepAddr[i] = pu32EPAddr[i];
     }
 
-#if defined(__GNUC__)
+#if defined(__CC_ARM)
+    {
+        register rt_uint32_t zero = 0;
+        /* Invalidate I-Cache after patching exception vector table at 0x0. */
+        __asm volatile { mcr p15, 0, zero, c7, c5, 0 }
+    }
+#elif defined(__GNUC__)
     {
         rt_uint32_t zero = 0;
         /* Invalidate I-Cache after patching exception vector table at 0x0. */

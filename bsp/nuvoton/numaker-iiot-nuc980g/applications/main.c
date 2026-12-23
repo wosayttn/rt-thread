@@ -96,8 +96,8 @@ int main(void)
         }
         rt_thread_mdelay(500);
     }
-#endif
-
+#else
     return 0;
+#endif
 }
 

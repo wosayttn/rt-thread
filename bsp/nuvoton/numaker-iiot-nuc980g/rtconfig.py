@@ -78,9 +78,9 @@ elif PLATFORM == 'armcc':
     EXEC_PATH += '/arm/armcc/bin/'
 
     DEVICE = ' --cpu=' + CORE
-    CFLAGS = DEVICE + ' --apcs=interwork --diag_suppress=870'
+    CFLAGS = DEVICE + ' --apcs=interwork --c99 --diag_suppress=870,94'
     AFLAGS = DEVICE + ' -Iplatform'
-    LFLAGS = DEVICE + ' --strict'
+    LFLAGS = DEVICE + ' --strict --diag_suppress=L6314W'
     LFLAGS += ' --info sizes --info totals --info unused --info veneers'
     LFLAGS += ' --list ' + MAP_FILE
     LFLAGS += ' --scatter  ' + LINK_FILE + '.sct'

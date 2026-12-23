@@ -36,9 +36,9 @@ Nuvoton NuMaker-HMI-N9H30 is an HMI evaluation board powered by the Nuvoton N9H3
 | Toolchain | Version | Linker Script |
 | --------- | ------- | ------------- |
 | Arm GCC | Arm GNU Toolchain 13.3.1 (RT-Thread Env v2.1+) | `linking_scripts/link.ld` |
-| Keil MDK5 | Arm Compiler (uVision 5) | `linking_scripts/link.sct` |
+| Keil MDK4 | Arm Compiler 5 (ArmCC, uVision Legacy `.uvproj`) | `linking_scripts/link.sct` |
 
-Note: For Keil MDK5 development, install [NuMicro_ARM9_Device_Database_Keil](https://www.nuvoton.com/resource-download.jsp?tp_GUID=SW1820201207155701) and `Nu-Link_Keil_Driver`.
+Note: For Keil MDK4 development, install [NuMicro_ARM9_Device_Database_Keil](https://www.nuvoton.com/resource-download.jsp?tp_GUID=SW1820201207155701) and `Nu-Link_Keil_Driver`.
 
 ## 3. Build Instructions
 
@@ -50,11 +50,11 @@ Using RT-Thread Env (Arm GCC):
 scons -j16
 ```
 
-Using Windows Env (Keil MDK5):
+Using Windows Env (Keil MDK4):
 
 ```bat
 set RTT_CC=keil
-scons --target=mdk5
+scons --target=mdk4
 ```
 
 ## 4. Flashing & Serial Console

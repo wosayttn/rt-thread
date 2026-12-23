@@ -184,8 +184,16 @@ static void nu_sys_any_go(void)
         excep_addr[i] = ep_addr[i];
     }
 
-#if defined(__GNUC__)
-    __asm__ volatile("mcr p15, 0, %0, c7, c5, 0" ::"r"(0) : "memory");
+#if defined(__CC_ARM)
+    {
+        register rt_uint32_t zero = 0;
+        __asm volatile { mcr p15, 0, zero, c7, c5, 0 }
+    }
+#elif defined(__GNUC__)
+    {
+        rt_uint32_t zero = 0;
+        __asm__ volatile("mcr p15, 0, %0, c7, c5, 0" : : "r"(zero) : "memory");
+    }
 #endif
 }
 

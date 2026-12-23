@@ -54,10 +54,10 @@ This BSP supports both **NuMaker-IIoT-NUC980G1** (64 MB DDR2) and **NuMaker-IIoT
 
 | IDE/Compiler | Tested Version | Linker Script |
 | -- | -- | -- |
-| Arm GCC | Arm GNU Toolchain 13.3.1 / 6-2017-q1-update | `linking_scripts/link.ld` |
-| Keil MDK5 | uVision 5.x (ArmCC) | `linking_scripts/link.sct` |
+| Arm GCC | Arm GNU Toolchain 13.3.1 / 6-2017-q1-update | `linking_scripts/link.ld` (G1) / `link_g2.ld` (G2) |
+| Keil MDK4 | uVision 5.x Legacy (ArmCC 5.06, `scons --target=mdk4`) | `linking_scripts/link.sct` (G1) / `link_g2.sct` (G2) |
 
-Notice: Please install the ICE driver and [NuMicro_ARM9_Device_Database_Keil](https://www.nuvoton.com/resource-download.jsp?tp_GUID=SW1820201207155701) for Keil MDK development.
+Notice: Please install the ICE driver and [NuMicro_ARM9_Device_Database_Keil](https://www.nuvoton.com/resource-download.jsp?tp_GUID=SW1820201207155701) for Keil MDK4 (`.uvproj`) development.
 
 ## 3. Build Instructions
 
@@ -69,6 +69,10 @@ scons -j16
 menuconfig
 # Select: Hardware Drivers Config -> On-board Peripheral Drivers -> NuMaker-IIoT-NUC980G2 (128MB DDR2)
 scons -j16
+
+# Generate Keil MDK4 project (Windows Env)
+set RTT_CC=keil
+scons --target=mdk4
 ```
 
 ## 4. Program Firmware
@@ -86,6 +90,15 @@ scons -j16
 3. Set Power-on setting to SPI-NOR booting and press Reset.
 
 ### 4.3 SPI-NAND Flash using NuWriter
+
+#### Option A: Lightweight SPI-NAND Preloader (`preload/spinand_spl.bin`, Recommended)
+
+1. Select Type: **SPINAND**, press **Re-Connect** (choose `NUC980DK63YC.ini` for G1 or `NUC980DK71YC.ini` for G2).
+2. Program `preload/spinand_spl.bin` as Image Type **Loader** at Start Address `0x0` with Execute Address `0x03800000`.
+3. Program `rtthread.bin` as Image Type **Data** at Start Address `0x200000` (inside `nand0`, leaving `nand1` at `0x800000` free for YAFFS2).
+4. Set Power-on setting to SPI-NAND booting and press Reset.
+
+#### Option B: U-Boot Chain (`uboot/`)
 
 1. Select Type: **SPINAND**, press **Re-Connect**, then **Erase All**.
 2. Program `uboot/u-boot-spl.bin` as **Loader** at Execute Address `0x200`.

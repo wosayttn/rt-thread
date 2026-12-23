@@ -398,9 +398,9 @@ static rt_err_t nu_i2s_configure(struct rt_audio_device *audio, struct rt_audio_
     switch (caps->main_type)
     {
     case AUDIO_TYPE_MIXER:
-        if (psNuI2s->AcodecOps->nu_acodec_mixer_control)
+        if (pNuACodecOps->nu_acodec_mixer_control)
         {
-            psNuI2s->AcodecOps->nu_acodec_mixer_control(caps->sub_type, caps->udata.value);
+            pNuACodecOps->nu_acodec_mixer_control(caps->sub_type, caps->udata.value);
         }
         break;
 

@@ -155,9 +155,14 @@ rt_weak void rt_hw_cpu_dcache_ops(int ops, void *addr, int size)
 
     if (ops & RT_HW_CACHE_FLUSH)
     {
-        rt_uint32_t zero = 0;
         /* Drain ARM926EJ-S write buffer so DMA sees cleaned cache lines in RAM. */
+#if defined(__CC_ARM)
+        register rt_uint32_t zero = 0;
+        __asm volatile { mcr p15, 0, zero, c7, c10, 4 }
+#elif defined(__GNUC__)
+        rt_uint32_t zero = 0;
         __asm__ volatile("mcr p15, 0, %0, c7, c10, 4" : : "r"(zero) : "memory");
+#endif
     }
 #else
     RT_UNUSED(ops);

@@ -70,7 +70,6 @@ static rt_ssize_t nu_emac_read(rt_device_t dev, rt_off_t pos, void *buffer, rt_s
 static rt_ssize_t nu_emac_write(rt_device_t dev, rt_off_t pos, const void *buffer, rt_size_t size);
 static rt_err_t nu_emac_tx(rt_device_t dev, struct pbuf *p);
 static struct pbuf *nu_emac_rx(rt_device_t dev);
-static void rt_hw_nu_emac_assign_macaddr(nu_emac_t psNuEMAC);
 static int rt_hw_nu_emac_init(void);
 static void *nu_emac_memcpy(void *dest, void *src, unsigned int count);
 static void nu_emac_tx_isr(int vector, void *param);

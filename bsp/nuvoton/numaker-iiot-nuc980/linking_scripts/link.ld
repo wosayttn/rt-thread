@@ -4,7 +4,8 @@ ENTRY(system_vectors)
 
 MEMORY
 {
-    RAM  (rwx)   : ORIGIN = 0x000000, LENGTH = 0x04000000
+    RAM      (rwx) : ORIGIN = 0x00000000, LENGTH = 0x03F00000
+    RAM_NCNB (rw)  : ORIGIN = 0x03F00000, LENGTH = 0x00100000
 }
 
 SECTIONS
@@ -18,7 +19,7 @@ SECTIONS
         *(.text)
         *(.text.*)
         *(.gnu.linkonce.t*)
-        
+
         /* section information for finsh shell */
         . = ALIGN(4);
         __fsymtab_start = .;
@@ -30,7 +31,7 @@ SECTIONS
         __vsymtab_start = .;
         KEEP(*(VSymTab))
         __vsymtab_end = .;
-        . = ALIGN(4);   
+        . = ALIGN(4);
 
         /* section information for modules */
         . = ALIGN(4);
@@ -51,6 +52,13 @@ SECTIONS
         __rt_utest_tc_tab_start = .;
         KEEP(*(UtestTcTab))
         __rt_utest_tc_tab_end = .;
+        . = ALIGN(4);
+
+        /* section information for usbh class */
+        . = ALIGN(4);
+        __usbh_class_info_start__ = .;
+        KEEP(*(.usbh_class_info))
+        __usbh_class_info_end__ = .;
         . = ALIGN(4);
     }
 
@@ -84,7 +92,7 @@ SECTIONS
 
     . = ALIGN(4);
     .nobss : { *(.nobss) }
-    
+
     . = ALIGN(4);
     __bss_start__ = .;
     __bss_start = .;
@@ -98,6 +106,18 @@ SECTIONS
     __bss_end = .;
     __bss_end__ = .;
     _end = .;
+
+    /* 1 MB tail non-cacheable DDR region (0x03F00000 .. 0x03FFFFFF) for CherryUSB DMA */
+    .noncacheable (NOLOAD) : ALIGN(4096)
+    {
+        __noncacheable_start = .;
+        *(.noncacheable)
+        *(.noncacheable.*)
+        *(.NonCacheable)
+        *(.NonCacheable.*)
+        . = ALIGN(32);
+        __noncacheable_end = .;
+    } > RAM_NCNB
 
     /* stabs debugging sections. */
     .stab 0 : { *(.stab) }
@@ -113,4 +133,3 @@ SECTIONS
     .debug_pubnames 0 : { *(.debug_pubnames) }
     .debug_aranges 0 : { *(.debug_aranges) }
 }
-

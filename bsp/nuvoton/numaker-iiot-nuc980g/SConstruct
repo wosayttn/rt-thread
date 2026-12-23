@@ -60,6 +60,14 @@ Export('SDK_LIB')
 # prepare building environment
 objs = PrepareBuilding(env, RTT_ROOT, has_libcpu=False)
 
+if GetDepend(['BOARD_USING_NUC980G2']):
+    if rtconfig.PLATFORM == 'gcc':
+        env['LINKFLAGS'] = env['LINKFLAGS'].replace('linking_scripts/link.ld', 'linking_scripts/link_g2.ld')
+        rtconfig.LFLAGS = rtconfig.LFLAGS.replace('linking_scripts/link.ld', 'linking_scripts/link_g2.ld')
+    elif rtconfig.PLATFORM == 'armcc':
+        env['LINKFLAGS'] = env['LINKFLAGS'].replace('linking_scripts/link.sct', 'linking_scripts/link_g2.sct')
+        rtconfig.LFLAGS = rtconfig.LFLAGS.replace('linking_scripts/link.sct', 'linking_scripts/link_g2.sct')
+
 nuvoton_library = 'arm9/nuc980'
 rtconfig.BSP_LIBRARY_TYPE = nuvoton_library
 

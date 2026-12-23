@@ -599,6 +599,31 @@ config BSP_USING_EBI
     bool "Enable External Bus Interface(EBI)"
     default n
 
+menuconfig BSP_USING_USB
+    bool "Enable USB Interfaces"
+    select RT_USING_CHERRYUSB
+    select RT_USING_TIMER_SOFT
+
+    if BSP_USING_USB
+        config BSP_USING_HSUSBD
+            bool "Enable High-Speed USB Device Controller(HSUSBD)"
+            select RT_USING_CHERRYUSB
+            select RT_CHERRYUSB_DEVICE
+
+        config BSP_USING_HSUSBH
+            bool "Enable High-Speed USB Host Controller(HSUSBH)"
+            select RT_USING_CHERRYUSB
+            select RT_CHERRYUSB_HOST
+
+        config BSP_USING_USBD
+            bool "Enable USB Device Controller(USBD)"
+            select BSP_USING_HSUSBD
+
+        config BSP_USING_USBH
+            bool "Enable USB Host Controller(USBH)"
+            select BSP_USING_HSUSBH
+    endif
+
 
 config RT_SOFT_I2C0_HAS_PIN_DEFAULT
     bool

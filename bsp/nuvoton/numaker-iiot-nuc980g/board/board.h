@@ -20,13 +20,14 @@ extern int __bss_end;
 #error "Unsupported toolchain"
 #endif
 
-#define BOARD_SDRAM_START 0x0
+#define BOARD_SDRAM_START 0x00000000
 #if defined(BOARD_USING_NUC980G2)
 #define BOARD_SDRAM_SIZE 0x08000000
 #else
 #define BOARD_SDRAM_SIZE 0x04000000
 #endif
-#define BOARD_HEAP_END ((void *)BOARD_SDRAM_SIZE)
+#define BOARD_SDRAM_NCNB_SIZE 0x00100000
+#define BOARD_HEAP_END        ((void *)(BOARD_SDRAM_SIZE - BOARD_SDRAM_NCNB_SIZE))
 
 #if defined(RT_USING_MTD_NAND)
 #include <drivers/mtd_nand.h>

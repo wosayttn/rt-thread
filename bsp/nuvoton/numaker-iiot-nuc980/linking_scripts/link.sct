@@ -1,5 +1,5 @@
-LR_IROM1 0x00000000 0x04000000  {    ; load region size_region
-    ER_IROM1 0x00000000 0x04000000  {  ; load address = execution address
+LR_IROM1 0x00000000 0x03f00000  {    ; 63 MB cached DDR region
+    ER_IROM1 0x00000000 0x03f00000  {  ; load address = execution address
         *.o (RESET, +First)
         *(InRoot$$Sections)
         .ANY (+RO)
@@ -7,5 +7,10 @@ LR_IROM1 0x00000000 0x04000000  {    ; load region size_region
     RW_RAM1 +0  {  ; RW_RAM1 start address is after ER_ROM1
         .ANY (+RW +ZI)
     }
+    RW_NCNB 0x03f00000 UNINIT 0x00100000  {  ; 1 MB tail non-cacheable DDR region for CherryUSB
+        *(.noncacheable)
+        *(.noncacheable.*)
+        *(.NonCacheable)
+        *(.NonCacheable.*)
+    }
 }
-

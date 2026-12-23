@@ -98,7 +98,11 @@ static struct nu_sdh nu_sdh_arr[] = {
 #if defined(BSP_USING_SDH1)
     {
         .name = "sdh1",
+#if defined(BSP_USING_SDH0)
         .mnt_point = "/sd1",
+#else
+        .mnt_point = "/sd0",
+#endif
         .base = SDH1,
         .irqn = IRQ_SDH,
         .rstidx = SDHRST,
@@ -203,8 +207,9 @@ static void SDH_Enable(SDH_T *sdh)
     {
     }
 
+    sdh->INTEN |= SDH_INTEN_CDSRC_Msk;
     SDH_CLR_INT_FLAG(sdh, 0xFFFFFFFFUL);
-    sdh->INTEN |= SDH_INTEN_CDSRC_Msk | SDH_INTEN_CDIEN_Msk;
+    sdh->INTEN |= SDH_INTEN_CDIEN_Msk;
 }
 
 static void nu_sdh_sendcmd_done(SDH_T *sdh, struct rt_mmcsd_cmd *cmd)
@@ -458,7 +463,7 @@ exit_nu_sdh_sendcmd:
         sdh->CTL = saved_ctl;
     }
     SDH_CLR_INT_FLAG(sdh, SDH_INTSTS_RTOIF_Msk | SDH_INTSTS_DITOIF_Msk |
-                          SDH_INTSTS_BLKDIF_Msk | SDH_INTSTS_CRCIF_Msk);
+                              SDH_INTSTS_BLKDIF_Msk | SDH_INTSTS_CRCIF_Msk);
 
     return ret;
 }
@@ -645,7 +650,13 @@ static void nu_sdh_isr(int vector, void *param)
             NuSdh->LastNotice = cur_tick;
             if (NuSdh->host != RT_NULL)
             {
-                mmcsd_change(NuSdh->host);
+                rt_bool_t card_present = (SDH_GetCD(sdh) != 0) ? RT_TRUE : RT_FALSE;
+                rt_bool_t card_attached = (NuSdh->host->card != RT_NULL) ? RT_TRUE : RT_FALSE;
+
+                if (card_present != card_attached)
+                {
+                    mmcsd_change(NuSdh->host);
+                }
             }
         }
         SDH_CLR_INT_FLAG(sdh, SDH_INTSTS_CDIF_Msk);
@@ -755,13 +766,15 @@ static void nu_sdh_host_init(nu_sdh_t sdh, int idx)
 
     SDH_Enable(sdh->base);
 
-    rt_hw_interrupt_install(sdh->irqn, nu_sdh_isr, sdh, sdh->name);
-    rt_hw_interrupt_umask(sdh->irqn);
-
     if (SDH_GetCD(sdh->base))
     {
+        sdh->LastNotice = rt_tick_get();
         mmcsd_change(host);
     }
+
+    SDH_CLR_INT_FLAG(sdh->base, SDH_INTSTS_CDIF_Msk);
+    rt_hw_interrupt_install(sdh->irqn, nu_sdh_isr, sdh, sdh->name);
+    rt_hw_interrupt_umask(sdh->irqn);
 }
 
 static int rt_hw_sdh_init(void)

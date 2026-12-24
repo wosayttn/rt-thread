@@ -82,6 +82,7 @@ static int filesystem_init(void)
         if (fal_init() < 0)
         {
             LOG_E("FAL init failed.");
+            result = -RT_ERROR;
         }
     }
 #endif
@@ -99,7 +100,7 @@ static int filesystem_init(void)
 #endif
 
 #if defined(RT_USING_FAL) && defined(FAL_USING_SFUD_PORT) && defined(BOARD_USING_QSPI_FLASH)
-    if (rt_device_find(FAL_USING_NOR_FLASH_DEV_NAME) != RT_NULL)
+    if (fal_init_check() && (rt_device_find(FAL_USING_NOR_FLASH_DEV_NAME) != RT_NULL))
     {
         struct rt_device *nor_flash = fal_blk_device_create(PARTITION_NAME_FILESYSTEM);
         if (nor_flash == RT_NULL)

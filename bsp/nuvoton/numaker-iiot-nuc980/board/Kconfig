@@ -48,60 +48,37 @@ menu "Hardware Drivers Config"
             select NU_PKG_USING_SPINAND
             default y
 
-    endmenu
+        choice
+            prompt "Select USB0 Port Role"
+            default BOARD_USING_USB0_NONE
 
-    menu "Board extended module drivers"
+            config BOARD_USING_HSUSBD
+                bool "Enable USB0 High-Speed Device (HSUSBD)"
+                select BSP_USING_USB
+                select BSP_USING_HSUSBD
+                help
+                    Configure USB0 port as High-Speed USB 2.0 Device via CherryUSB.
 
-        config BOARD_USING_MAX31875
-            bool "MAX31875 Temperature sensor(over i2c1)"
-            select NU_PKG_USING_MAX31875
-            select BSP_USING_I2C
-            select BSP_USING_I2C1
+            config BOARD_USING_USB0_HOST
+                bool "Enable USB0 High-Speed Host (EHCI Port 0)"
+                select BSP_USING_USB
+                select BSP_USING_HSUSBH
+                help
+                    Route USB0 PHY to EHCI Host Port 0 via SYS_MISCFCR[11] and SYS_PWRON[16].
+
+            config BOARD_USING_USB0_NONE
+                bool "Disable USB0 Port"
+                help
+                    Disable USB0 port.
+        endchoice
+
+        config BOARD_USING_HSUSBH
+            bool "Enable USB1 High-Speed Host (EHCI Port 1)"
+            select BSP_USING_USB
+            select BSP_USING_HSUSBH
             default n
-
-        config BOARD_USING_LCD_ILI9341
-            bool "LCD ILI9341 (over spi0)"
-            select RT_USING_TOUCH
-            select BSP_USING_ADC
-            select BSP_USING_ADC_TOUCH
-            select NU_PKG_USING_ADC_TOUCH
-            select NU_PKG_USING_ILI9341
-            select NU_PKG_ILI9341_WITH_OFFSCREEN_FRAMEBUFFER
-            select NU_PKG_ILI9341_HORIZONTAL
-            select BSP_USING_SPI
-            select BSP_USING_SPI0
-            default n
-
-        if BOARD_USING_LCD_ILI9341
-
-            config BOARD_USING_ILI9341_PIN_BACKLIGHT
-            int "Specify the pin index of backlight pin index"
-                range 0 127
-                default 103
-
-            config BOARD_USING_ILI9341_PIN_RESET
-            int "Specify the pin index of reset pin index"
-                range 0 127
-                default 90
-
-            config BOARD_USING_ILI9341_PIN_DC
-            int "Specify the pin index of data&command switching"
-                range 0 127
-                default 89
-
-        endif
-
-        config BOARD_USING_ESP8266
-            bool "ESP8266 Wi-Fi module supporting(over uart1)"
-            select RT_SERIAL_USING_DMA
-            select BSP_USING_UART
-            select BSP_USING_UART1
-            select BSP_USING_UART1_RX_DMA
-            select BSP_USING_UART1_TX_DMA
-            select PKG_USING_AT_DEVICE
-            select AT_DEVICE_USING_ESP8266
-            select AT_DEVICE_ESP8266_INIT_ASYN
-            default n
+            help
+                Enable USB1 Type-A High-Speed Host port via CherryUSB EHCI.
 
     endmenu
 

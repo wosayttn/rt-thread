@@ -6,6 +6,7 @@
 
 #include <rtconfig.h>
 #include <rtdevice.h>
+#include <rthw.h>
 #include "board.h"
 
 #if defined(BOARD_USING_QSPI_FLASH)
@@ -58,7 +59,7 @@ struct rt_mtd_nand_device mtd_partitions[MTD_FMINAND_PARTITION_NUM] = {
 
 #if defined(BOARD_USING_NAU8822) && defined(NU_PKG_USING_NAU8822)
 #include <acodec_nau8822.h>
-static S_NU_NAU8822_CONFIG sCodecConfig = {
+static S_NU_NAU8822_CONFIG s_codec_cfg = {
     .i2c_bus_name = "i2c0",
     .i2s_bus_name = "sound0",
     .pin_phonejack_en = -1,
@@ -67,12 +68,9 @@ static S_NU_NAU8822_CONFIG sCodecConfig = {
 
 static int rt_hw_nau8822_port(void)
 {
-    if (nu_hw_nau8822_init(&sCodecConfig) != RT_EOK)
-    {
-        return -1;
-    }
+    rt_err_t ret = nu_hw_nau8822_init(&s_codec_cfg);
 
-    return 0;
+    return (int)ret;
 }
 INIT_COMPONENT_EXPORT(rt_hw_nau8822_port);
 #endif /* BOARD_USING_NAU8822 */
@@ -102,7 +100,7 @@ static int rt_hw_gt911_port(void)
 
     if (rt_hw_gt911_init("gt911", &cfg) != RT_EOK)
     {
-        return -1;
+        return -RT_ERROR;
     }
 
     return tpc_sample("gt911");
@@ -130,7 +128,7 @@ static int rt_hw_ft5446_port(void)
 
     if (rt_hw_ft5446_init("ft5446", &cfg) != RT_EOK)
     {
-        return -1;
+        return -RT_ERROR;
     }
 
     return tpc_sample("ft5446");
@@ -143,11 +141,11 @@ INIT_ENV_EXPORT(rt_hw_ft5446_port);
 #define BUZZER_PWM_DEV_NAME    "pwm0"
 #define BUZZER_PWM_DEV_CHANNEL (1)
 
-static void PlayRingTone(void)
+static void play_ring_tone(void)
 {
     struct rt_device_pwm *pwm_dev;
     rt_uint32_t period = 1000;
-    int i, j;
+    rt_uint32_t i, j;
 
     if ((pwm_dev = (struct rt_device_pwm *)rt_device_find(BUZZER_PWM_DEV_NAME)) != RT_NULL)
     {
@@ -180,8 +178,8 @@ static void PlayRingTone(void)
 #ifdef FINSH_USING_MSH
 static int buzzer_test(void)
 {
-    PlayRingTone();
-    return 0;
+    play_ring_tone();
+    return RT_EOK;
 }
 MSH_CMD_EXPORT(buzzer_test, Buzzer - Play ring tone);
 #endif
@@ -195,29 +193,38 @@ MSH_CMD_EXPORT(buzzer_test, Buzzer - Play ring tone);
 #define LCM_BACKLIGHT_CTRL NU_GET_PININDEX(NU_PH, 3)
 #endif
 
-#define LCM_PWM_DEV_NAME "pwm0"
-#define LCM_PWM_CHANNEL  (0)
+#define LCM_PWM_DEV_NAME  "pwm0"
+#define LCM_PWM_CHANNEL   (0)
+#define LCM_PB2_MFP_MASK  (0x00000F00UL)
+#define LCM_PB2_MFP_PWM0  (0x00000D00UL)
 
 void nu_lcd_backlight_on(void)
 {
+    rt_base_t level;
 #if defined(RT_USING_PWM)
     struct rt_device_pwm *pwm_dev;
 
     if ((pwm_dev = (struct rt_device_pwm *)rt_device_find(LCM_PWM_DEV_NAME)) != RT_NULL)
     {
-        rt_pwm_set(pwm_dev, LCM_PWM_CHANNEL, 100000, 80000);
-        rt_pwm_enable(pwm_dev, LCM_PWM_CHANNEL);
-        /* Switch PB2 from GPIO LOW to PWM0 output only after PWM is active */
-        outpw(REG_SYS_GPB_MFPL, (inpw(REG_SYS_GPB_MFPL) & ~0x00000f00UL) | 0x00000d00UL);
+        if ((rt_pwm_set(pwm_dev, LCM_PWM_CHANNEL, 100000, 80000) == RT_EOK) &&
+            (rt_pwm_enable(pwm_dev, LCM_PWM_CHANNEL) == RT_EOK))
+        {
+            /* Switch PB2 from GPIO LOW to PWM0 output only after PWM is active */
+            level = rt_hw_interrupt_disable();
+            outpw(REG_SYS_GPB_MFPL, (inpw(REG_SYS_GPB_MFPL) & ~LCM_PB2_MFP_MASK) | LCM_PB2_MFP_PWM0);
+            rt_hw_interrupt_enable(level);
+        }
     }
     else
     {
         rt_kprintf("Can't find %s\n", LCM_PWM_DEV_NAME);
     }
 #else
+    level = rt_hw_interrupt_disable();
     GPIO_SetBit(GPIOB, BIT2);
     GPIO_OpenBit(GPIOB, BIT2, DIR_OUTPUT, NO_PULL_UP);
-    outpw(REG_SYS_GPB_MFPL, inpw(REG_SYS_GPB_MFPL) & ~0x00000f00UL);
+    outpw(REG_SYS_GPB_MFPL, inpw(REG_SYS_GPB_MFPL) & ~LCM_PB2_MFP_MASK);
+    rt_hw_interrupt_enable(level);
 #endif
 
 #if defined(RT_USING_PIN)
@@ -228,10 +235,14 @@ void nu_lcd_backlight_on(void)
 
 void nu_lcd_backlight_off(void)
 {
+    rt_base_t level;
+
     /* Switch PB2 back to GPIO Output LOW before disabling PWM0 (which idles HIGH) */
+    level = rt_hw_interrupt_disable();
     GPIO_ClrBit(GPIOB, BIT2);
     GPIO_OpenBit(GPIOB, BIT2, DIR_OUTPUT, NO_PULL_UP);
-    outpw(REG_SYS_GPB_MFPL, inpw(REG_SYS_GPB_MFPL) & ~0x00000f00UL);
+    outpw(REG_SYS_GPB_MFPL, inpw(REG_SYS_GPB_MFPL) & ~LCM_PB2_MFP_MASK);
+    rt_hw_interrupt_enable(level);
 
 #if defined(RT_USING_PIN)
     rt_pin_mode(LCM_BACKLIGHT_CTRL, PIN_MODE_OUTPUT);
@@ -239,27 +250,30 @@ void nu_lcd_backlight_off(void)
 #endif
 
 #if defined(RT_USING_PWM)
-    struct rt_device_pwm *pwm_dev;
+    {
+        struct rt_device_pwm *pwm_dev;
 
-    if ((pwm_dev = (struct rt_device_pwm *)rt_device_find(LCM_PWM_DEV_NAME)) != RT_NULL)
-    {
-        rt_pwm_disable(pwm_dev, LCM_PWM_CHANNEL);
-    }
-    else
-    {
-        rt_kprintf("Can't find %s\n", LCM_PWM_DEV_NAME);
+        if ((pwm_dev = (struct rt_device_pwm *)rt_device_find(LCM_PWM_DEV_NAME)) != RT_NULL)
+        {
+            rt_pwm_disable(pwm_dev, LCM_PWM_CHANNEL);
+        }
+        else
+        {
+            rt_kprintf("Can't find %s\n", LCM_PWM_DEV_NAME);
+        }
     }
 #endif
 }
 
 static int rt_hw_lcm_port(void)
 {
-    return 0;
+    nu_lcd_backlight_off();
+    return RT_EOK;
 }
 INIT_COMPONENT_EXPORT(rt_hw_lcm_port);
 #endif /* BOARD_USING_LCM */
 
-#if defined(BOARD_USING_RS485) && defined(FINSH_USING_MSH)
+#if defined(BOARD_USING_RS485) && defined(BSP_USING_UART) && defined(FINSH_USING_MSH)
 
 #include <drv_uart.h>
 
@@ -269,19 +283,25 @@ static int test_rs485(int argc, char **argv)
     char txbuf[16];
     rt_err_t ret;
     rt_ssize_t written;
-    int str_len;
+    rt_size_t str_len;
 
     if (argc < 2)
     {
         rt_kprintf("Usage: test_rs485 <uart_dev>\n");
-        return -1;
+        return -RT_EINVAL;
     }
 
     serial = rt_device_find(argv[1]);
-    if (!serial)
+    if (serial == RT_NULL)
     {
         rt_kprintf("Can't find %s. EXIT.\n", argv[1]);
-        return -1;
+        return -RT_ERROR;
+    }
+
+    if ((serial->type != RT_Device_Class_Char) || (rt_strncmp(argv[1], "uart", 4) != 0))
+    {
+        rt_kprintf("%s is not a UART device.\n", argv[1]);
+        return -RT_EINVAL;
     }
 
     /* Interrupt RX */
@@ -289,28 +309,28 @@ static int test_rs485(int argc, char **argv)
     if (ret != RT_EOK)
     {
         rt_kprintf("Failed to open %s (%d).\n", argv[1], ret);
-        return -1;
+        return (int)ret;
     }
 
     /* Nuvoton private command */
     nu_uart_set_rs485aud((struct rt_serial_device *)serial, RT_FALSE);
 
     rt_snprintf(&txbuf[0], sizeof(txbuf), "Hello World!\r\n");
-    str_len = (int)rt_strlen(txbuf);
+    str_len = rt_strlen(txbuf);
 
     /* Say Hello */
     written = rt_device_write(serial, 0, &txbuf[0], str_len);
     rt_device_close(serial);
 
-    if (written != str_len)
+    if (written != (rt_ssize_t)str_len)
     {
-        rt_kprintf("Write failed (%d/%d).\n", (int)written, str_len);
-        return -1;
+        rt_kprintf("Write failed (%d/%u).\n", (int)written, (unsigned int)str_len);
+        return -RT_ERROR;
     }
 
-    return 0;
+    return RT_EOK;
 }
 MSH_CMD_EXPORT(test_rs485, test rs485 communication);
 
-#endif /* defined(BOARD_USING_RS485) && defined(FINSH_USING_MSH) */
+#endif /* defined(BOARD_USING_RS485) && defined(BSP_USING_UART) && defined(FINSH_USING_MSH) */
 

@@ -3,10 +3,10 @@ import os
 ARCH     = 'arm'
 CPU      = 'arm926'
 # toolchains options
-CROSS_TOOL 	= 'gcc'
+CROSS_TOOL     = 'gcc'
 
 if os.getenv('RTT_CC'):
-	CROSS_TOOL = os.getenv('RTT_CC')
+    CROSS_TOOL = os.getenv('RTT_CC')
 if os.getenv('RTT_ROOT'):
     RTT_ROOT = os.getenv('RTT_ROOT')
 
@@ -14,20 +14,20 @@ if os.getenv('RTT_ROOT'):
 # EXEC_PATH is the compiler execute path, for example, CodeSourcery, Keil MDK, IAR
 
 if  CROSS_TOOL == 'gcc':
-	PLATFORM = 'gcc'
-	EXEC_PATH = r'C:\Program Files (x86)\GNU Tools ARM Embedded\6 2017-q1-update\bin'
+    PLATFORM = 'gcc'
+    EXEC_PATH = r'C:\Program Files (x86)\GNU Tools ARM Embedded\6 2017-q1-update\bin'
 elif CROSS_TOOL == 'keil':
-	PLATFORM 	= 'armcc'
-	EXEC_PATH 	= r'C:\Keil_v5'
+    PLATFORM     = 'armcc'
+    EXEC_PATH     = r'C:\Keil_v5'
 
 if os.getenv('RTT_EXEC_PATH'):
-	EXEC_PATH = os.getenv('RTT_EXEC_PATH')
+    EXEC_PATH = os.getenv('RTT_EXEC_PATH')
 
 #BUILD = 'debug'
 BUILD = ''
 
 CORE = 'arm926ej-s'
-MAP_FILE = 'rtthread_n9h30.map'
+MAP_FILE = 'rtthread_n9h31.map'
 LINK_FILE = 'linking_scripts/link'
 TARGET_NAME = 'rtthread.bin'
 
@@ -46,7 +46,7 @@ if PLATFORM == 'gcc':
     OBJCPY = PREFIX + 'objcopy'
 
     DEVICE = ' -mcpu=arm926ej-s'
-    CFLAGS = DEVICE
+    CFLAGS = DEVICE + ' -ffunction-sections -fdata-sections'
     AFLAGS = '-c'+ DEVICE + ' -x assembler-with-cpp'
     AFLAGS += ' -Iplatform'
     LFLAGS = DEVICE
@@ -78,9 +78,9 @@ elif PLATFORM == 'armcc':
     EXEC_PATH += '/arm/armcc/bin/'
 
     DEVICE = ' --cpu=' + CORE
-    CFLAGS = DEVICE + ' --apcs=interwork --diag_suppress=870'
+    CFLAGS = DEVICE + ' --apcs=interwork --c99 --diag_suppress=870,94'
     AFLAGS = DEVICE + ' -Iplatform'
-    LFLAGS = DEVICE + ' --strict'
+    LFLAGS = DEVICE + ' --strict --diag_suppress=L6314W'
     LFLAGS += ' --info sizes --info totals --info unused --info veneers'
     LFLAGS += ' --list ' + MAP_FILE
     LFLAGS += ' --scatter  ' + LINK_FILE + '.sct'

@@ -446,6 +446,7 @@
 /* On-board Peripheral Drivers */
 
 #define BSP_USING_CONSOLE
+#define BOARD_USING_USB0_NONE
 /* end of On-board Peripheral Drivers */
 
 /* Board extended module drivers */

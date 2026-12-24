@@ -43,6 +43,9 @@
 #define SPINAND_CFG_BUF_EN      0x08U
 #define SPINAND_CFG_ECC_EN      0x10U
 #define SPINAND_SR_OIP          0x01U
+#define SPINAND_SR_ECC_MSK      0x30U
+#define SPINAND_SR_ECC_UNCORR   0x20U
+#define SPL_QSPI_TIMEOUT        500000U
 
 __attribute__((section(".text.entry"), naked)) void _start(void)
 {
@@ -109,8 +112,11 @@ static void spl_qspi0_init(void)
 
     /* Ensure controller is disabled before configuring */
     REG32(REG_QSPI0_CTL) = 0UL;
-    while ((REG32(REG_QSPI0_STATUS) & SPL_QSPI_STS_ENSTS) != 0UL)
     {
+        uint32_t loops = SPL_QSPI_TIMEOUT;
+        while (((REG32(REG_QSPI0_STATUS) & SPL_QSPI_STS_ENSTS) != 0UL) && (--loops > 0U))
+        {
+        }
     }
 
     /* PCLK1=150 MHz -> CLKDIV=1 gives 75 MHz SPI bus clock; manual SS HIGH */
@@ -130,7 +136,9 @@ static void spl_qspi_cs_low(void)
 
 static void spl_qspi_cs_high(void)
 {
-    while ((REG32(REG_QSPI0_STATUS) & SPL_QSPI_STS_BUSY) != 0UL)
+    uint32_t loops = SPL_QSPI_TIMEOUT;
+
+    while (((REG32(REG_QSPI0_STATUS) & SPL_QSPI_STS_BUSY) != 0UL) && (--loops > 0U))
     {
     }
     REG32(REG_QSPI0_SSCTL) = 0x05UL;
@@ -140,18 +148,25 @@ static void spl_qspi_write(const uint8_t *tx_buf, uint32_t len)
 {
     uint32_t tx_cnt = 0U;
     uint32_t rx_cnt = 0U;
+    uint32_t loops = SPL_QSPI_TIMEOUT;
 
-    while (rx_cnt < len)
+    while ((rx_cnt < len) && (loops > 0U))
     {
         if ((tx_cnt < len) && ((REG32(REG_QSPI0_STATUS) & SPL_QSPI_STS_TXFULL) == 0UL))
         {
             REG32(REG_QSPI0_TX) = (uint32_t)tx_buf[tx_cnt++];
+            loops = SPL_QSPI_TIMEOUT;
         }
 
         if ((REG32(REG_QSPI0_STATUS) & SPL_QSPI_STS_RXEMP) == 0UL)
         {
             (void)REG32(REG_QSPI0_RX);
             rx_cnt++;
+            loops = SPL_QSPI_TIMEOUT;
+        }
+        else
+        {
+            loops--;
         }
     }
 }
@@ -160,18 +175,25 @@ static void spl_qspi_read(volatile uint8_t *rx_buf, uint32_t len)
 {
     uint32_t tx_cnt = 0U;
     uint32_t rx_cnt = 0U;
+    uint32_t loops = SPL_QSPI_TIMEOUT;
 
-    while (rx_cnt < len)
+    while ((rx_cnt < len) && (loops > 0U))
     {
         if ((tx_cnt < len) && ((REG32(REG_QSPI0_STATUS) & SPL_QSPI_STS_TXFULL) == 0UL))
         {
             REG32(REG_QSPI0_TX) = 0xFFUL;
             tx_cnt++;
+            loops = SPL_QSPI_TIMEOUT;
         }
 
         if ((REG32(REG_QSPI0_STATUS) & SPL_QSPI_STS_RXEMP) == 0UL)
         {
             rx_buf[rx_cnt++] = (uint8_t)REG32(REG_QSPI0_RX);
+            loops = SPL_QSPI_TIMEOUT;
+        }
+        else
+        {
+            loops--;
         }
     }
 }
@@ -192,13 +214,21 @@ static uint8_t spl_spinand_get_feature(uint8_t reg_addr)
     return val;
 }
 
-static void spl_spinand_wait_ready(void)
+static uint8_t spl_spinand_wait_ready(void)
 {
-    uint32_t loops = 500000U;
+    uint32_t loops = SPL_QSPI_TIMEOUT;
+    uint8_t sr = SPINAND_SR_OIP;
 
-    while (((spl_spinand_get_feature(SPINAND_REG_STATUS) & SPINAND_SR_OIP) != 0U) && (--loops > 0U))
+    while (loops-- > 0U)
     {
+        sr = spl_spinand_get_feature(SPINAND_REG_STATUS);
+        if ((sr & SPINAND_SR_OIP) == 0U)
+        {
+            return sr;
+        }
     }
+
+    return sr;
 }
 
 static void spl_spinand_set_feature(uint8_t reg_addr, uint8_t val)
@@ -228,9 +258,10 @@ static uint8_t spl_spinand_read_mfr_id(void)
     return raw[1];
 }
 
-static void spl_spinand_page_load(uint32_t page)
+static int spl_spinand_page_load(uint32_t page)
 {
     uint8_t cmd[4];
+    uint8_t sr;
 
     cmd[0] = SPINAND_CMD_PAGE_READ;
     cmd[1] = (uint8_t)((page >> 16) & 0xFFU);
@@ -240,7 +271,14 @@ static void spl_spinand_page_load(uint32_t page)
     spl_qspi_cs_low();
     spl_qspi_write(cmd, 4U);
     spl_qspi_cs_high();
-    spl_spinand_wait_ready();
+    sr = spl_spinand_wait_ready();
+
+    if (((sr & SPINAND_SR_OIP) != 0U) || ((sr & SPINAND_SR_ECC_MSK) == SPINAND_SR_ECC_UNCORR))
+    {
+        return -1;
+    }
+
+    return 0;
 }
 
 static void spl_spinand_read_normal(uint16_t col, volatile uint8_t *dst, uint32_t len)
@@ -261,6 +299,7 @@ static void spl_spinand_read_normal(uint16_t col, volatile uint8_t *dst, uint32_
 static void spl_spinand_read_quad(uint16_t col, volatile uint8_t *dst, uint32_t len)
 {
     uint8_t cmd[4];
+    uint32_t loops;
 
     cmd[0] = SPINAND_CMD_READ_QUAD;
     cmd[1] = (uint8_t)((col >> 8) & 0xFFU);
@@ -269,14 +308,16 @@ static void spl_spinand_read_quad(uint16_t col, volatile uint8_t *dst, uint32_t 
 
     spl_qspi_cs_low();
     spl_qspi_write(cmd, 4U);
-    while ((REG32(REG_QSPI0_STATUS) & SPL_QSPI_STS_BUSY) != 0UL)
+    loops = SPL_QSPI_TIMEOUT;
+    while (((REG32(REG_QSPI0_STATUS) & SPL_QSPI_STS_BUSY) != 0UL) && (--loops > 0U))
     {
     }
 
     /* Switch QSPI0 to 4-wire Quad Input mode for payload */
     REG32(REG_QSPI0_CTL) = (REG32(REG_QSPI0_CTL) & ~SPL_QSPI_CTL_DATDIR) | SPL_QSPI_CTL_QUAD;
     spl_qspi_read(dst, len);
-    while ((REG32(REG_QSPI0_STATUS) & SPL_QSPI_STS_BUSY) != 0UL)
+    loops = SPL_QSPI_TIMEOUT;
+    while (((REG32(REG_QSPI0_STATUS) & SPL_QSPI_STS_BUSY) != 0UL) && (--loops > 0U))
     {
     }
 
@@ -362,13 +403,27 @@ void spl_main(void)
 
             for (p = 0U; (p < SPL_PAGES_PER_BLOCK) && (remaining > 0U); p++)
             {
-                spl_spinand_page_load((blk * SPL_PAGES_PER_BLOCK) + p);
+                if (spl_spinand_page_load((blk * SPL_PAGES_PER_BLOCK) + p) != 0)
+                {
+                    spl_uart_puts("[NUC980 SPINAND SPL] ERROR: Uncorrectable ECC/timeout! Halting.\r\n");
+                    while (1)
+                    {
+                    }
+                }
                 spl_spinand_read_quad(0U, (volatile uint8_t *)dst_addr, SPL_PAGE_SIZE);
                 dst_addr += SPL_PAGE_SIZE;
                 remaining = (remaining > SPL_PAGE_SIZE) ? (remaining - SPL_PAGE_SIZE) : 0U;
             }
         }
         blk++;
+    }
+
+    if (remaining > 0U)
+    {
+        spl_uart_puts("[NUC980 SPINAND SPL] ERROR: Truncated image (too many bad blocks)! Halting.\r\n");
+        while (1)
+        {
+        }
     }
 
     spl_uart_puts("[NUC980 SPINAND SPL] Done, jumping to 0x0.\r\n");

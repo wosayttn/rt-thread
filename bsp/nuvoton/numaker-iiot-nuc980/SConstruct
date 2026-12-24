@@ -10,14 +10,12 @@ else:
 sys.path = sys.path + [os.path.join(RTT_ROOT, 'tools')]
 try:
     from building import *
-except:
+except ImportError:
     print('Cannot found RT-Thread root directory, please check RTT_ROOT')
     print(RTT_ROOT)
     exit(-1)
 
 def bsp_pkg_check():
-    import subprocess
-
     check_paths = [
         os.path.join("packages", "nuvoton-series-latest"),
     ]
@@ -26,8 +24,7 @@ def bsp_pkg_check():
 
     if need_update:
         print("\n===============================================================================")
-        print("Dependency packages missing, please running 'pkgs --update'...")
-        print("If no packages are fetched, run 'pkgs --upgrade' first, then 'pkgs --update'...")
+        print("Dependency packages missing, please link packages/nuvoton-series-latest...")
         print("===============================================================================")
         exit(1)
 

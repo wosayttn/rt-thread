@@ -16,6 +16,12 @@
 #define DBG_TAG LOG_TAG
 #include "drv_log.h"
 
+#if defined(SOC_SERIES_NUC980)
+#define NU_EHCI_BASE EHCI_BA
+#else
+#define NU_EHCI_BASE USBH_BA
+#endif
+
 #if defined(RT_CHERRYUSB_HOST)
 static rt_bool_t s_usbh_started = RT_FALSE;
 #endif
@@ -28,9 +34,15 @@ static int cherryusb_start_stacks(void)
 #if defined(RT_CHERRYUSB_HOST) && defined(BSP_USING_HSUSBH)
     if (!s_usbh_started)
     {
-        LOG_I("CherryUSB EHCI Host stack init @ 0x%08X", (unsigned int)EHCI_BA);
-        usbh_initialize(DEF_HC_USBID_HS, EHCI_BA, RT_NULL);
-        s_usbh_started = RT_TRUE;
+        LOG_I("CherryUSB EHCI Host stack init @ 0x%08X", (unsigned int)NU_EHCI_BASE);
+        if (usbh_initialize(DEF_HC_USBID_HS, NU_EHCI_BASE, RT_NULL) == 0)
+        {
+            s_usbh_started = RT_TRUE;
+        }
+        else
+        {
+            LOG_E("CherryUSB EHCI Host init failed.");
+        }
     }
 #endif
 

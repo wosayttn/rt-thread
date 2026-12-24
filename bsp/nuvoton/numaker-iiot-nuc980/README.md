@@ -1,145 +1,80 @@
 # NuMaker-IIoT-NUC980
+
 ## 1. Introduction
-Nuvoton NuMaker-IIoT-NUC980 provides an industrial IoT development platform using the NUC980DK61Y microprocessor, including complete hardware design and software reference design. The platform is powered by Nuvoton ARM9 MPU with a 300 MHz internal speed and up to 128 MB DDR memory, single 10/100 Ethernet port, 2 high-speed USB hosts, 1 Gb SPI NAND Flash memory, microphone input, stereo headphone output and Arduino compatible interface.
 
-[![NuMaker-IIoT-NUC980](https://i.imgur.com/bKvBJLA.png "NuMaker-IIoT-NUC980")](https://i.imgur.com/bKvBJLA.png "NuMaker-IIoT-NUC980")
+NuMaker-IIoT-NUC980 is an industrial IoT development platform powered by the Nuvoton **NUC980DK61Y** ARM926EJ-S microprocessor running at 300 MHz with 64 MB embedded DDR2 SDRAM in an LQFP128 package. It integrates 1 Gbit SPI-NAND Flash (`W25N01GVZE1G`), 10/100 Mbps Ethernet (`EMAC0`, IP101GR PHY), USB 2.0 High-Speed Device/Host (`USB0`) and Host (`USB1`), NAU8822 audio codec, microSD slot (`SDH1`), hardware Crypto engine, EBI expansion interface, and Arduino UNO compatible headers.
 
+### 1.1 Hardware Specifications
 
-### 1.1 MCU specification
+| Item | Specification |
+| ---- | ------------- |
+| MCU | NUC980DK61Y (32-bit ARM926EJ-S, LQFP128) |
+| Operating Frequency | 300 MHz |
+| On-chip Flash | N/A (external 1 Gbit SPI-NAND Flash `W25N01GVZE1G` over QSPI0) |
+| On-chip SRAM | 64 MB embedded DDR2 SDRAM (`0x00000000` - `0x03FFFFFF`) |
+| Ethernet | 10/100 Mbps RMII0 (`EMAC0`, IP101GR PHY) |
+| Interfaces | RJ45 Ethernet, USB 2.0 HS Host (`USB1`), USB 2.0 HS Device/Host (`USB0`), microSD (`SDH1`), 3.5 mm Audio (`NAU8822`), EBI, Arduino UNO, JTAG |
 
-|  | Features |
-| -- | -- |
-| Part NO. | NUC980DK61Y |
-| CPU ARCH. | 32-bit ARM926EJ-STM |
-| Operation frequency | 300 MHz |
-| Embedded SDRAM size | Built-in 64MB (Up to 128 MB DDR memory) |
-| Crypto engine |  AES, RSA, ECC, HMAC and SHA crypto accelerator |
-| RMII interface |  10/100 Mbps x2 |
-| USB 2.0 |  High Speed Host x1, High Speed Host/Device x1 |
-| Audio |  Mono microphone / Stereo headphone |
-| Extern storage |  1 Gbit SPI-NAND Flash |
-| SD card slot |  SD |
-| EBI interface |  External memory expansion interface |
+### 1.2 On-board Devices
 
-### 1.2 Interface
+| Device | Description | Status |
+| ------ | ----------- | ------ |
+| Ethernet PHY | `IP101GR` (`EMAC0` `e0` over RMII0/MDIO, lwIP v2.2.1) | Supported |
+| SPI-NAND Flash | `W25N01GVZE1G` (1 Gbit, QSPI0 4-wire Quad, ONFI + YAFFS2 `/nand`) | Supported |
+| SD Card | microSD slot (`SDH1`, `/sd0` ELMFAT) | Supported |
+| Audio Codec | `NAU8822` (I2S + I2C0, MIC and earphone) | Supported |
+| USB Device / Host | CherryUSB HSUSBD (`USB0`) + EHCI Host `/udisk` (`USB1` / `USB0`) | Supported |
+| Crypto Engine | Hardware AES / SHA / RNG (`BSP_USING_CRYPTO`) | Supported |
+| Buttons & LEDs | `KEY_1` (`PE.10`), `KEY_2` (`PE.12`), `LED_R` (`PB.13`), `LED_Y` (`PB.8`) | Supported |
+| VCOM Console | `UART0` (`PF.11`/`PF.12`, 115200 8-N-1) | Supported |
 
-| Interface |
-| -- |
-| Arduino UNO |
-| A RJ45 Ethernet |
-| An USB 2.0 HS port |
-| An USB 2.0 HS OTG port |
-| A microSD slot |
-| A 3.5mm Audio connector |
-| An EBI connector |
-| An ICE connector |
+## 2. Supported Toolchains
 
-### 1.3 On-board devices
+| Toolchain | Version | Linker Script |
+| --------- | ------- | ------------- |
+| Arm GCC | Arm GNU Toolchain 13.3.1 (RT-Thread Env v2.1+) | `linking_scripts/link.ld` |
+| Keil MDK4 | Arm Compiler 5 (ArmCC 5.06, uVision Legacy `.uvproj`) | `linking_scripts/link.sct` |
 
-| Device | Description | Driver supporting status |
-| -- | -- | -- |
-|Ethernet PHY | IP101GR | Supported |
-|Button |  | Supported |
-|LEDs |  | Supported |
-|Audio Codec | NAU8822, Supports MIC and earphone | Supported |
-|USB Device | VCOM + MStorage | Supported |
-|2xUSB Host | MStorage | Supported |
-|SPI NAND flash | W25N01GVZE1G | Supported |
-|VCOM | For console | Ready.(Need to install VCOM driver) |
+Note: For Keil MDK4 development, install [NuMicro_ARM9_Device_Database_Keil](https://www.nuvoton.com/resource-download.jsp?tp_GUID=SW1820201207155701) and the J-Link / ICE driver.
 
-## 2. Supported compiler
-Support GCC and MDK IDE/compilers. More information of these compiler version as following:
-| IDE/Compiler  | Tested version            |
-| ---------- | ---------------------------- |
-| MDK        | uVision 5.25                 |
-| GCC        | 6-2017-q1-update             |
+## 3. Build Instructions
 
-Notice: Please install ICE driver for development and [NuMicro_ARM9_Device_Database_Keil](https://www.nuvoton.com/resource-download.jsp?tp_GUID=SW1820201207155701).
+The default `.config` provides the minimal baseline (`UART0`, `PDMA`, `GPIO`, `PIN`, `MSH`). For the full feature set (SPI-NAND ONFI, SDIO `/sd0`, ROMFS `/`, EMAC0 lwIP v2.2.1, NAU8822, CherryUSB HSUSBD + EHCI Host, Crypto, RTC, Timer, PWM, SPI0, I2C, EBI, WDT), copy `demo.config` to `.config` and run `scons --pyconfig-silent`.
 
-## 3. Program firmware
-### 3.1 SDRAM Downloading using NuWriter
-You can use NuWriter to download rtthread.bin into SDRAM, then run it.
-[![SDRAM Downloading using NuWriter](https://i.imgur.com/NvbzsRp.gif "SDRAM Downloading using NuWriter")](https://i.imgur.com/NvbzsRp.gif "SDRAM Downloading using NuWriter")
-<br>
-Choose type: DDR/SRAM<br>
-<< Press Re-Connect >><br>
-Choose file: Specify your rtthread.bin file.<br>
-Execute Address: 0x0<br>
-Option: Download and run<br>
-<< Press Download >><br>
-Enjoy!! <br>
-<br>
+Using RT-Thread Env (Arm GCC):
 
-### 3.2 SPI NOR flash using NuWriter
-You can use NuWriter to program rtthread.bin into SPI NOR flash.
-[![SPI NOR flash](https://i.imgur.com/8OtXGSQ.gif "SPI NOR flash")](https://i.imgur.com/8OtXGSQ.gif "SPI NOR flash using NuWriter")
-<br>
-Choose type: SPI<br>
-<< Press Re-Connect >><br>
-Choose file: Specify your rtthread.bin file.<br>
-Image Type: Loader<br>
-Execute Address: 0x0<br>
-<< Press Program >><br>
-<< Press OK & Wait it down >><br>
-<< Set Power-on setting to SPI NOR booting >><br>
-<< Press Reset button on board >><br>
-Enjoy!! <br>
-<br>
+```bash
+scons -j16
+```
 
-### 3.3 SPI NAND flash using NuWriter
-You can use NuWriter to program rtthread.bin into SPI NAND flash.
-[![SPI NAND flash](https://i.imgur.com/p9LudBK.gif "SPI NAND flash")](https://i.imgur.com/p9LudBK.gif "SPI NAND flash using NuWriter")
-<br>
-Choose type: SPINAND<br>
-<< Press Re-Connect >><br>
+Using Windows Env (Keil MDK4):
 
-<< Press Erase >><br>
-<< Select Erase All >><br>
-<< Press OK >><br>
+```bat
+set RTT_CC=keil
+scons --target=mdk4
+```
 
-Choose file: Specify your uboot-spl.bin file.<br>
-Image Type: Loader<br>
-Execute Address: 0x200<br>
-<< Press Program >><br>
+## 4. Flashing & Serial Console
 
-Choose file: Specify your uboot.bin file.<br>
-Image Type: Data<br>
-Image start address: 0x100000<br>
-<< Press Program >><br>
+1. **SDRAM Download (NuWriter)**:
+   - Connect the USB Boot port (`VID:PID 0416:5963`) and open [NUC980 NuWriter](https://github.com/OpenNuvoton/NUC980_NuWriter).
+   - Select `NUC980DK61Y.ini`, choose Type `DDR/SRAM`, click **Re-Connect**, select `rtthread.bin`, set Execute Address `0x0`, select **Download and run**, and click **Download**.
+2. **SPI-NAND Flash Programming (NuWriter)**:
+   - **Option A — Lightweight 75 MHz Quad SPI-NAND Preloader (`preload/spinand_spl.bin`, Recommended)**:
+     - Choose Type `SPINAND`, click **Re-Connect** (`NUC980DK61Y.ini`).
+     - Program `preload/spinand_spl.bin` as Image Type `Loader` at Start Address `0x0` with Execute Address `0x03800000`.
+     - Program `rtthread.bin` as Image Type `Data` at Start Address `0x200000` (inside `nand0`, leaving `nand1` at `0x800000` free for YAFFS2).
+     - Set power-on DIP switch to SPI-NAND Boot and press Reset.
+   - **Option B — U-Boot Chain (`uboot/`)**:
+     - Program `uboot/u-boot-spl.bin` (`Loader`, Exec `0x200`), `uboot/u-boot.bin` (`Data`, Start `0x100000`), `rtthread.bin` (`Data`, Start `0x200000`), and `uboot/env.txt` (`Environment`, Start `0x80000`).
+   - (For Nuvoton Cortex-M boards using Nu-Link, see [NuMicro ICP Programming Tool](https://www.nuvoton.com/resource-download.jsp?tp_GUID=UG1320200721113745).)
+3. **Serial Console**:
+   - Connect the Nuvoton Virtual COM Port (`UART0`) at **115200 8-N-1** to access the `msh />` shell.
 
-Choose file: Specify your rtthread.bin file.<br>
-Image Type: Data<br>
-Image start address: 0x200000<br>
-<< Press Program >><br>
+## 5. Resources
 
-Choose file: Specify your env.txt file.<br>
-Image Type: Environment<br>
-Image start address: 0x80000<br>
-<< Press Program >><br>
-
-<< Press OK & Wait it down >><br>
-<< Set Power-on setting to SPI NAND booting >><br>
-<< Press Reset button on board >><br>
-Enjoy!! <br>
-<br>
-
-## 4. Test
-You can use Tera Term terminate emulator (or other software) to type commands of RTT. All parameters of serial communication are shown in below image. Here, you can find out the corresponding port number of Nuvoton Virtual Com Port in window device manager.
-
-[![Serial settings](https://i.imgur.com/5NYuSNM.png "Serial settings")](https://i.imgur.com/5NYuSNM.png "Serial settings")
-
-## 5. Purchase
-* [Nuvoton Direct][1]
-
-## 6. Resources
-* [Download Board Schematics][2]
-* [Download NuMaker-IIoT-NUC980 Quick Start Guide][3]
-* [Download TRM][4]
-* [Download NuWriter][5]
-
-  [1]: https://direct.nuvoton.com/tw/numaker-iiot-nuc980
-  [2]: https://www.nuvoton.com/resource-download.jsp?tp_GUID=UG1020190308162722
-  [3]: http://www.nuvoton.com/resource-download.jsp?tp_GUID=UG0520190311115040
-  [4]: https://www.nuvoton.com/resource-download.jsp?tp_GUID=DA05-NUC980-1
-  [5]: https://github.com/OpenNuvoton/NUC980_NuWriter
-  
+- [NuMaker-IIoT-NUC980 Quick Start Guide](https://www.nuvoton.com/resource-download.jsp?tp_GUID=UG0520190311115040)
+- [NuMaker-IIoT-NUC980 Schematics](https://www.nuvoton.com/resource-download.jsp?tp_GUID=UG1020190308162722)
+- [NUC980 Technical Reference Manual](https://www.nuvoton.com/resource-download.jsp?tp_GUID=DA05-NUC980-1)
+- [NUC980 NuWriter Tool](https://github.com/OpenNuvoton/NUC980_NuWriter)
+- [Buy NuMaker-IIoT-NUC980 on Nuvoton Direct](https://direct.nuvoton.com/tw/numaker-iiot-nuc980)

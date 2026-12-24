@@ -8,7 +8,6 @@
 #define _FAL_CFG_H_
 
 #include <rtconfig.h>
-#include <board.h>
 
 /* ===================== Flash device Configuration ========================= */
 #if defined(BOARD_USING_QSPI_FLASH) && defined(RT_USING_SFUD) && defined(FAL_USING_SFUD_PORT)

@@ -88,6 +88,7 @@ menu "Hardware Drivers Config"
 
         config BOARD_USING_RS485
             bool "Enable RS485 transceiver test"
+            depends on BSP_USING_UART
             default n
 
     endmenu

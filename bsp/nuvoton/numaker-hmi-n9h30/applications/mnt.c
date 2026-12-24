@@ -66,9 +66,14 @@ const struct dfs_mount_tbl mount_table[] = {
 
 #if defined(PKG_USING_DFS_YAFFS) && defined(NU_PKG_USING_RAWNAND)
 #include <rawnand.h>
+#if defined(RT_USING_DFS_ROMFS)
+#define MOUNT_POINT_NAND "/nand"
+#else
+#define MOUNT_POINT_NAND "/"
+#endif
 static int yaffs_dev_init(void)
 {
-    return (nu_rawnand_mount_yaffs_partition("nand1", "/nand") == RT_EOK) ? 0 : -1;
+    return (int)nu_rawnand_mount_yaffs_partition("nand1", MOUNT_POINT_NAND);
 }
 INIT_APP_EXPORT(yaffs_dev_init);
 #endif
@@ -92,6 +97,7 @@ static int filesystem_init(void)
         if (fal_init() < 0)
         {
             LOG_E("FAL init failed.");
+            result = -RT_ERROR;
         }
     }
 #endif
@@ -109,7 +115,7 @@ static int filesystem_init(void)
 #endif
 
 #if defined(RT_USING_FAL) && defined(FAL_USING_SFUD_PORT) && defined(BOARD_USING_QSPI_FLASH)
-    if (rt_device_find(FAL_USING_NOR_FLASH_DEV_NAME) != RT_NULL)
+    if (fal_init_check() && (rt_device_find(FAL_USING_NOR_FLASH_DEV_NAME) != RT_NULL))
     {
         struct rt_device *nor_flash = fal_blk_device_create(PARTITION_NAME_FILESYSTEM);
         if (nor_flash == RT_NULL)

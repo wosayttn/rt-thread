@@ -45,9 +45,6 @@ struct nu_spinand_info
     rt_uint16_t page_size;
     rt_uint16_t oob_size;
     rt_uint8_t quad_read_cmd;
-    rt_uint8_t read_status_cmd;
-    rt_uint8_t write_status_cmd;
-    rt_uint8_t status_value;
     rt_uint8_t dummy_bytes;
     rt_uint32_t blocks_per_die;
     rt_uint32_t pages_per_block;
@@ -56,7 +53,6 @@ struct nu_spinand_info
 
     /* (offset, len) pairs terminated by (0xFF, 0x00) describing ECC-protected OOB user data */
     rt_uint8_t data_layout[SPINAND_SPARE_LAYOUT_SIZE];
-    rt_uint8_t ecc_layout[SPINAND_SPARE_LAYOUT_SIZE];
 };
 typedef const struct nu_spinand_info *nu_spinand_info_t;
 
@@ -97,6 +93,7 @@ struct nu_spinand_bus
     struct rt_mtd_nand_device *partitions;
     rt_uint32_t partition_num;
     rt_uint8_t *bbt_cache;
+    rt_uint8_t *oob_buf;
     rt_uint8_t active_die;
     rt_uint16_t oob_free;
     rt_uint32_t total_blocks;

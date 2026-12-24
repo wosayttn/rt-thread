@@ -289,8 +289,6 @@ static rt_err_t nu_can_apply_hw_filters(nu_can_t psNuCAN)
 
     return RT_EOK;
 }
-#endif /* RT_CAN_USING_HDR */
-
 static rt_bool_t nu_can_tx_box_is_busy(CAN_T *base, rt_uint32_t hw_box)
 {
     if (hw_box < 16U)
@@ -299,6 +297,7 @@ static rt_bool_t nu_can_tx_box_is_busy(CAN_T *base, rt_uint32_t hw_box)
     }
     return ((base->TXREQ2 & (1UL << (hw_box - 16U))) != 0U) ? RT_TRUE : RT_FALSE;
 }
+#endif /* RT_CAN_USING_HDR */
 
 static void nu_can_isr(int vector, void *param)
 {
@@ -717,7 +716,6 @@ static rt_ssize_t nu_can_sendmsg(struct rt_can_device *can, const void *buf, rt_
     const struct rt_can_msg *pmsg;
     nu_can_t psNuCAN = (nu_can_t)can;
     rt_uint32_t hw_box = boxno;
-    rt_bool_t is_basic;
 
     RT_ASSERT(can != RT_NULL);
     RT_ASSERT(buf != RT_NULL);
@@ -763,23 +761,25 @@ static rt_ssize_t nu_can_sendmsg(struct rt_can_device *can, const void *buf, rt_
         rt_memcpy(&tMsg.Data[0], &pmsg->data[0], pmsg->len);
     }
 
-    is_basic = (((psNuCAN->base->CON & CAN_CON_TEST_Msk) != 0U) &&
-                ((psNuCAN->base->TEST & CAN_TEST_BASIC_Msk) != 0U))
-                   ? RT_TRUE
-                   : RT_FALSE;
-
 #ifdef RT_CAN_USING_HDR
-    if (!is_basic)
     {
-        hw_box += TX_MSG_ID_INDEX;
-        if (hw_box >= NU_CAN_MAX_MSG_OBJS)
+        rt_bool_t is_basic = (((psNuCAN->base->CON & CAN_CON_TEST_Msk) != 0U) &&
+                              ((psNuCAN->base->TEST & CAN_TEST_BASIC_Msk) != 0U))
+                                 ? RT_TRUE
+                                 : RT_FALSE;
+
+        if (!is_basic)
         {
-            return -RT_EINVAL;
-        }
-        if (((can->parent.open_flag & RT_DEVICE_FLAG_INT_TX) == 0U) &&
-            nu_can_tx_box_is_busy(psNuCAN->base, hw_box))
-        {
-            return -RT_EBUSY;
+            hw_box += TX_MSG_ID_INDEX;
+            if (hw_box >= NU_CAN_MAX_MSG_OBJS)
+            {
+                return -RT_EINVAL;
+            }
+            if (((can->parent.open_flag & RT_DEVICE_FLAG_INT_TX) == 0U) &&
+                nu_can_tx_box_is_busy(psNuCAN->base, hw_box))
+            {
+                return -RT_EBUSY;
+            }
         }
     }
 #endif

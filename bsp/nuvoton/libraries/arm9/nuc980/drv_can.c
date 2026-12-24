@@ -147,54 +147,6 @@ static const struct rt_can_ops nu_can_ops = {
 
 static const struct can_configure nu_can_default_config = NU_CAN_CONFIG_DEFAULT;
 
-static const char *szLEC[] = {
-    /*
-    0: No Error
-    */
-    "No Error",
-
-    /*
-    1: More than 5 equal bits in a sequence have occurred in a part of a received message where this is not allowed.
-    */
-    "Stuff Error",
-
-    /*
-    2: A fixed format part of a received frame has the wrong format.
-    */
-    "Form Error",
-
-    /*
-    3: The message this CAN Core transmitted was not acknowledged by another node.
-    */
-    "Ack Error",
-
-    /*
-    4: During the transmission of a message (with the exception of the arbitration field), the device wanted to send a recessive level
-       (bit of logical value ????, but the monitored bus value was dominant
-    */
-    "Bit1 Error",
-
-    /*
-    5: During the transmission of a message (or acknowledge bit, or active error flag, or overload flag),
-       though the device wanted to send a dominant level (data or identifier bit logical value ????, but the monitored Bus
-       value was recessive. During bus-off recovery, this status is set each time a sequence of 11 recessive bits has been
-       monitored. This enables the CPU to monitor the proceedings of the bus-off recovery sequence (indicating the bus is not
-       stuck at dominant or continuously disturbed).
-    */
-    "Bit0 Error",
-
-    /*
-    6: The CRC check sum was incorrect in the message received, the CRC received for an
-       incoming message does not match with the calculated CRC for the received data.
-    */
-    "CRC Error",
-
-    /*
-    7: When the LEC shows the value ???? no CAN bus event was detected since the CPU wrote this value to the LEC.
-    */
-    "Unused"
-};
-
 static void nu_can_ie(nu_can_t psNuCAN)
 {
     uint32_t u32CanIE = CAN_CON_IE_Msk;

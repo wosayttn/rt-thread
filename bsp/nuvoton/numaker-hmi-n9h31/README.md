@@ -41,7 +41,7 @@ Note: For Keil MDK4 development, install [NuMicro_ARM9_Device_Database_Keil](htt
 
 ## 3. Build Instructions
 
-The default `.config` provides the board baseline (`UART0`, `GPIO`, `PIN`, `MSH`, `DFS`, `lwIP v2.2.1`, on-board peripherals).
+The default `.config` provides the minimal baseline (`UART0`, `GDMA`, `GPIO`, `PIN`, `MSH`). For the full feature set (TFT-LCD, Touch, SPI-NOR `/sf`, SDIO `/sd0`, ROMFS `/`, EMAC0 lwIP v2.2.1, NAU8822, CherryUSB), copy `demo.config` to `.config` and run `scons --pyconfig-silent`.
 
 Using RT-Thread Env (Arm GCC):
 
@@ -70,5 +70,7 @@ scons --target=mdk4
 ## 5. Resources
 
 - [NuMaker-HMI-N9H31 User Manual](https://www.nuvoton.com/export/resource-files/en-us--UM_NuMaker_HMI_N9H31_A1_A2_EN_Rev1.00.pdf)
-- [N9H31 Series Documentation & Schematic](https://www.nuvoton.com/products/microprocessors/arm9-mpus/n9h-series/)
+- [NuMaker-HMI-N9H31-A1 Schematic, PCB & Resources (RTP)](https://www.nuvoton.com/board/numaker-hmi-n9h31-a1/)
+- [NuMaker-HMI-N9H31-A2 Schematic, PCB & Resources (CTP)](https://www.nuvoton.com/board/numaker-hmi-n9h31-a2/)
+- [Buy NuMaker-HMI-N9H31 on Nuvoton Direct](https://direct.nuvoton.com/)
 - [NuWriter Tool](https://github.com/OpenNuvoton/NUC970_NuWriter)

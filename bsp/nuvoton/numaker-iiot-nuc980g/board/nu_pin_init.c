@@ -142,11 +142,13 @@ static void nu_pin_gpio_init(void)
     outpw(REG_SYS_GPG_MFPH, inpw(REG_SYS_GPG_MFPH) & ~0xF00000FFUL);
 }
 
+#if defined(BSP_USING_HSUSBD)
 static void nu_pin_usbd_init(void)
 {
     /* PE11=USB0_VBUSVLD */
     outpw(REG_SYS_GPE_MFPH, (inpw(REG_SYS_GPE_MFPH) & ~0x0000F000UL) | 0x00001000UL);
 }
+#endif
 
 void nu_pin_init(void)
 {
@@ -180,7 +182,9 @@ void nu_pin_init(void)
 #endif
     nu_pin_jtag_init();
     nu_pin_gpio_init();
+#if defined(BSP_USING_HSUSBD)
     nu_pin_usbd_init();
+#endif
 }
 
 void nu_pin_deinit(void)

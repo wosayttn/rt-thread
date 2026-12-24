@@ -42,7 +42,7 @@ Note: For Keil MDK4 development, install [NuMicro_ARM9_Device_Database_Keil](htt
 
 ## 3. Build Instructions
 
-The default `.config` provides the board baseline (`UART0`, `GPIO`, `PIN`, `MSH`, `DFS`, `lwIP v2.2.1`, on-board peripherals).
+The default `.config` provides the minimal baseline (`UART0`, `GDMA`, `GPIO`, `PIN`, `MSH`). For the full feature set (TFT-LCD, Touch, SPI-NOR `/sf`, Raw NAND `/nand`, SDIO `/sd0`, ROMFS `/`, EMAC0 lwIP v2.2.1, NAU8822, CherryUSB), copy `demo.config` to `.config` and run `scons --pyconfig-silent`.
 
 Using RT-Thread Env (Arm GCC):
 

@@ -17,6 +17,10 @@
 #define SPL_MAX_BLOCK           64U               /* End of nand0 partition */
 #define SPL_LOAD_BYTES          (1536U * 1024U)   /* Load 1.5 MB into DDR */
 #define SPL_APP_ENTRY           0x00000000UL
+#define SPL_POLL_TIMEOUT        500000U
+
+extern uint32_t __bss_start;
+extern uint32_t __bss_end;
 
 __attribute__((section(".text.entry"), naked)) void _start(void)
 {
@@ -68,13 +72,15 @@ static void spl_uart_puts(const char *str)
     }
 }
 
-static void spl_nand_wait_ready(void)
+static int spl_nand_wait_ready(void)
 {
-    uint32_t loops = 500000U;
+    uint32_t loops = SPL_POLL_TIMEOUT;
 
     while (((REG32(REG_NANDINTSTS) & 0x00040000UL) == 0UL) && (--loops > 0U))
     {
     }
+
+    return (loops > 0U) ? 0 : -1;
 }
 
 static void spl_nand_send_addr(int32_t col, int32_t page)
@@ -169,11 +175,13 @@ static void spl_bch_t4_correct_field(uint32_t field_idx,
     }
 }
 
-static void spl_nand_read_page_bch(uint32_t page, uint8_t *dst)
+static int spl_nand_read_page_bch(uint32_t page, uint8_t *dst)
 {
     uint8_t oob[SPL_OOB_SIZE];
     uint32_t i;
     uint32_t all_ff = 1U;
+    uint32_t loops;
+    int ecc_err = 0;
     volatile uint8_t *uncached_dst = (volatile uint8_t *)(((uint32_t)dst) | 0x80000000UL);
     volatile uint8_t *smra = (volatile uint8_t *)REG_NANDRA0;
 
@@ -192,12 +200,23 @@ static void spl_nand_read_page_bch(uint32_t page, uint8_t *dst)
         smra[i] = oob[i];
     }
 
-    while ((REG32(REG_FMI_DMACTL) & 0x200UL) != 0UL)
+    loops = SPL_POLL_TIMEOUT;
+    while (((REG32(REG_FMI_DMACTL) & 0x200UL) != 0UL) && (--loops > 0U))
     {
     }
-    REG32(REG_FMI_DMACTL) |= 0x03UL;
-    while ((REG32(REG_FMI_DMACTL) & 0x02UL) != 0UL)
+    if (loops == 0U)
     {
+        return -1;
+    }
+
+    REG32(REG_FMI_DMACTL) |= 0x03UL;
+    loops = SPL_POLL_TIMEOUT;
+    while (((REG32(REG_FMI_DMACTL) & 0x02UL) != 0UL) && (--loops > 0U))
+    {
+    }
+    if (loops == 0U)
+    {
+        return -1;
     }
 
     REG32(REG_NANDINTSTS) = 0x405UL;
@@ -219,9 +238,13 @@ static void spl_nand_read_page_bch(uint32_t page, uint8_t *dst)
     REG32(REG_NANDCMD) = 0x00U;
     spl_nand_send_addr(0, (int32_t)page);
     REG32(REG_NANDCMD) = 0x30U;
-    spl_nand_wait_ready();
+    if (spl_nand_wait_ready() != 0)
+    {
+        return -1;
+    }
 
     REG32(REG_NANDCTL) |= 0x02UL;
+    loops = SPL_POLL_TIMEOUT;
     if (all_ff == 0U)
     {
         do
@@ -233,26 +256,32 @@ static void spl_nand_read_page_bch(uint32_t page, uint8_t *dst)
 
                 for (sub = 1U; sub <= 4U; sub++)
                 {
-                    if ((st & 0x03U) == 0x01U)
+                    uint32_t field_st = st & 0x03U;
+                    if (field_st == 0x01U)
                     {
                         spl_bch_t4_correct_field(sub, (st >> 2) & 0x1FU, uncached_dst);
+                    }
+                    else if (field_st >= 0x02U)
+                    {
+                        ecc_err = -1;
                     }
                     st >>= 8;
                 }
                 REG32(REG_NANDINTSTS) = 0x04UL;
             }
         }
-        while (((REG32(REG_NANDINTSTS) & 0x01UL) == 0UL) ||
-               ((REG32(REG_NANDINTSTS) & 0x04UL) != 0UL));
+        while ((((REG32(REG_NANDINTSTS) & 0x01UL) == 0UL) ||
+                ((REG32(REG_NANDINTSTS) & 0x04UL) != 0UL)) && (--loops > 0U));
     }
     else
     {
-        while ((REG32(REG_NANDINTSTS) & 0x01UL) == 0UL)
+        while (((REG32(REG_NANDINTSTS) & 0x01UL) == 0UL) && (--loops > 0U))
         {
         }
     }
 
     REG32(REG_NANDINTSTS) = 0x01UL;
+    return ((loops > 0U) && (ecc_err == 0)) ? 0 : -1;
 }
 
 void spl_main(void)
@@ -262,15 +291,23 @@ void spl_main(void)
     uint32_t blk = SPL_START_BLOCK;
     uint32_t ctl;
     uint32_t zero = 0U;
+    uint32_t loops;
+    uint32_t *bss;
     void (*entry)(void) = (void (*)(void))SPL_APP_ENTRY;
 
+    for (bss = &__bss_start; bss < &__bss_end; bss++)
+    {
+        *bss = 0UL;
+    }
+
+    loops = 10000U;
     do
     {
         REG32(REG_SYS_REGWPCTL) = 0x59UL;
         REG32(REG_SYS_REGWPCTL) = 0x16UL;
         REG32(REG_SYS_REGWPCTL) = 0x88UL;
     }
-    while (REG32(REG_SYS_REGWPCTL) == 0UL);
+    while ((REG32(REG_SYS_REGWPCTL) == 0UL) && (--loops > 0U));
 
     REG32(REG_WDT_CTL) &= ~(1UL << 7);
     REG32(REG_CLK_HCLKEN) |= (1UL << 20) | (1UL << 21);
@@ -293,7 +330,8 @@ void spl_main(void)
     REG32(REG_NANDCTL) = (REG32(REG_NANDCTL) & ~0x06000000UL) | 0x04000000UL;
     REG32(REG_NANDECTL) = 0x01UL;
     REG32(REG_NANDCTL) |= 0x01UL;
-    while ((REG32(REG_NANDCTL) & 0x01UL) != 0UL)
+    loops = SPL_POLL_TIMEOUT;
+    while (((REG32(REG_NANDCTL) & 0x01UL) != 0UL) && (--loops > 0U))
     {
     }
 
@@ -318,12 +356,26 @@ void spl_main(void)
             uint32_t p;
             for (p = 0U; (p < SPL_PAGES_PER_BLOCK) && (remaining > 0U); p++)
             {
-                spl_nand_read_page_bch((blk * SPL_PAGES_PER_BLOCK) + p, dst);
+                if (spl_nand_read_page_bch((blk * SPL_PAGES_PER_BLOCK) + p, dst) != 0)
+                {
+                    spl_uart_puts("[N9H30 NAND SPL] ERROR: Uncorrectable ECC/timeout! Halting.\r\n");
+                    while (1)
+                    {
+                    }
+                }
                 dst += SPL_PAGE_SIZE;
                 remaining = (remaining > SPL_PAGE_SIZE) ? (remaining - SPL_PAGE_SIZE) : 0U;
             }
         }
         blk++;
+    }
+
+    if (remaining > 0U)
+    {
+        spl_uart_puts("[N9H30 NAND SPL] ERROR: Truncated image (too many bad blocks)! Halting.\r\n");
+        while (1)
+        {
+        }
     }
 
     spl_uart_puts("[N9H30 NAND SPL] Done, jumping to 0x0.\r\n");

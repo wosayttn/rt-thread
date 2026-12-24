@@ -33,7 +33,7 @@ static int rt_hw_spiflash_init(void)
 INIT_COMPONENT_EXPORT(rt_hw_spiflash_init);
 #endif /* BOARD_USING_QSPI_FLASH */
 
-#if defined(BOARD_USING_STORAGE_SPINAND) && defined(NU_PKG_USING_SPINAND)
+#if defined(BOARD_USING_STORAGE_SPINAND) && defined(NU_PKG_USING_SPINAND) && defined(RT_USING_MTD_NAND)
 
 #include "drv_qspi.h"
 #include "spinand.h"
@@ -84,8 +84,8 @@ INIT_COMPONENT_EXPORT(rt_hw_spinand_init);
 static S_NU_NAU8822_CONFIG codec_config = {
     .i2c_bus_name = "i2c0",
     .i2s_bus_name = "sound0",
-    .pin_phonejack_en = 0,
-    .pin_phonejack_det = 0,
+    .pin_phonejack_en = -1,
+    .pin_phonejack_det = -1,
 };
 
 static int rt_hw_nau8822_port(void)

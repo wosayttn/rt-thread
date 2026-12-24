@@ -37,7 +37,6 @@ static void nu_button_cb(void *args)
 int main(void)
 {
 #if defined(RT_USING_PIN)
-    int counter = 1000;
     rt_base_t led_g2_pin = rt_pin_get(LED_G2);
 
     s_led_g1_pin = rt_pin_get(LED_G1);
@@ -62,21 +61,21 @@ int main(void)
         }
     }
 
-    while (counter--)
+    while (1)
     {
         if (led_g2_pin >= 0)
         {
             rt_pin_write(led_g2_pin, PIN_HIGH);
         }
-        rt_thread_mdelay(200);
+        rt_thread_mdelay(500);
         if (led_g2_pin >= 0)
         {
             rt_pin_write(led_g2_pin, PIN_LOW);
         }
-        rt_thread_mdelay(200);
+        rt_thread_mdelay(500);
     }
-#endif
-
+#else
     return 0;
+#endif
 }
 

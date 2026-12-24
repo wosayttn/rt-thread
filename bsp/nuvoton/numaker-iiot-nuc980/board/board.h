@@ -12,7 +12,7 @@
 
 #if defined(__ARMCC_VERSION)
 extern int Image$$RW_RAM1$$ZI$$Limit;
-#define BOARD_HEAP_START (void *)&Image$$RW_RAM1$$ZI$$Limit
+#define BOARD_HEAP_START ((void *)&Image$$RW_RAM1$$ZI$$Limit)
 #elif defined(__GNUC__)
 extern int __bss_end;
 #define BOARD_HEAP_START ((void *)&__bss_end)
@@ -32,8 +32,6 @@ extern struct rt_mtd_nand_device mtd_partitions[MTD_SPINAND_PARTITION_NUM];
 #endif
 
 extern void rt_hw_board_init(void);
-extern void nu_clock_init(void);
-extern void nu_clock_deinit(void);
 extern void nu_pin_init(void);
 extern void nu_pin_deinit(void);
 

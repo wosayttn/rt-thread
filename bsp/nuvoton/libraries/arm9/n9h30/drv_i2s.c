@@ -379,7 +379,6 @@ static rt_err_t nu_i2s_configure(struct rt_audio_device *audio, struct rt_audio_
 {
     rt_err_t result = RT_EOK;
     nu_i2s_t psNuI2s;
-    nu_acodec_ops_t pNuACodecOps = RT_NULL;
     int stream = -1;
 
     RT_ASSERT(audio != RT_NULL);
@@ -388,7 +387,6 @@ static rt_err_t nu_i2s_configure(struct rt_audio_device *audio, struct rt_audio_
     psNuI2s = (nu_i2s_t)audio;
 
     RT_ASSERT(psNuI2s->AcodecOps != RT_NULL);
-    pNuACodecOps = psNuI2s->AcodecOps;
 
     switch (caps->main_type)
     {

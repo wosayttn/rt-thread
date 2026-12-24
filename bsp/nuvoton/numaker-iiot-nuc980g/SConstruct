@@ -10,14 +10,12 @@ else:
 sys.path = sys.path + [os.path.join(RTT_ROOT, 'tools')]
 try:
     from building import *
-except:
+except ImportError:
     print('Cannot found RT-Thread root directory, please check RTT_ROOT')
     print(RTT_ROOT)
     exit(-1)
 
 def bsp_pkg_check():
-    import subprocess
-
     check_paths = [
         os.path.join("packages", "nuvoton-series-latest"),
     ]
@@ -26,8 +24,7 @@ def bsp_pkg_check():
 
     if need_update:
         print("\n===============================================================================")
-        print("Dependency packages missing, please running 'pkgs --update'...")
-        print("If no packages are fetched, run 'pkgs --upgrade' first, then 'pkgs --update'...")
+        print("Dependency packages missing, please link packages/nuvoton-series-latest...")
         print("===============================================================================")
         exit(1)
 
@@ -78,4 +75,15 @@ objs.extend(SConscript(os.path.join(libraries_path_prefix, nuvoton_library, 'SCo
 objs.extend(SConscript(os.path.join(libraries_path_prefix, 'nu_packages', 'SConscript')))
 
 # make a building
-DoBuilding(TARGET, objs)
+try:
+    DoBuilding(TARGET, objs)
+finally:
+    if GetOption('target') in ['mdk', 'mdk4'] and GetDepend(['BOARD_USING_NUC980G2']):
+        uvproj_path = GetOption('project-name') + '.uvproj'
+        if os.path.isfile(uvproj_path):
+            with open(uvproj_path, 'r', encoding='utf-8') as f:
+                content = f.read()
+            updated = content.replace(r'.\linking_scripts\link.sct', r'.\linking_scripts\link_g2.sct')
+            if updated != content:
+                with open(uvproj_path, 'w', encoding='utf-8') as f:
+                    f.write(updated)

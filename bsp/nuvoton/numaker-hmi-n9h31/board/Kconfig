@@ -41,7 +41,7 @@ menu "Hardware Drivers Config"
             default y
 
         config BOARD_USING_BUZZER
-            bool "BUZZER.(over pwm0_ch1)"
+            bool "BUZZER.(over pwm0_ch3)"
             select BSP_USING_PWM
             select BSP_USING_PWM0
             default n
@@ -80,6 +80,7 @@ menu "Hardware Drivers Config"
 
         config BOARD_USING_RS485
             bool "Enable RS485 transceiver test"
+            depends on BSP_USING_UART
             default n
 
     endmenu

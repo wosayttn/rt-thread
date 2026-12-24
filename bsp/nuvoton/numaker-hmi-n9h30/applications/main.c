@@ -30,12 +30,13 @@
 /* defined the KEY_ROW_2 pin: PE14 */
 #define KEY_ROW_2 "PE.14"
 
-static const char *szKeyMatrix_Col[MATRIX_COL_NUM] = { KEY_COL_0, KEY_COL_1 };
-static const char *szKeyMatrix_Row[MATRIX_ROW_NUM] = { KEY_ROW_0, KEY_ROW_1, KEY_ROW_2 };
-static rt_base_t au32KeyMatrix_Col[MATRIX_COL_NUM];
-static rt_base_t au32KeyMatrix_Row[MATRIX_ROW_NUM];
+static const char * const s_key_col_names[MATRIX_COL_NUM] = { KEY_COL_0, KEY_COL_1 };
+static const char * const s_key_row_names[MATRIX_ROW_NUM] = { KEY_ROW_0, KEY_ROW_1, KEY_ROW_2 };
+static rt_base_t s_key_col_pins[MATRIX_COL_NUM] = { -1, -1 };
+static rt_base_t s_key_row_pins[MATRIX_ROW_NUM] = { -1, -1, -1 };
+static volatile rt_int32_t s_pressed_key_idx = -1;
 
-static const char *szKeyLabel[MATRIX_COL_NUM * MATRIX_ROW_NUM] = {
+static const char * const s_key_labels[MATRIX_COL_NUM * MATRIX_ROW_NUM] = {
     "K1",
     "K2",
     "K3",
@@ -47,7 +48,7 @@ static const char *szKeyLabel[MATRIX_COL_NUM * MATRIX_ROW_NUM] = {
 static void nu_key_matrix_cb(void *args)
 {
     rt_uint32_t ri = (rt_uint32_t)(rt_ubase_t)args;
-    int ci;
+    rt_uint32_t ci;
 
     if (ri >= MATRIX_ROW_NUM)
     {
@@ -56,32 +57,29 @@ static void nu_key_matrix_cb(void *args)
 
     for (ci = 0; ci < MATRIX_COL_NUM; ci++)
     {
-        /* Find column bit is low. */
-        if ((au32KeyMatrix_Col[ci] >= 0) && !rt_pin_read(au32KeyMatrix_Col[ci]))
+        /* Find column bit that is driven low. */
+        if ((s_key_col_pins[ci] >= 0) && (rt_pin_read(s_key_col_pins[ci]) == PIN_LOW))
         {
+            s_pressed_key_idx = (rt_int32_t)(ci + (MATRIX_COL_NUM * ri));
             break;
         }
-    }
-
-    if (ci < MATRIX_COL_NUM)
-    {
-        rt_kprintf("[%d %d] Pressed %s button.\n", ci, (int)ri, szKeyLabel[ci + MATRIX_COL_NUM * ri]);
     }
 }
 
 static void nu_key_matrix_switch(rt_uint32_t counter)
 {
-    int i;
+    rt_uint32_t i;
+
     for (i = 0; i < MATRIX_COL_NUM; i++)
     {
-        if (au32KeyMatrix_Col[i] >= 0)
+        if (s_key_col_pins[i] >= 0)
         {
-            rt_pin_write(au32KeyMatrix_Col[i], PIN_HIGH);
+            rt_pin_write(s_key_col_pins[i], PIN_HIGH);
         }
     }
-    if (au32KeyMatrix_Col[counter % MATRIX_COL_NUM] >= 0)
+    if (s_key_col_pins[counter % MATRIX_COL_NUM] >= 0)
     {
-        rt_pin_write(au32KeyMatrix_Col[counter % MATRIX_COL_NUM], PIN_LOW);
+        rt_pin_write(s_key_col_pins[counter % MATRIX_COL_NUM], PIN_LOW);
     }
 }
 #endif
@@ -89,27 +87,32 @@ static void nu_key_matrix_switch(rt_uint32_t counter)
 int main(void)
 {
 #if defined(RT_USING_PIN)
-    rt_uint32_t counter = 1;
+    rt_uint32_t counter = 0;
     rt_base_t indicator_led = rt_pin_get(INDICATOR_LED);
-    int i = 0;
+    rt_uint32_t i;
+
+    /* Configure column outputs before attaching/enabling row IRQs */
+    for (i = 0; i < MATRIX_COL_NUM; i++)
+    {
+        s_key_col_pins[i] = rt_pin_get(s_key_col_names[i]);
+        if (s_key_col_pins[i] >= 0)
+        {
+            rt_pin_mode(s_key_col_pins[i], PIN_MODE_OUTPUT);
+            rt_pin_write(s_key_col_pins[i], PIN_HIGH);
+        }
+    }
+    nu_key_matrix_switch(0);
 
     for (i = 0; i < MATRIX_ROW_NUM; i++)
     {
-        au32KeyMatrix_Row[i] = rt_pin_get(szKeyMatrix_Row[i]);
-        if (au32KeyMatrix_Row[i] >= 0)
+        s_key_row_pins[i] = rt_pin_get(s_key_row_names[i]);
+        if (s_key_row_pins[i] >= 0)
         {
-            rt_pin_mode(au32KeyMatrix_Row[i], PIN_MODE_INPUT_PULLUP);
-            rt_pin_attach_irq(au32KeyMatrix_Row[i], PIN_IRQ_MODE_FALLING, nu_key_matrix_cb, (void *)(rt_ubase_t)i);
-            rt_pin_irq_enable(au32KeyMatrix_Row[i], PIN_IRQ_ENABLE);
-        }
-    }
-
-    for (i = 0; i < MATRIX_COL_NUM; i++)
-    {
-        au32KeyMatrix_Col[i] = rt_pin_get(szKeyMatrix_Col[i]);
-        if (au32KeyMatrix_Col[i] >= 0)
-        {
-            rt_pin_mode(au32KeyMatrix_Col[i], PIN_MODE_OUTPUT);
+            rt_pin_mode(s_key_row_pins[i], PIN_MODE_INPUT_PULLUP);
+            if (rt_pin_attach_irq(s_key_row_pins[i], PIN_IRQ_MODE_FALLING, nu_key_matrix_cb, (void *)(rt_ubase_t)i) == RT_EOK)
+            {
+                rt_pin_irq_enable(s_key_row_pins[i], PIN_IRQ_ENABLE);
+            }
         }
     }
 
@@ -118,9 +121,20 @@ int main(void)
         rt_pin_mode(indicator_led, PIN_MODE_OUTPUT);
     }
 
-    /* Toggle column pins in key matrix. */
-    while (counter++ > 0)
+    /* Toggle column pins in key matrix and report key press outside ISR. */
+    while (1)
     {
+        rt_int32_t key_idx = s_pressed_key_idx;
+
+        if (key_idx >= 0)
+        {
+            s_pressed_key_idx = -1;
+            rt_kprintf("[%d %d] Pressed %s button.\n",
+                       (int)(key_idx % MATRIX_COL_NUM),
+                       (int)(key_idx / MATRIX_COL_NUM),
+                       s_key_labels[key_idx]);
+        }
+
         if (indicator_led >= 0)
         {
             rt_pin_write(indicator_led, PIN_HIGH);
@@ -131,10 +145,10 @@ int main(void)
             rt_pin_write(indicator_led, PIN_LOW);
         }
         rt_thread_mdelay(200);
+        counter++;
         nu_key_matrix_switch(counter);
     }
-#endif
-
+#else
     return 0;
+#endif
 }
-

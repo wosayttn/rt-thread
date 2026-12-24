@@ -12,7 +12,7 @@
 
 #if defined(__ARMCC_VERSION)
 extern int Image$$RW_RAM1$$ZI$$Limit;
-#define BOARD_HEAP_START (void *)&Image$$RW_RAM1$$ZI$$Limit
+#define BOARD_HEAP_START ((void *)&Image$$RW_RAM1$$ZI$$Limit)
 #elif defined(__GNUC__)
 extern int __bss_end;
 #define BOARD_HEAP_START ((void *)&__bss_end)
@@ -24,12 +24,6 @@ extern int __bss_end;
 #define BOARD_SDRAM_SIZE      0x02000000
 #define BOARD_SDRAM_NCNB_SIZE 0x00100000
 #define BOARD_HEAP_END        ((void *)(BOARD_SDRAM_SIZE - BOARD_SDRAM_NCNB_SIZE))
-
-#if defined(RT_USING_MTD_NAND)
-#include <drivers/mtd_nand.h>
-#define MTD_FMINAND_PARTITION_NUM 3
-extern struct rt_mtd_nand_device mtd_partitions[MTD_FMINAND_PARTITION_NUM];
-#endif
 
 extern void rt_hw_board_init(void);
 extern void nu_clock_init(void);

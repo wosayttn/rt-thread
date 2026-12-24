@@ -56,6 +56,25 @@ rt_weak void rt_hw_board_init(void)
 #if defined(RT_USING_CACHE)
     /* initialize mmu */
     rt_hw_mmu_init(&hw_mem_desc[0], sizeof(hw_mem_desc) / sizeof(hw_mem_desc[0]));
+#if (BOARD_SDRAM_NCNB_SIZE > 0)
+#if defined(__ARMCC_VERSION)
+    {
+        extern int Image$$RW_NCNB$$ZI$$Base;
+        extern int Image$$RW_NCNB$$ZI$$Limit;
+        rt_memset(&Image$$RW_NCNB$$ZI$$Base,
+                  0,
+                  (rt_size_t)((char *)&Image$$RW_NCNB$$ZI$$Limit - (char *)&Image$$RW_NCNB$$ZI$$Base));
+    }
+#elif defined(__GNUC__)
+    {
+        extern char __noncacheable_start;
+        extern char __noncacheable_end;
+        rt_memset(&__noncacheable_start,
+                  0,
+                  (rt_size_t)(&__noncacheable_end - &__noncacheable_start));
+    }
+#endif
+#endif
 #else
     /* disable I/D cache */
     mmu_disable_dcache();

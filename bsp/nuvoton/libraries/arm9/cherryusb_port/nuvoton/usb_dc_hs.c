@@ -19,9 +19,15 @@
 #define USBD_EP0_MAX_PACKET_SIZE (64U)
 #endif
 
-/* N9H30/N9H31 USBD embedded endpoint SRAM is 4 KB */
+/* Nuvoton ARM9 USBD embedded endpoint SRAM is 4 KB */
 #ifndef USBD_BUF_SIZE
 #define USBD_BUF_SIZE (4096U)
+#endif
+
+#if defined(SOC_SERIES_NUC980)
+#define NU_USBD_IRQ IRQ_UDC
+#else
+#define NU_USBD_IRQ IRQ_USBD
 #endif
 
 #define USBD_HW(port) ((USBD_T *)g_usbdev_bus[port].reg_base)
@@ -58,12 +64,9 @@ static const uint8_t eprspctl_eptype_table[] = {
 typedef struct
 {
     uint16_t ep_mps;
-    uint8_t ep_type;
-    uint8_t ep_stalled;
     uint8_t * volatile xfer_buf;
     volatile uint32_t xfer_len;
     volatile uint32_t actual_xfer_len;
-    volatile uint32_t xfer_transferring;
     uint8_t ep_addr;
 } usb_dc_ep_state;
 
@@ -83,7 +86,8 @@ static void nu_usbd_isr(int vector, void *param);
 
 static void nu_usbd_wait_phy_clock(USBD_T *husbd)
 {
-    uint32_t timeout = 0x100000UL;
+    uint32_t timeout = 0x10000UL;
+    uint32_t saved_mps = husbd->EP[EPA].EPMPS;
 
     while (timeout-- > 0U)
     {
@@ -92,6 +96,11 @@ static void nu_usbd_wait_phy_clock(USBD_T *husbd)
         {
             break;
         }
+    }
+
+    if (saved_mps != 0U)
+    {
+        husbd->EP[EPA].EPMPS = saved_mps;
     }
 }
 
@@ -133,7 +142,7 @@ static void USBD_EndpointConfigureBuffer(uint8_t busid)
          ep_index < PERIPH_MAX_EP;
          ep_index++, periph_ep++)
     {
-        if (0U == (periph_ep->EPCFG & USBD_EPCFG_EPEN_Msk))
+        if ((0U == (periph_ep->EPCFG & USBD_EPCFG_EPEN_Msk)) || (g_nuvoton_udc->ep_state[ep_index].ep_mps == 0U))
         {
             continue;
         }
@@ -197,9 +206,9 @@ int usb_hs_dc_init(uint8_t busid)
     husbd->BUSINTEN = (USBD_BUSINTEN_DMADONEIEN_Msk | USBD_BUSINTEN_RESUMEIEN_Msk |
                        USBD_BUSINTEN_RSTIEN_Msk | USBD_BUSINTEN_VBUSDETIEN_Msk);
 
-    rt_hw_interrupt_install(IRQ_USBD, nu_usbd_isr, (void *)(uintptr_t)busid, "usbd");
-    rt_hw_interrupt_set_priority(IRQ_USBD, IRQ_LEVEL_1);
-    rt_hw_interrupt_umask(IRQ_USBD);
+    rt_hw_interrupt_install(NU_USBD_IRQ, nu_usbd_isr, (void *)(uintptr_t)busid, "usbd");
+    rt_hw_interrupt_set_priority(NU_USBD_IRQ, IRQ_LEVEL_1);
+    rt_hw_interrupt_umask(NU_USBD_IRQ);
 
     /* Enable High-Speed negotiation and D+ pull-up */
     husbd->OPER = USBD_OPER_HISPDEN_Msk;
@@ -218,7 +227,7 @@ int usb_hs_dc_deinit(uint8_t busid)
         husbd->EP[ep_index].EPCFG = 0U;
     }
 
-    rt_hw_interrupt_mask(IRQ_USBD);
+    rt_hw_interrupt_mask(NU_USBD_IRQ);
     memset((void *)g_nuvoton_udc, 0, sizeof(g_nuvoton_udc));
     husbd->PHYCTL &= ~USBD_PHYCTL_DPPUEN_Msk;
 
@@ -275,16 +284,34 @@ int usbd_hs_ep_close(uint8_t busid, const uint8_t ep)
         memset((void *)ep_state, 0, sizeof(usb_dc_ep_state));
     }
 
+    USBD_EndpointConfigureBuffer(busid);
+
     return 0;
 }
 
 int usbd_hs_ep_open(uint8_t busid, const struct usb_endpoint_descriptor *ep)
 {
     uint32_t ep_dir_mask, ep_type_mask;
-    uint8_t ep_num = USB_EP_GET_IDX(ep->bEndpointAddress);
-    uint8_t ep_dir = USB_EP_DIR_IS_IN(ep->bEndpointAddress);
-    USBD_T *husbd = USBD_HW(busid);
+    uint16_t ep_mps;
+    uint8_t ep_num;
+    uint8_t ep_dir;
+    USBD_T *husbd;
     usb_dc_ep_state *ep_state;
+
+    if ((ep == NULL) || (busid >= CONFIG_USBDEV_MAX_BUS))
+    {
+        return -1;
+    }
+
+    ep_mps = USB_GET_MAXPACKETSIZE(ep->wMaxPacketSize);
+    if (ep_mps == 0U)
+    {
+        return -1;
+    }
+
+    ep_num = USB_EP_GET_IDX(ep->bEndpointAddress);
+    ep_dir = USB_EP_DIR_IS_IN(ep->bEndpointAddress);
+    husbd = USBD_HW(busid);
 
     usbd_hs_ep_close(busid, ep->bEndpointAddress);
 
@@ -301,7 +328,7 @@ int usbd_hs_ep_open(uint8_t busid, const struct usb_endpoint_descriptor *ep)
         periph_epnum = (uint8_t)(periph_ep - husbd->EP);
         ep_state = &g_nuvoton_udc->ep_state[periph_epnum];
 
-        if ((g_nuvoton_udc->bufseg_addr + USB_GET_MAXPACKETSIZE(ep->wMaxPacketSize)) > USBD_BUF_SIZE)
+        if ((g_nuvoton_udc->bufseg_addr + ep_mps) > USBD_BUF_SIZE)
         {
             USB_LOG_ERR("USB buffer is insufficient\n");
             return -2;
@@ -321,7 +348,7 @@ int usbd_hs_ep_open(uint8_t busid, const struct usb_endpoint_descriptor *ep)
     }
 
     ep_state->ep_addr = ep->bEndpointAddress;
-    ep_state->ep_mps = USB_GET_MAXPACKETSIZE(ep->wMaxPacketSize);
+    ep_state->ep_mps = ep_mps;
 
     USBD_EndpointConfigureBuffer(busid);
 
@@ -353,7 +380,7 @@ int usbd_hs_ep_clear_stall(uint8_t busid, const uint8_t ep)
         USBD_EP_T *periph_ep = USBD_EndpointEntry(busid, ep, false);
         if (periph_ep != NULL)
         {
-            periph_ep->EPRSPCTL = USBD_EPRSPCTL_TOGGLE_Msk;
+            periph_ep->EPRSPCTL = (periph_ep->EPRSPCTL & USBD_EPRSPCTL_MODE_Msk) | USBD_EPRSPCTL_TOGGLE_Msk;
         }
     }
 
@@ -362,6 +389,11 @@ int usbd_hs_ep_clear_stall(uint8_t busid, const uint8_t ep)
 
 int usbd_hs_ep_is_stalled(uint8_t busid, const uint8_t ep, uint8_t *stalled)
 {
+    if ((stalled == NULL) || (busid >= CONFIG_USBDEV_MAX_BUS))
+    {
+        return -1;
+    }
+
     if (USB_EP_GET_IDX(ep) != 0U)
     {
         USBD_EP_T *periph_ep = USBD_EndpointEntry(busid, ep, false);
@@ -406,7 +438,7 @@ int usbd_hs_ep_start_write(uint8_t busid, const uint8_t ep, const uint8_t *data,
 
     if (USB_EP_GET_IDX(ep) != 0U)
     {
-        periph_ep->EPRSPCTL = USBD_EPRSPCTL_FLUSH_Msk;
+        periph_ep->EPRSPCTL = (periph_ep->EPRSPCTL & USBD_EPRSPCTL_MODE_Msk) | USBD_EPRSPCTL_FLUSH_Msk;
         periph_ep->EPINTEN = USBD_EPINTEN_BUFEMPTYIEN_Msk;
     }
     else if (ep_state->xfer_len != 0U)
@@ -463,20 +495,14 @@ int usbd_hs_ep_start_read(uint8_t busid, const uint8_t ep, uint8_t *data, uint32
     {
         if (ep_state->xfer_len != 0U)
         {
-            uint32_t timeout = 0x100000UL;
-            while (ep_state->xfer_len < (husbd->CEPRXCNT & USBD_CEPRXCNT_RXCNT_Msk))
-            {
-                if (--timeout == 0U)
-                {
-                    return -1;
-                }
-            }
-
-            USBD_ReadEpBuffer(ep_state->xfer_buf, &husbd->cep.CEPDAT, ep_state->xfer_len);
-            ep_state->actual_xfer_len += ep_state->xfer_len;
+            /* Receive Control OUT data packets asynchronously via RXPKIF */
+            husbd->CEPINTSTS = USBD_CEPINTSTS_RXPKIF_Msk;
+            husbd->CEPINTEN = (USBD_CEPINTEN_RXPKIEN_Msk | USBD_CEPINTEN_SETUPPKIEN_Msk);
         }
-
-        usbd_event_ep_out_complete_handler(busid, 0x00U, ep_state->actual_xfer_len);
+        else
+        {
+            usbd_event_ep_out_complete_handler(busid, 0x00U, 0U);
+        }
     }
 
     return 0;
@@ -504,312 +530,341 @@ static void USBD_BusReset(uint8_t busid)
     g_nuvoton_udc->bufseg_addr = USBD_EP0_MAX_PACKET_SIZE;
 }
 
-static void HSUSBDn_IRQHandler(uint8_t busid)
+static void nu_usbd_bus_isr(uint8_t busid, USBD_T *husbd)
 {
-    volatile uint32_t u32IntSts, u32BusSts, u32EpIntSts;
-    usb_dc_ep_state *ep_state;
-    USBD_T *husbd = USBD_HW(busid);
+    uint32_t bus_sts = husbd->BUSINTSTS & husbd->BUSINTEN;
 
-    u32IntSts = husbd->GINTSTS & husbd->GINTEN;
-    if (u32IntSts == 0U)
+    if (bus_sts & USBD_BUSINTSTS_SOFIF_Msk)
     {
-        return;
+        husbd->BUSINTSTS = USBD_BUSINTSTS_SOFIF_Msk;
     }
 
-    /* Bus events */
-    if (u32IntSts & USBD_GINTSTS_USBIF_Msk)
+    if (bus_sts & USBD_BUSINTSTS_RSTIF_Msk)
     {
-        u32BusSts = husbd->BUSINTSTS & husbd->BUSINTEN;
+        USBD_BusReset(busid);
 
-        if (u32BusSts & USBD_BUSINTSTS_SOFIF_Msk)
-        {
-            husbd->BUSINTSTS = USBD_BUSINTSTS_SOFIF_Msk;
-        }
+        husbd->CEPINTEN = (USBD_CEPINTEN_SETUPPKIEN_Msk | USBD_CEPINTEN_STSDONEIEN_Msk);
+        husbd->BUSINTEN = (USBD_BUSINTEN_RSTIEN_Msk | USBD_BUSINTEN_RESUMEIEN_Msk |
+                           USBD_BUSINTEN_SUSPENDIEN_Msk | USBD_BUSINTEN_VBUSDETIEN_Msk);
+        husbd->BUSINTSTS = USBD_BUSINTSTS_RSTIF_Msk;
+        husbd->CEPINTSTS = 0x1FFCUL;
+        usbd_event_reset_handler(busid);
+    }
 
-        if (u32BusSts & USBD_BUSINTSTS_RSTIF_Msk)
-        {
-            USBD_BusReset(busid);
+    if (bus_sts & USBD_BUSINTSTS_RESUMEIF_Msk)
+    {
+        husbd->PHYCTL |= (USBD_PHYCTL_PHYEN_Msk | USBD_PHYCTL_DPPUEN_Msk);
+        nu_usbd_wait_phy_clock(husbd);
 
-            husbd->CEPINTEN = (USBD_CEPINTEN_SETUPPKIEN_Msk | USBD_CEPINTEN_STSDONEIEN_Msk);
-            husbd->BUSINTEN = (USBD_BUSINTEN_RSTIEN_Msk | USBD_BUSINTEN_RESUMEIEN_Msk |
-                               USBD_BUSINTEN_SUSPENDIEN_Msk | USBD_BUSINTEN_VBUSDETIEN_Msk);
-            husbd->BUSINTSTS = USBD_BUSINTSTS_RSTIF_Msk;
-            husbd->CEPINTSTS = 0x1FFCUL;
-            usbd_event_reset_handler(busid);
-        }
+        husbd->BUSINTEN = (USBD_BUSINTEN_RSTIEN_Msk | USBD_BUSINTEN_SUSPENDIEN_Msk | USBD_BUSINTEN_VBUSDETIEN_Msk);
+        husbd->BUSINTSTS = USBD_BUSINTSTS_RESUMEIF_Msk;
+        usbd_event_resume_handler(busid);
+    }
 
-        if (u32BusSts & USBD_BUSINTSTS_RESUMEIF_Msk)
+    if (bus_sts & USBD_BUSINTSTS_SUSPENDIF_Msk)
+    {
+        husbd->BUSINTEN = (USBD_BUSINTEN_RSTIEN_Msk | USBD_BUSINTEN_RESUMEIEN_Msk |
+                           USBD_BUSINTEN_SUSPENDIEN_Msk | USBD_BUSINTEN_VBUSDETIEN_Msk);
+        husbd->BUSINTSTS = USBD_BUSINTSTS_SUSPENDIF_Msk;
+        usbd_event_suspend_handler(busid);
+    }
+
+    if (bus_sts & USBD_BUSINTSTS_HISPDIF_Msk)
+    {
+        husbd->CEPINTEN = USBD_CEPINTEN_SETUPPKIEN_Msk;
+        husbd->BUSINTSTS = USBD_BUSINTSTS_HISPDIF_Msk;
+    }
+
+    if (bus_sts & USBD_BUSINTSTS_DMADONEIF_Msk)
+    {
+        husbd->BUSINTSTS = USBD_BUSINTSTS_DMADONEIF_Msk;
+    }
+
+    if (bus_sts & USBD_BUSINTSTS_PHYCLKVLDIF_Msk)
+    {
+        husbd->BUSINTSTS = USBD_BUSINTSTS_PHYCLKVLDIF_Msk;
+    }
+
+    if (bus_sts & USBD_BUSINTSTS_VBUSDETIF_Msk)
+    {
+        if (husbd->PHYCTL & USBD_PHYCTL_VBUSDET_Msk)
         {
             husbd->PHYCTL |= (USBD_PHYCTL_PHYEN_Msk | USBD_PHYCTL_DPPUEN_Msk);
             nu_usbd_wait_phy_clock(husbd);
-
-            husbd->BUSINTEN = (USBD_BUSINTEN_RSTIEN_Msk | USBD_BUSINTEN_SUSPENDIEN_Msk | USBD_BUSINTEN_VBUSDETIEN_Msk);
-            husbd->BUSINTSTS = USBD_BUSINTSTS_RESUMEIF_Msk;
-            usbd_event_resume_handler(busid);
+            husbd->OPER = USBD_OPER_HISPDEN_Msk;
+            usbd_event_connect_handler(busid);
         }
-
-        if (u32BusSts & USBD_BUSINTSTS_SUSPENDIF_Msk)
+        else
         {
-            husbd->BUSINTEN = (USBD_BUSINTEN_RSTIEN_Msk | USBD_BUSINTEN_RESUMEIEN_Msk |
-                               USBD_BUSINTEN_SUSPENDIEN_Msk | USBD_BUSINTEN_VBUSDETIEN_Msk);
-            husbd->BUSINTSTS = USBD_BUSINTSTS_SUSPENDIF_Msk;
-            usbd_event_suspend_handler(busid);
+            husbd->PHYCTL &= ~USBD_PHYCTL_DPPUEN_Msk;
+            usbd_event_disconnect_handler(busid);
         }
 
-        if (u32BusSts & USBD_BUSINTSTS_HISPDIF_Msk)
-        {
-            husbd->CEPINTEN = USBD_CEPINTEN_SETUPPKIEN_Msk;
-            husbd->BUSINTSTS = USBD_BUSINTSTS_HISPDIF_Msk;
-        }
+        husbd->BUSINTSTS = USBD_BUSINTSTS_VBUSDETIF_Msk;
+    }
+}
 
-        if (u32BusSts & USBD_BUSINTSTS_DMADONEIF_Msk)
-        {
-            husbd->BUSINTSTS = USBD_BUSINTSTS_DMADONEIF_Msk;
-        }
+static void nu_usbd_cep_isr(uint8_t busid, USBD_T *husbd)
+{
+    uint32_t cep_sts = husbd->CEPINTSTS & husbd->CEPINTEN;
+    usb_dc_ep_state *ep_state;
 
-        if (u32BusSts & USBD_BUSINTSTS_PHYCLKVLDIF_Msk)
-        {
-            husbd->BUSINTSTS = USBD_BUSINTSTS_PHYCLKVLDIF_Msk;
-        }
-
-        if (u32BusSts & USBD_BUSINTSTS_VBUSDETIF_Msk)
-        {
-            if (husbd->PHYCTL & USBD_PHYCTL_VBUSDET_Msk)
-            {
-                husbd->PHYCTL |= (USBD_PHYCTL_PHYEN_Msk | USBD_PHYCTL_DPPUEN_Msk);
-                nu_usbd_wait_phy_clock(husbd);
-                husbd->OPER = USBD_OPER_HISPDEN_Msk;
-                usbd_event_connect_handler(busid);
-            }
-            else
-            {
-                husbd->PHYCTL &= ~USBD_PHYCTL_DPPUEN_Msk;
-                usbd_event_disconnect_handler(busid);
-            }
-
-            husbd->BUSINTSTS = USBD_BUSINTSTS_VBUSDETIF_Msk;
-        }
-
+    if (cep_sts & USBD_CEPINTSTS_SETUPTKIF_Msk)
+    {
+        husbd->CEPINTSTS = USBD_CEPINTSTS_SETUPTKIF_Msk;
         return;
     }
 
-    /* Control endpoint (CEP) events */
-    if (u32IntSts & USBD_GINTSTS_CEPIF_Msk)
+    if (cep_sts & USBD_CEPINTSTS_SETUPPKIF_Msk)
     {
-        u32EpIntSts = husbd->CEPINTSTS & husbd->CEPINTEN;
+        husbd->CEPINTSTS = USBD_CEPINTSTS_SETUPPKIF_Msk;
 
-        if (u32EpIntSts & USBD_CEPINTSTS_SETUPTKIF_Msk)
+        g_nuvoton_udc->setup_packet[0] = (uint8_t)((husbd->SETUP1_0 >> 0) & 0xFFU);
+        g_nuvoton_udc->setup_packet[1] = (uint8_t)((husbd->SETUP1_0 >> 8) & 0xFFU);
+        g_nuvoton_udc->setup_packet[2] = (uint8_t)((husbd->SETUP3_2 >> 0) & 0xFFU);
+        g_nuvoton_udc->setup_packet[3] = (uint8_t)((husbd->SETUP3_2 >> 8) & 0xFFU);
+        g_nuvoton_udc->setup_packet[4] = (uint8_t)((husbd->SETUP5_4 >> 0) & 0xFFU);
+        g_nuvoton_udc->setup_packet[5] = (uint8_t)((husbd->SETUP5_4 >> 8) & 0xFFU);
+        g_nuvoton_udc->setup_packet[6] = (uint8_t)((husbd->SETUP7_6 >> 0) & 0xFFU);
+        g_nuvoton_udc->setup_packet[7] = (uint8_t)((husbd->SETUP7_6 >> 8) & 0xFFU);
+        usbd_event_ep0_setup_complete_handler(busid, (uint8_t *)g_nuvoton_udc->setup_packet);
+        return;
+    }
+
+    if (cep_sts & USBD_CEPINTSTS_OUTTKIF_Msk)
+    {
+        husbd->CEPINTSTS = USBD_CEPINTSTS_OUTTKIF_Msk;
+        husbd->CEPINTEN = USBD_CEPINTEN_STSDONEIEN_Msk;
+        return;
+    }
+
+    if (cep_sts & USBD_CEPINTSTS_INTKIF_Msk)
+    {
+        husbd->CEPINTSTS = USBD_CEPINTSTS_INTKIF_Msk;
+
+        if (!(cep_sts & USBD_CEPINTSTS_STSDONEIF_Msk))
         {
-            husbd->CEPINTSTS = USBD_CEPINTSTS_SETUPTKIF_Msk;
-            return;
-        }
-
-        if (u32EpIntSts & USBD_CEPINTSTS_SETUPPKIF_Msk)
-        {
-            husbd->CEPINTSTS = USBD_CEPINTSTS_SETUPPKIF_Msk;
-
-            g_nuvoton_udc->setup_packet[0] = (uint8_t)((husbd->SETUP1_0 >> 0) & 0xFFU);
-            g_nuvoton_udc->setup_packet[1] = (uint8_t)((husbd->SETUP1_0 >> 8) & 0xFFU);
-            g_nuvoton_udc->setup_packet[2] = (uint8_t)((husbd->SETUP3_2 >> 0) & 0xFFU);
-            g_nuvoton_udc->setup_packet[3] = (uint8_t)((husbd->SETUP3_2 >> 8) & 0xFFU);
-            g_nuvoton_udc->setup_packet[4] = (uint8_t)((husbd->SETUP5_4 >> 0) & 0xFFU);
-            g_nuvoton_udc->setup_packet[5] = (uint8_t)((husbd->SETUP5_4 >> 8) & 0xFFU);
-            g_nuvoton_udc->setup_packet[6] = (uint8_t)((husbd->SETUP7_6 >> 0) & 0xFFU);
-            g_nuvoton_udc->setup_packet[7] = (uint8_t)((husbd->SETUP7_6 >> 8) & 0xFFU);
-            usbd_event_ep0_setup_complete_handler(busid, (uint8_t *)g_nuvoton_udc->setup_packet);
-            return;
-        }
-
-        if (u32EpIntSts & USBD_CEPINTSTS_OUTTKIF_Msk)
-        {
-            husbd->CEPINTSTS = USBD_CEPINTSTS_OUTTKIF_Msk;
-            husbd->CEPINTEN = USBD_CEPINTEN_STSDONEIEN_Msk;
-            return;
-        }
-
-        if (u32EpIntSts & USBD_CEPINTSTS_INTKIF_Msk)
-        {
-            husbd->CEPINTSTS = USBD_CEPINTSTS_INTKIF_Msk;
-
-            if (!(u32EpIntSts & USBD_CEPINTSTS_STSDONEIF_Msk))
-            {
-                uint8_t *data_to_transfer;
-                uint32_t num_to_transfer;
-
-                husbd->CEPINTSTS = USBD_CEPINTSTS_TXPKIF_Msk;
-                ep_state = &g_nuvoton_udc->cep_state[1];
-
-                data_to_transfer = ep_state->xfer_buf + ep_state->actual_xfer_len;
-                num_to_transfer = MIN(ep_state->xfer_len - ep_state->actual_xfer_len, ep_state->ep_mps);
-
-                USBD_WriteEpBuffer(&husbd->cep.CEPDAT, data_to_transfer, num_to_transfer);
-                ep_state->actual_xfer_len += num_to_transfer;
-
-                husbd->CEPINTEN = USBD_CEPINTEN_TXPKIEN_Msk;
-                husbd->CEPTXCNT = num_to_transfer;
-            }
-            else
-            {
-                husbd->CEPINTSTS = USBD_CEPINTSTS_TXPKIF_Msk;
-                husbd->CEPINTEN = (USBD_CEPINTEN_TXPKIEN_Msk | USBD_CEPINTEN_STSDONEIEN_Msk);
-            }
-
-            return;
-        }
-
-        if (u32EpIntSts & USBD_CEPINTSTS_PINGIF_Msk)
-        {
-            husbd->CEPINTSTS = USBD_CEPINTSTS_PINGIF_Msk;
-            return;
-        }
-
-        if (u32EpIntSts & USBD_CEPINTSTS_TXPKIF_Msk)
-        {
-            ep_state = &g_nuvoton_udc->cep_state[1];
-            husbd->CEPINTSTS = USBD_CEPINTSTS_STSDONEIF_Msk;
-            husbd->CEPCTL = USB_CEPCTL_NAKCLR;
-
-            if (ep_state->actual_xfer_len != ep_state->xfer_len)
-            {
-                husbd->CEPINTSTS = USBD_CEPINTSTS_INTKIF_Msk;
-                husbd->CEPINTEN = USBD_CEPINTEN_INTKIEN_Msk;
-            }
-            else
-            {
-                usbd_event_ep_in_complete_handler(busid, 0x80U, ep_state->actual_xfer_len);
-                husbd->CEPINTSTS = USBD_CEPINTSTS_STSDONEIF_Msk;
-                husbd->CEPINTEN = (USBD_CEPINTEN_SETUPPKIEN_Msk | USBD_CEPINTEN_STSDONEIEN_Msk);
-            }
+            uint8_t *data_to_transfer;
+            uint32_t num_to_transfer;
 
             husbd->CEPINTSTS = USBD_CEPINTSTS_TXPKIF_Msk;
-            return;
-        }
+            ep_state = &g_nuvoton_udc->cep_state[1];
 
-        if (u32EpIntSts & USBD_CEPINTSTS_RXPKIF_Msk)
+            data_to_transfer = ep_state->xfer_buf + ep_state->actual_xfer_len;
+            num_to_transfer = MIN(ep_state->xfer_len - ep_state->actual_xfer_len, ep_state->ep_mps);
+
+            USBD_WriteEpBuffer(&husbd->cep.CEPDAT, data_to_transfer, num_to_transfer);
+            ep_state->actual_xfer_len += num_to_transfer;
+
+            husbd->CEPINTEN = USBD_CEPINTEN_TXPKIEN_Msk;
+            husbd->CEPTXCNT = num_to_transfer;
+        }
+        else
         {
-            husbd->CEPINTSTS = USBD_CEPINTSTS_RXPKIF_Msk;
-            husbd->CEPCTL = USB_CEPCTL_NAKCLR;
-            husbd->CEPINTEN = (USBD_CEPINTEN_SETUPPKIEN_Msk | USBD_CEPINTEN_STSDONEIEN_Msk);
-            return;
+            husbd->CEPINTSTS = USBD_CEPINTSTS_TXPKIF_Msk;
+            husbd->CEPINTEN = (USBD_CEPINTEN_TXPKIEN_Msk | USBD_CEPINTEN_STSDONEIEN_Msk);
         }
-
-        if (u32EpIntSts & USBD_CEPINTSTS_NAKIF_Msk)
-        {
-            husbd->CEPINTSTS = USBD_CEPINTSTS_NAKIF_Msk;
-            return;
-        }
-
-        if (u32EpIntSts & USBD_CEPINTSTS_STALLIF_Msk)
-        {
-            husbd->CEPINTSTS = USBD_CEPINTSTS_STALLIF_Msk;
-            return;
-        }
-
-        if (u32EpIntSts & USBD_CEPINTSTS_ERRIF_Msk)
-        {
-            husbd->CEPINTSTS = USBD_CEPINTSTS_ERRIF_Msk;
-            return;
-        }
-
-        if (u32EpIntSts & USBD_CEPINTSTS_STSDONEIF_Msk)
-        {
-            if (g_nuvoton_udc->usbd_set_address_flag == 1U)
-            {
-                husbd->FADDR = g_nuvoton_udc->dev_addr;
-                g_nuvoton_udc->usbd_set_address_flag = 0U;
-            }
-
-            if (husbd->CEPINTSTS & USBD_CEPINTSTS_INTKIF_Msk)
-            {
-                ep_state = &g_nuvoton_udc->cep_state[1];
-                if (ep_state->actual_xfer_len == ep_state->xfer_len)
-                {
-                    usbd_event_ep_in_complete_handler(busid, 0x80U, ep_state->actual_xfer_len);
-                }
-            }
-
-            husbd->CEPINTSTS = USBD_CEPINTSTS_STSDONEIF_Msk;
-            husbd->CEPINTEN = USBD_CEPINTEN_SETUPPKIEN_Msk;
-            return;
-        }
-
-        if (u32EpIntSts & USBD_CEPINTSTS_BUFFULLIF_Msk)
-        {
-            husbd->CEPINTSTS = USBD_CEPINTSTS_BUFFULLIF_Msk;
-            return;
-        }
-
-        if (u32EpIntSts & USBD_CEPINTSTS_BUFEMPTYIF_Msk)
-        {
-            husbd->CEPINTSTS = USBD_CEPINTSTS_BUFEMPTYIF_Msk;
-            return;
-        }
-
         return;
     }
 
-    /* Non-control endpoint (EPA..EPL) events */
-    if (u32IntSts & (((1UL << USBD_MAX_ENDPOINT_NUM) - 1UL) << 2U))
+    if (cep_sts & USBD_CEPINTSTS_TXPKIF_Msk)
     {
-        EP_Num_t ep_index;
-        uint32_t mask;
-        USBD_EP_T *periph_ep;
+        ep_state = &g_nuvoton_udc->cep_state[1];
+        husbd->CEPINTSTS = USBD_CEPINTSTS_STSDONEIF_Msk;
+        husbd->CEPCTL = USB_CEPCTL_NAKCLR;
 
-        for (ep_index = PERIPH_EPA, mask = USBD_GINTSTS_EPAIF_Msk, periph_ep = &husbd->EP[PERIPH_EPA], ep_state = &g_nuvoton_udc->ep_state[PERIPH_EPA];
-             ep_index < PERIPH_MAX_EP;
-             ep_index++, mask <<= 1U, periph_ep++, ep_state++)
+        if (ep_state->actual_xfer_len != ep_state->xfer_len)
         {
-            if (u32IntSts & mask)
+            husbd->CEPINTSTS = USBD_CEPINTSTS_INTKIF_Msk;
+            husbd->CEPINTEN = USBD_CEPINTEN_INTKIEN_Msk;
+        }
+        else
+        {
+            usbd_event_ep_in_complete_handler(busid, 0x80U, ep_state->actual_xfer_len);
+            husbd->CEPINTSTS = USBD_CEPINTSTS_STSDONEIF_Msk;
+            husbd->CEPINTEN = (USBD_CEPINTEN_SETUPPKIEN_Msk | USBD_CEPINTEN_STSDONEIEN_Msk);
+        }
+
+        husbd->CEPINTSTS = USBD_CEPINTSTS_TXPKIF_Msk;
+        return;
+    }
+
+    if (cep_sts & USBD_CEPINTSTS_RXPKIF_Msk)
+    {
+        uint32_t rxcnt = husbd->CEPRXCNT & USBD_CEPRXCNT_RXCNT_Msk;
+        uint32_t to_read = 0U;
+
+        husbd->CEPINTSTS = USBD_CEPINTSTS_RXPKIF_Msk;
+        ep_state = &g_nuvoton_udc->cep_state[0];
+
+        if ((ep_state->xfer_buf != NULL) && (ep_state->actual_xfer_len < ep_state->xfer_len))
+        {
+            uint32_t remaining = ep_state->xfer_len - ep_state->actual_xfer_len;
+            to_read = MIN(rxcnt, remaining);
+            if (to_read > 0U)
             {
-                uint32_t ep_int_sts = periph_ep->EPINTSTS & periph_ep->EPINTEN;
-                uint8_t ep_addr = ep_state->ep_addr;
-
-                periph_ep->EPINTSTS = ep_int_sts;
-
-                if (USB_EP_DIR_IS_IN(ep_addr))
-                {
-                    if (ep_int_sts & USBD_EPINTSTS_BUFEMPTYIF_Msk)
-                    {
-                        uint8_t *data_to_transfer = ep_state->xfer_buf + ep_state->actual_xfer_len;
-                        uint32_t num_to_transfer = MIN(ep_state->xfer_len - ep_state->actual_xfer_len, ep_state->ep_mps);
-
-                        ep_state->actual_xfer_len += num_to_transfer;
-                        if (ep_state->actual_xfer_len == ep_state->xfer_len)
-                        {
-                            periph_ep->EPINTSTS = USBD_EPINTSTS_TXPKIF_Msk;
-                            periph_ep->EPINTEN = USBD_EPINTEN_TXPKIEN_Msk;
-                        }
-
-                        USBD_WriteEpBuffer(&periph_ep->ep.EPDAT, data_to_transfer, num_to_transfer);
-
-                        if (num_to_transfer != ep_state->ep_mps)
-                        {
-                            periph_ep->EPRSPCTL = USBD_EPRSPCTL_SHORTTXEN_Msk;
-                        }
-                    }
-                    else if (ep_int_sts & USBD_EPINTSTS_TXPKIF_Msk)
-                    {
-                        periph_ep->EPINTEN = 0U;
-                        usbd_event_ep_in_complete_handler(busid, ep_addr, ep_state->actual_xfer_len);
-                    }
-                }
-                else
-                {
-                    uint32_t num_transferred = periph_ep->EPDATCNT & USBD_EPDATCNT_DATCNT_Msk;
-
-                    USBD_ReadEpBuffer((uint8_t *)ep_state->xfer_buf + ep_state->actual_xfer_len,
-                                      &periph_ep->ep.EPDAT,
-                                      num_transferred);
-                    ep_state->actual_xfer_len += num_transferred;
-
-                    if ((num_transferred < ep_state->ep_mps) || (ep_state->actual_xfer_len >= ep_state->xfer_len))
-                    {
-                        periph_ep->EPINTEN = 0U;
-                        usbd_event_ep_out_complete_handler(busid, ep_addr, ep_state->actual_xfer_len);
-                    }
-                }
+                USBD_ReadEpBuffer(ep_state->xfer_buf + ep_state->actual_xfer_len,
+                                  &husbd->cep.CEPDAT,
+                                  to_read);
+                ep_state->actual_xfer_len += to_read;
             }
         }
+        if (rxcnt > to_read)
+        {
+            husbd->CEPCTL = USBD_CEPCTL_FLUSH_Msk;
+        }
+
+        if ((ep_state->actual_xfer_len >= ep_state->xfer_len) || (rxcnt < USBD_EP0_MAX_PACKET_SIZE))
+        {
+            husbd->CEPINTEN = (USBD_CEPINTEN_SETUPPKIEN_Msk | USBD_CEPINTEN_STSDONEIEN_Msk);
+            usbd_event_ep_out_complete_handler(busid, 0x00U, ep_state->actual_xfer_len);
+        }
+        return;
+    }
+
+    if (cep_sts & USBD_CEPINTSTS_STSDONEIF_Msk)
+    {
+        if (g_nuvoton_udc->usbd_set_address_flag == 1U)
+        {
+            husbd->FADDR = g_nuvoton_udc->dev_addr;
+            g_nuvoton_udc->usbd_set_address_flag = 0U;
+        }
+
+        if (husbd->CEPINTSTS & USBD_CEPINTSTS_INTKIF_Msk)
+        {
+            ep_state = &g_nuvoton_udc->cep_state[1];
+            if (ep_state->actual_xfer_len == ep_state->xfer_len)
+            {
+                usbd_event_ep_in_complete_handler(busid, 0x80U, ep_state->actual_xfer_len);
+            }
+        }
+
+        husbd->CEPINTSTS = USBD_CEPINTSTS_STSDONEIF_Msk;
+        husbd->CEPINTEN = USBD_CEPINTEN_SETUPPKIEN_Msk;
+        return;
+    }
+
+    /* Clear remaining non-data CEP status flags (PING / NAK / STALL / ERR / BUFFULL / BUFEMPTY) */
+    husbd->CEPINTSTS = cep_sts;
+}
+
+static void nu_usbd_ep_isr(uint8_t busid, USBD_T *husbd, uint32_t int_sts)
+{
+    EP_Num_t ep_index;
+    uint32_t mask;
+    USBD_EP_T *periph_ep;
+    usb_dc_ep_state *ep_state;
+
+    for (ep_index = PERIPH_EPA, mask = USBD_GINTSTS_EPAIF_Msk, periph_ep = &husbd->EP[PERIPH_EPA], ep_state = &g_nuvoton_udc->ep_state[PERIPH_EPA];
+         ep_index < PERIPH_MAX_EP;
+         ep_index++, mask <<= 1U, periph_ep++, ep_state++)
+    {
+        uint32_t ep_int_sts;
+        uint8_t ep_addr;
+
+        if ((int_sts & mask) == 0U)
+        {
+            continue;
+        }
+
+        ep_int_sts = periph_ep->EPINTSTS & periph_ep->EPINTEN;
+        ep_addr = ep_state->ep_addr;
+        periph_ep->EPINTSTS = ep_int_sts;
+
+        if (USB_EP_DIR_IS_IN(ep_addr))
+        {
+            if (ep_int_sts & USBD_EPINTSTS_BUFEMPTYIF_Msk)
+            {
+                uint8_t *data_to_transfer = ep_state->xfer_buf + ep_state->actual_xfer_len;
+                uint32_t num_to_transfer = MIN(ep_state->xfer_len - ep_state->actual_xfer_len, ep_state->ep_mps);
+
+                ep_state->actual_xfer_len += num_to_transfer;
+                if (ep_state->actual_xfer_len == ep_state->xfer_len)
+                {
+                    periph_ep->EPINTSTS = USBD_EPINTSTS_TXPKIF_Msk;
+                    periph_ep->EPINTEN = USBD_EPINTEN_TXPKIEN_Msk;
+                }
+
+                USBD_WriteEpBuffer(&periph_ep->ep.EPDAT, data_to_transfer, num_to_transfer);
+
+                if ((periph_ep->EPRSPCTL & USBD_EPRSPCTL_MODE_Msk) == (1U << USBD_EPRSPCTL_MODE_Pos))
+                {
+                    if (num_to_transfer == 0U)
+                    {
+                        periph_ep->EPRSPCTL = (periph_ep->EPRSPCTL & USBD_EPRSPCTL_MODE_Msk) | USBD_EPRSPCTL_ZEROLEN_Msk;
+                    }
+                    else
+                    {
+                        periph_ep->EPTXCNT = num_to_transfer;
+                    }
+                }
+                else if (num_to_transfer != ep_state->ep_mps)
+                {
+                    periph_ep->EPRSPCTL = (periph_ep->EPRSPCTL & USBD_EPRSPCTL_MODE_Msk) | USBD_EPRSPCTL_SHORTTXEN_Msk;
+                }
+            }
+            else if (ep_int_sts & USBD_EPINTSTS_TXPKIF_Msk)
+            {
+                periph_ep->EPINTEN = 0U;
+                usbd_event_ep_in_complete_handler(busid, ep_addr, ep_state->actual_xfer_len);
+            }
+        }
+        else if (ep_int_sts & USBD_EPINTSTS_RXPKIF_Msk)
+        {
+            uint32_t num_transferred = periph_ep->EPDATCNT & USBD_EPDATCNT_DATCNT_Msk;
+            uint32_t to_read = 0U;
+
+            if ((ep_state->xfer_buf != NULL) && (ep_state->actual_xfer_len < ep_state->xfer_len))
+            {
+                uint32_t remaining = ep_state->xfer_len - ep_state->actual_xfer_len;
+                to_read = MIN(num_transferred, remaining);
+                if (to_read > 0U)
+                {
+                    USBD_ReadEpBuffer((uint8_t *)ep_state->xfer_buf + ep_state->actual_xfer_len,
+                                      &periph_ep->ep.EPDAT,
+                                      to_read);
+                    ep_state->actual_xfer_len += to_read;
+                }
+            }
+            if (num_transferred > to_read)
+            {
+                periph_ep->EPRSPCTL = (periph_ep->EPRSPCTL & USBD_EPRSPCTL_MODE_Msk) | USBD_EPRSPCTL_FLUSH_Msk;
+            }
+
+            if ((num_transferred < ep_state->ep_mps) || (ep_state->actual_xfer_len >= ep_state->xfer_len))
+            {
+                periph_ep->EPINTEN = 0U;
+                usbd_event_ep_out_complete_handler(busid, ep_addr, ep_state->actual_xfer_len);
+            }
+        }
+    }
+}
+
+static void HSUSBDn_IRQHandler(uint8_t busid)
+{
+    USBD_T *husbd = USBD_HW(busid);
+    uint32_t int_sts = husbd->GINTSTS & husbd->GINTEN;
+
+    if (int_sts == 0U)
+    {
+        return;
+    }
+
+    if (int_sts & USBD_GINTSTS_USBIF_Msk)
+    {
+        nu_usbd_bus_isr(busid, husbd);
+        return;
+    }
+
+    if (int_sts & USBD_GINTSTS_CEPIF_Msk)
+    {
+        nu_usbd_cep_isr(busid, husbd);
+        return;
+    }
+
+    if (int_sts & (((1UL << USBD_MAX_ENDPOINT_NUM) - 1UL) << 2U))
+    {
+        nu_usbd_ep_isr(busid, husbd, int_sts);
     }
 }
 

@@ -33,7 +33,7 @@
 #define CONFIG_USB_ALIGN_SIZE 4
 #endif
 
-/* Place static USB DMA descriptors and class buffers in 8 MB tail non-cacheable DDR */
+/* Place static USB DMA descriptors and class buffers in 1 MB tail non-cacheable DDR */
 #ifdef CONFIG_USB_DCACHE_ENABLE
 #if defined(__ARMCC_VERSION)
 #define USB_NOCACHE_RAM_SECTION __attribute__((section(".noncacheable"), zero_init))
@@ -110,7 +110,7 @@
 
 /* ================ USB HOST Stack Configuration ================== */
 
-/* N9H30/N9H31 EHCI provides 2 root-hub ports (Port 0 shared with USBD, Port 1 dedicated Host) */
+/* Nuvoton ARM9 EHCI provides 2 root-hub ports (Port 0 shared with USBD, Port 1 dedicated Host) */
 #define CONFIG_USBHOST_MAX_RHPORTS          2
 #define CONFIG_USBHOST_MAX_EXTHUBS          1
 #define CONFIG_USBHOST_MAX_EHPORTS          4
@@ -127,7 +127,7 @@
 #define CONFIG_USBHOST_DEV_NAMELEN 16
 
 #ifndef CONFIG_USBHOST_PSC_PRIO
-#define CONFIG_USBHOST_PSC_PRIO 0
+#define CONFIG_USBHOST_PSC_PRIO 4
 #endif
 #ifndef CONFIG_USBHOST_PSC_STACKSIZE
 #define CONFIG_USBHOST_PSC_STACKSIZE 4096

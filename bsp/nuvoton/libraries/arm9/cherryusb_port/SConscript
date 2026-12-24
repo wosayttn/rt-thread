@@ -1,4 +1,4 @@
-# RT-Thread building script for component
+# RT-Thread building script for shared ARM9 CherryUSB port
 
 Import('RTT_ROOT')
 from building import *
@@ -9,9 +9,10 @@ src = ['usb_msh_cmd.c']
 CPPPATH = [cwd, os.path.join(cwd, 'glue')]
 
 driver_deps = [
-    ('glue/glue_nuvoton.c',   ['RT_USING_CHERRYUSB']),
-    ('glue/usb_glue_n9h30.c', ['RT_USING_CHERRYUSB', 'SOC_SERIES_N9H30']),
-    ('nuvoton/usb_dc_hs.c',   ['RT_CHERRYUSB_DEVICE', 'BSP_USING_HSUSBD']),
+    ('glue/glue_nuvoton.c',    ['RT_USING_CHERRYUSB']),
+    ('glue/usb_glue_nuc980.c', ['RT_USING_CHERRYUSB', 'SOC_SERIES_NUC980']),
+    ('glue/usb_glue_n9h30.c',  ['RT_USING_CHERRYUSB', 'SOC_SERIES_N9H30']),
+    ('nuvoton/usb_dc_hs.c',    ['RT_CHERRYUSB_DEVICE', 'BSP_USING_HSUSBD']),
 ]
 
 for file_name, depend in driver_deps:

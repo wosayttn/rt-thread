@@ -26,6 +26,33 @@ menu "Hardware Drivers Config"
             select NU_PKG_USING_QSPINOR
             default y
 
+        choice
+            prompt "Select USB0 Port Role"
+            default BOARD_USING_USB0_NONE
+
+            config BOARD_USING_HSUSBD
+                bool "Enable USB0 High-Speed Device (HSUSBD)"
+                select BSP_USING_USB
+                select BSP_USING_HSUSBD
+                help
+                    Configure USB0 Micro-USB port (CON4) as High-Speed USB 2.0 Device via CherryUSB.
+                    Keep J4 jumper open.
+
+            config BOARD_USING_USB0_HOST
+                bool "Enable USB0 High-Speed Host (EHCI Port 0)"
+                select BSP_USING_USB
+                select BSP_USING_HSUSBH
+                help
+                    Route USB0 PHY to EHCI Host Port 0 (CON3 Type-A) via SYS_MISCFCR[11] and SYS_PWRON[16].
+                    Short J4 jumper to GND for hardware USB0_ID Host mode if required.
+                    When enabling RT_CHERRYUSB_HOST_MSC with ROMFS, set CONFIG_USB_DFS_MOUNT_POINT to "/udisk".
+
+            config BOARD_USING_USB0_NONE
+                bool "Disable USB0 Port"
+                help
+                    Disable USB0 port.
+        endchoice
+
     endmenu
 
     menu "Board extended module drivers"

@@ -51,6 +51,10 @@ for d in dir_list:
     if os.path.isfile(os.path.join(path, 'SConscript')):
         objs = objs + SConscript(os.path.join(d, 'SConscript'))
 
+shared_cherryusb = os.path.join(os.path.dirname(cwd), 'cherryusb_port', 'SConscript')
+if os.path.isfile(shared_cherryusb):
+    objs = objs + SConscript(shared_cherryusb)
+
 objs += group
 
 Return('objs')

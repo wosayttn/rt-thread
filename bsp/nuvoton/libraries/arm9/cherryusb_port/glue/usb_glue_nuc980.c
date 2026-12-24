@@ -8,9 +8,17 @@
 #include "NuMicro.h"
 #include "drv_sys.h"
 #include "glue_nuvoton.h"
+#include <rthw.h>
+#include <rtthread.h>
+#if defined(RT_CHERRYUSB_HOST)
 #include "usbh_core.h"
 #include "usb_hc.h"
+#endif
 #include "usb_dcache.h"
+
+#if defined(BOARD_USING_USB0_HOST) && defined(BSP_USING_HSUSBD)
+#error "USB0 Port cannot simultaneously enable BOARD_USING_USB0_HOST and BSP_USING_HSUSBD."
+#endif
 
 #undef LOG_TAG
 #define LOG_TAG "drv.cherryusb"
@@ -56,6 +64,10 @@ static void nu_ehci_isr(int vector, void *param)
 
 void usb_hc_low_level_init(struct usbh_bus *bus)
 {
+    if (bus == RT_NULL)
+    {
+        return;
+    }
 #if defined(BSP_USING_HSUSBH)
     if (bus->hcd.reg_base == EHCI_BA)
     {
@@ -90,6 +102,10 @@ void usb_hc_low_level_init(struct usbh_bus *bus)
 
 void usb_hc_low_level_deinit(struct usbh_bus *bus)
 {
+    if (bus == RT_NULL)
+    {
+        return;
+    }
 #if defined(BSP_USING_HSUSBH)
     if (bus->hcd.reg_base == EHCI_BA)
     {

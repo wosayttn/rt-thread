@@ -60,15 +60,15 @@ SECTIONS
         KEEP(*(.usbh_class_info))
         __usbh_class_info_end__ = .;
         . = ALIGN(4);
-    }
+    } > RAM
 
     . = ALIGN(4);
     __exidx_start = .;
-    .ARM.exidx   : { *(.ARM.exidx* .gnu.linkonce.armexidx.*) }
+    .ARM.exidx   : { *(.ARM.exidx* .gnu.linkonce.armexidx.*) } > RAM
     __exidx_end = .;
 
     . = ALIGN(4);
-    .rodata : { *(.rodata) *(.rodata.*) *(.gnu.linkonce.r*) *(.eh_frame) }
+    .rodata : { *(.rodata) *(.rodata.*) *(.gnu.linkonce.r*) *(.eh_frame) } > RAM
 
     . = ALIGN(4);
     .ctors :
@@ -77,7 +77,7 @@ SECTIONS
         KEEP(*(SORT(.ctors.*)))
         KEEP(*(.ctors))
         PROVIDE(__ctors_end__ = .);
-    }
+    } > RAM
 
     .dtors :
     {
@@ -85,7 +85,7 @@ SECTIONS
         KEEP(*(SORT(.dtors.*)))
         KEEP(*(.dtors))
         PROVIDE(__dtors_end__ = .);
-    }
+    } > RAM
 
     . = ALIGN(4);
     .data :
@@ -93,10 +93,10 @@ SECTIONS
         *(.data)
         *(.data.*)
         *(.gnu.linkonce.d*)
-    }
+    } > RAM
 
     . = ALIGN(4);
-    .nobss : { *(.nobss) }
+    .nobss : { *(.nobss) } > RAM
     
     . = ALIGN(4);
     __bss_start__ = .;
@@ -106,13 +106,13 @@ SECTIONS
         *(.bss)
         *(.bss.*)
         *(COMMON)
-    }
+    } > RAM
     . = ALIGN(32);
     __bss_end = .;
     __bss_end__ = .;
     _end = .;
 
-    /* 8 MB tail non-cacheable DDR region (0x03800000 .. 0x03FFFFFF) for CherryUSB DMA */
+    /* 1 MB tail non-cacheable DDR region (0x03F00000 .. 0x03FFFFFF) for CherryUSB DMA */
     .noncacheable (NOLOAD) : ALIGN(4096)
     {
         __noncacheable_start = .;

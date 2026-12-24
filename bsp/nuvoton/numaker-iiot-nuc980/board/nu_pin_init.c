@@ -11,7 +11,7 @@ static void nu_pin_uart_init(void)
     /* UART0: GPF11, GPF12 */
     outpw(REG_SYS_GPF_MFPH, (inpw(REG_SYS_GPF_MFPH) & 0xFFF00FFFUL) | 0x00011000UL);
 
-#if defined(BSP_USING_UART1) && !defined(BOARD_USING_LCD_ILI9341)
+#if defined(BSP_USING_UART1)
     /* UART1: GPF9, GPF10 */
     outpw(REG_SYS_GPF_MFPH, (inpw(REG_SYS_GPF_MFPH) & 0xFFFFF00FUL) | 0x00000220UL);
 #endif
@@ -53,15 +53,17 @@ static void nu_pin_spi_init(void)
 #if defined(BSP_USING_I2C)
 static void nu_pin_i2c_init(void)
 {
+#if defined(BSP_USING_I2C0)
     /* I2C0: PA[0, 1] */
     outpw(REG_SYS_GPA_MFPL, (inpw(REG_SYS_GPA_MFPL) & ~0x000000FFUL) | 0x00000033UL);
+#endif
 
 #if defined(BSP_USING_I2C1) && !defined(BSP_USING_ADC_TOUCH)
     /* I2C1: PB4, PB6 */
     outpw(REG_SYS_GPB_MFPL, (inpw(REG_SYS_GPB_MFPL) & ~0x0F0F0000UL) | 0x02020000UL);
 #endif
 
-#if !defined(BSP_USING_ADC_TOUCH)
+#if defined(BSP_USING_I2C2) && !defined(BSP_USING_ADC_TOUCH)
     /* I2C2: PB5, PB7 */
     outpw(REG_SYS_GPB_MFPL, (inpw(REG_SYS_GPB_MFPL) & ~0xF0F00000UL) | 0x20200000UL);
 #endif
@@ -85,6 +87,19 @@ static void nu_pin_i2s_init(void)
 }
 #endif
 
+#if defined(BSP_USING_EBI)
+static void nu_pin_ebi_init(void)
+{
+    /* PA7=EBI_nWE */
+    outpw(REG_SYS_GPA_MFPL, (inpw(REG_SYS_GPA_MFPL) & ~0xF0000000UL) | 0x10000000UL);
+    /* PA8=EBI_nRE, PA9=EBI_nCS0, PA10=EBI_ADDR10, PA11=EBI_ADDR9, PA12=EBI_ADDR8 */
+    outpw(REG_SYS_GPA_MFPH, (inpw(REG_SYS_GPA_MFPH) & ~0x000FFFFFUL) | 0x00011111UL);
+    /* PC0..PC15: EBI_DATA0..EBI_DATA15 */
+    outpw(REG_SYS_GPC_MFPL, 0x11111111UL);
+    outpw(REG_SYS_GPC_MFPH, 0x11111111UL);
+}
+#endif
+
 #if defined(BSP_USING_ADC)
 static void nu_pin_adc_init(void)
 {
@@ -92,6 +107,14 @@ static void nu_pin_adc_init(void)
     GPIO_SetMode(PB, BIT4 | BIT5 | BIT6 | BIT7, GPIO_MODE_INPUT);
     GPIO_DISABLE_DIGITAL_PATH(PB, BIT4 | BIT5 | BIT6 | BIT7);
 #endif
+}
+#endif
+
+#if defined(BSP_USING_HSUSBD)
+static void nu_pin_usbd_init(void)
+{
+    /* PE11=USB0_VBUSVLD */
+    outpw(REG_SYS_GPE_MFPH, (inpw(REG_SYS_GPE_MFPH) & ~0x0000F000UL) | 0x00001000UL);
 }
 #endif
 
@@ -119,8 +142,14 @@ void nu_pin_init(void)
 #if defined(BSP_USING_I2S)
     nu_pin_i2s_init();
 #endif
+#if defined(BSP_USING_EBI)
+    nu_pin_ebi_init();
+#endif
 #if defined(BSP_USING_ADC)
     nu_pin_adc_init();
+#endif
+#if defined(BSP_USING_HSUSBD)
+    nu_pin_usbd_init();
 #endif
 }
 

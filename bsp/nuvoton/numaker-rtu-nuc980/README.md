@@ -1,104 +1,75 @@
 # NuMaker-RTU-NUC980
+
 ## 1. Introduction
-NuMaker-RTU-NUC980, also known as Chili, is a Nuvoton’s development platform that uses NUC980DR61YC microprocessor with a 64-pin package on a 50 mm x 50 mm dimension PCB. Chili board provides a high-end hardware features including a NUC980DR61YC ARM926EJ-S processor with 64 MB DRAM, 32MB SPI NOR Flash, 10/100 Ethernet MAC interface, USB 2.0 High Speed host/device connector, CAN bus, RS-485 and five GPIOs. Crypto engine supports RSA2048, AES256, ECC, SHA512 algorithm and a Pseudo Random Number Generator for communication security protection.
 
+NuMaker-RTU-NUC980 (also known as Chili) is a compact 50 mm x 50 mm industrial RTU development platform powered by the Nuvoton **NUC980DR61YC** ARM926EJ-S microprocessor running at 300 MHz with 64 MB embedded DDR2 SDRAM in a 64-pin LQFP-EP package. It integrates 32 MB SPI-NOR Flash (`W25Q256FV`), USB 2.0 High-Speed Host/Device (`USB0`), CAN 2.0B (`CAN3`), RS-485 (`UART8`), hardware Crypto accelerator, and a 10/100 Mbps Ethernet RMII1 expansion interface (`EMAC1` with IP101GR PHY module).
 
-[![NuMaker-RTU-NUC980](https://i.imgur.com/gCKG4PN.png "NuMaker-RTU-NUC980")](https://i.imgur.com/gCKG4PN.png "NuMaker-RTU-NUC980")
+### 1.1 Hardware Specifications
 
+| Item | Specification |
+| ---- | ------------- |
+| MCU | NUC980DR61YC (32-bit ARM926EJ-S, LQFP64-EP) |
+| Operating Frequency | 300 MHz |
+| On-chip Flash | N/A (external 32 MB SPI-NOR Flash `W25Q256FV` over 2-wire QSPI0) |
+| On-chip SRAM | 64 MB embedded DDR2 SDRAM (`0x00000000` - `0x03FFFFFF`) |
+| Ethernet | 10/100 Mbps RMII1 (`EMAC1`, IP101GR PHY on CON1 extension header) |
+| Interfaces | USB 2.0 HS Port 0 (Micro-USB Device CON4 / Type-A Host CON3, J4 ID jumper), CAN3, RS-485 (UART8), UART0 VCOM, UART4, SPI0, I2C1, JTAG1 |
 
-### 1.1 MCU specification
+### 1.2 On-board Devices
 
-|  | Features |
-| -- | -- |
-| Part NO. | NUC980DR61YC |
-| CPU ARCH. | 32-bit ARM926EJ-STM |
-| Operation frequency | 300 MHz |
-| Embedded SDRAM size | Built-in 64MB |
-| Crypto engine |  AES, RSA, ECC, HMAC and SHA crypto accelerator |
-| RMII interface |  10/100 Mbps x1 |
-| USB 2.0 |  High Speed Host x1, High Speed Host/Device x1 |
-| Extern storage |  32 MB SPI-NOR Flash |
+| Device | Description | Status |
+| ------ | ----------- | ------ |
+| SPI-NOR Flash | `W25Q256FV` (32 MB, QSPI0 2-wire Dual mode, `/sf` ELMFAT) | Supported |
+| Ethernet PHY | `IP101GR` (`EMAC1` `e1` over RMII1/MDIO, lwIP v2.2.1) | Supported |
+| USB 2.0 HS Port 0 | CherryUSB HSUSBD (CON4) / EHCI Host `/udisk` (CON3, short J4) | Supported |
+| RS-485 | `SN65HVD11DR` (`UART8` AUD mode: PC12/PC13/PC14) | Supported |
+| CAN Bus | `SN65HVD230` (`CAN3`: PA0/PA1) | Supported |
+| Crypto Engine | Hardware AES / SHA / RNG (`BSP_USING_CRYPTO`) | Supported |
+| LEDs & Button | `LED_G1` (`PC.3`), `LED_G2` (`PC.11`), `BUTTON` (`PC.15`) | Supported |
+| VCOM Console | `NUC123` USB-to-UART0 (`PF.11`/`PF.12`, 115200 8-N-1) | Supported |
 
-### 1.2 Interface
+## 2. Supported Toolchains
 
-| Interface |
-| -- |
-| Arduino UNO |
-| A RJ45 Ethernet |
-| An USB 2.0 HS port |
-| An USB 2.0 HS OTG port |
-| A RS-485 |
-| A CAN bus |
-| An ICE connector |
+| Toolchain | Version | Linker Script |
+| --------- | ------- | ------------- |
+| Arm GCC | Arm GNU Toolchain 13.3.1 (RT-Thread Env v2.1+) | `linking_scripts/link.ld` |
+| Keil MDK4 | Arm Compiler 5 (ArmCC 5.06, uVision Legacy `.uvproj`) | `linking_scripts/link.sct` |
 
-### 1.3 On-board devices
+Note: For Keil MDK4 development, install [NuMicro_ARM9_Device_Database_Keil](https://www.nuvoton.com/resource-download.jsp?tp_GUID=SW1820201207155701) and the J-Link / ICE driver.
 
-| Device | Description | Driver supporting status |
-| -- | -- | -- |
-|Ethernet PHY | IP101GR | Supported |
-|Button |  | Supported |
-|LEDs |  | Supported |
-|USB Device | VCOM + MStorage | Supported |
-|USB Host | MStorage | Supported |
-|SPI NOR flash | W25Q256F | Supported |
-|VCOM | For console | Ready.(Need to install VCOM driver) |
+## 3. Build Instructions
 
-## 2. Supported compiler
-Support GCC and MDK IDE/compilers. More information of these compiler version as following:
-| IDE/Compiler  | Tested version            |
-| ---------- | ---------------------------- |
-| MDK        | uVision 5.25.2               |
-| GCC        | 6-2017-q1-update             |
+The default `.config` provides the minimal baseline (`UART0`, `PDMA`, `GPIO`, `PIN`, `MSH`). For the full feature set (SPI-NOR FAL/ELMFAT, ROMFS, EMAC1 lwIP v2.2.1, CherryUSB, Crypto, RS-485, CAN3, SPI0, I2C1, Timer, WDT), copy `demo.config` to `.config` and run `scons --pyconfig-silent`.
 
-Notice: Please install ICE driver for development and [NuMicro_ARM9_Device_Database_Keil](https://www.nuvoton.com/resource-download.jsp?tp_GUID=SW1820201207155701).
+Using RT-Thread Env (Arm GCC):
 
-## 3. Program firmware
-### 3.1 SDRAM Downloading using NuWriter
-You can use NuWriter to download rtthread.bin into SDRAM, then run it.
-[![SDRAM Downloading using NuWriter](https://i.imgur.com/NvbzsRp.gif "SDRAM Downloading using NuWriter")](https://i.imgur.com/NvbzsRp.gif "SDRAM Downloading using NuWriter")
-<br>
-Choose type: DDR/SRAM<br>
-<< Press Re-Connect >><br>
-Choose file: Specify your rtthread.bin file.<br>
-Execute Address: 0x0<br>
-Option: Download and run<br>
-<< Press Download >><br>
-Enjoy!! <br>
-<br>
+```bash
+scons -j16
+```
 
-### 3.2 SPI NOR flash using NuWriter
-You can use NuWriter to program rtthread.bin into SPI NOR flash.
-[![SPI NOR flash](https://i.imgur.com/8OtXGSQ.gif "SPI NOR flash")](https://i.imgur.com/8OtXGSQ.gif "SPI NOR flash using NuWriter")
-<br>
-Choose type: SPI<br>
-<< Press Re-Connect >><br>
-Choose file: Specify your rtthread.bin file.<br>
-Image Type: Loader<br>
-Execute Address: 0x0<br>
-<< Press Program >><br>
-<< Press OK & Wait it down >><br>
-<< Set Power-on setting to SPI NOR booting >><br>
-<< Press Reset button on board >><br>
-Enjoy!! <br>
-<br>
+Using Windows Env (Keil MDK4):
 
-## 4. Test
-You can use Tera Term terminate emulator (or other software) to type commands of RTT. All parameters of serial communication are shown in below image. Here, you can find out the corresponding port number of Nuvoton Virtual Com Port in window device manager.
+```bat
+set RTT_CC=keil
+scons --target=mdk4
+```
 
-[![Serial settings](https://i.imgur.com/5NYuSNM.png "Serial settings")](https://i.imgur.com/5NYuSNM.png "Serial settings")
+## 4. Flashing & Serial Console
 
-## 5. Purchase
-* [Nuvoton Direct][1]
+1. **SDRAM Download (NuWriter)**:
+   - Set `SW1` (`PG0=ON, PG1=ON`) for USB Boot (`VID:PID 0416:5963`), connect Micro-USB (`CON4`), and open [NUC980 NuWriter](https://github.com/OpenNuvoton/NUC980_NuWriter).
+   - Select `NUC980DR61YC.ini`, choose Type `DDR/SRAM`, click **Re-Connect**, select `rtthread.bin`, set Execute Address `0x0`, select **Download and run**, and click **Download**.
+2. **SPI-NOR Flash Programming (NuWriter)**:
+   - Choose Type `SPI`, click **Re-Connect**, select `rtthread.bin`, set Image Type `Loader` and Execute Address `0x0`, and click **Program**.
+   - Set `SW1` (`PG0=OFF, PG1=OFF`) for SPI-NOR Boot and press Reset (`SW3`).
+   - (For Nuvoton Cortex-M boards using Nu-Link, see [NuMicro ICP Programming Tool](https://www.nuvoton.com/resource-download.jsp?tp_GUID=UG1320200721113745).)
+3. **Serial Console**:
+   - Connect the Nuvoton Virtual COM Port (`UART0`) at **115200 8-N-1** to access the `msh />` shell.
 
-## 6. Resources
-* [Download Board Schematics][2]
-* [Download NuMaker-RTU-NUC980 Quick Start Guide][3]
-* [Download TRM][4]
-* [Download NuWriter][5]
+## 5. Resources
 
-  [1]: https://direct.nuvoton.com/tw/numaker-rtu-nuc980
-  [2]: https://www.nuvoton.com/resource-download.jsp?tp_GUID=HL1020200508155209
-  [3]: https://www.nuvoton.com/resource-download.jsp?tp_GUID=UG1320200623183237
-  [4]: https://www.nuvoton.com/resource-download.jsp?tp_GUID=DA05-NUC980-1
-  [5]: https://github.com/OpenNuvoton/NUC980_NuWriter
-  
+- [NuMaker-RTU-NUC980 Quick Start Guide](https://www.nuvoton.com/resource-download.jsp?tp_GUID=UG1320200623183237)
+- [NuMaker-RTU-NUC980 Schematics](https://www.nuvoton.com/resource-download.jsp?tp_GUID=HL1020200508155209)
+- [NUC980 Technical Reference Manual](https://www.nuvoton.com/resource-download.jsp?tp_GUID=DA05-NUC980-1)
+- [NUC980 NuWriter Tool](https://github.com/OpenNuvoton/NUC980_NuWriter)
+- [Buy NuMaker-RTU-NUC980 on Nuvoton Direct](https://direct.nuvoton.com/tw/numaker-rtu-nuc980)

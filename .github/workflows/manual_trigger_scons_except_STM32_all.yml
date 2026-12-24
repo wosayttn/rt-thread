@@ -289,7 +289,7 @@ jobs:
           - {RTT_BSP_NAME: "nuvoton_numaker-hmi-n9h31", RTT_TOOL_CHAIN: "sourcery-arm", RTT_BSP: "nuvoton/numaker-hmi-n9h31"}
           - {RTT_BSP_NAME: "nuvoton_numaker-rtu-nuc980", RTT_TOOL_CHAIN: "sourcery-arm", RTT_BSP: "nuvoton/numaker-rtu-nuc980"}
           - {RTT_BSP_NAME: "nuvoton_ma35-rtp", RTT_TOOL_CHAIN: "sourcery-arm", RTT_BSP: "nuvoton/ma35-rtp"}
-          - {RTT_BSP_NAME: "nuvoton_numaker-iiot-nuc980", RTT_TOOL_CHAIN: "sourcery-arm", RTT_BSP: "nuvoton/numaker-iiot-nuc980"}
+          - {RTT_BSP_NAME: "nuvoton_numaker-iiot-nuc980g", RTT_TOOL_CHAIN: "sourcery-arm", RTT_BSP: "nuvoton/numaker-iiot-nuc980g"}
           - {RTT_BSP_NAME: "nuvoton_numaker-iot-ma35d1", RTT_TOOL_CHAIN: "sourcery-arm", RTT_BSP: "nuvoton/numaker-iot-ma35d1"}
           - {RTT_BSP_NAME: "nuvoton_numaker-m2354 ", RTT_TOOL_CHAIN: "sourcery-arm", RTT_BSP: "nuvoton/numaker-m2354"}
 

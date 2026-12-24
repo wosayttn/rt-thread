@@ -25,7 +25,7 @@ This directory contains RT-Thread Board Support Packages (BSPs) and shared perip
 | :--- | :--- | :--- | :--- |
 | NuMaker-HMI-N9H30 | N9H30F61IEC / N9H30F63IEC | ARM926EJ-S | [numaker-hmi-n9h30](numaker-hmi-n9h30) |
 | NuMaker-HMI-N9H31 | N9H31K51IFC | ARM926EJ-S | [numaker-hmi-n9h31](numaker-hmi-n9h31) |
-| NuMaker-IIoT-NUC980 | NUC980DK61Y | ARM926EJ-S | [numaker-iiot-nuc980](numaker-iiot-nuc980) |
+| NuMaker-IIoT-NUC980G1 / G2 | NUC980DK61Y / NUC980DK71Y | ARM926EJ-S | [numaker-iiot-nuc980g](numaker-iiot-nuc980g) |
 | NuMaker-RTU-NUC980 | NUC980DR61YC | ARM926EJ-S | [numaker-rtu-nuc980](numaker-rtu-nuc980) |
 | NuMaker-HMI-MA35D1 | MA35D16A887C | Cortex-A35, Cortex-M4 | [numaker-hmi-ma35d1](numaker-hmi-ma35d1), [ma35-rtp](ma35-rtp) |
 | NuMaker-IoT-MA35D1 | MA35D16F987C | Cortex-A35, Cortex-M4 | [numaker-iot-ma35d1](numaker-iot-ma35d1), [ma35-rtp](ma35-rtp) |

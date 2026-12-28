@@ -82,7 +82,10 @@ typedef struct
     struct rt_device_graphic_info sLcdInfo;
     uintptr_t      uCurFBPointer;
     uint32_t       u32FrameEnd;
-    uint32_t       u32ISRFrameEnd;
+    volatile uint32_t u32ISRFrameEnd;
+    volatile rt_tick_t tCalStart;
+    volatile rt_tick_t tCalEnd;
+    uint32_t       u32AppliedFlickerQ4;
     rt_sem_t       semFrameEnd;
     ccap_view_info viewinfo_binarization;
     rt_device_t    psDevCcap;
@@ -117,6 +120,10 @@ static ccap_grabber_param ccap_grabber_param_array[evCCAP_Cnt] =
 };
 static uint32_t s_u32LCDToggle = 0;
 static volatile rt_bool_t s_ccap_demo_active = RT_FALSE;
+static rt_device_t s_psDevLcd = RT_NULL;
+static rt_bool_t s_bDrawDirect = RT_FALSE;
+static rt_bool_t s_bLcdOpened = RT_FALSE;
+static int s_i32OrigLcdFmt = -1;
 
 static void ccap_demo_dcache_invalidate(const void *addr, size_t size)
 {
@@ -176,6 +183,14 @@ static void nu_ccap_event_hook(void *pvData, rt_uint32_t u32EvtMask)
         switch_framebuffers(psGrabberContext);
 #endif
         psGrabberContext->u32ISRFrameEnd++;
+        if (psGrabberContext->u32ISRFrameEnd == 4U)
+        {
+            psGrabberContext->tCalStart = rt_tick_get();
+        }
+        else if (psGrabberContext->u32ISRFrameEnd == 36U)
+        {
+            psGrabberContext->tCalEnd = rt_tick_get();
+        }
         rt_sem_release(psGrabberContext->semFrameEnd);
     }
 
@@ -187,6 +202,51 @@ static void nu_ccap_event_hook(void *pvData, rt_uint32_t u32EvtMask)
     if (u32EvtMask & NU_CCAP_MEMORY_ERROR)
     {
         LOG_E("Access memory error");
+    }
+}
+
+static void hm1055_apply_60hz_flicker_step(rt_device_t psDevSensor, uint32_t step_q4, rt_bool_t bRestartShutter)
+{
+    uint32_t step_int  = step_q4 >> 4;
+    uint32_t step_frac = step_q4 & 0x0FU;
+    sensor_reg_val sReg;
+    sensor_reg_val asRegs[9];
+    rt_uint32_t i;
+
+    if ((psDevSensor == RT_NULL) ||
+        (psDevSensor->user_data == RT_NULL) ||
+        (((sensor_priv_t)psDevSensor->user_data)->eId != evCCAPSNR_HM1055))
+    {
+        return;
+    }
+
+    if (bRestartShutter)
+    {
+        sReg.u16Addr = 0x0005;
+        sReg.u16Val  = 0x00;
+        (void)rt_device_control(psDevSensor, CCAP_SENSOR_CMD_WRITE_REG, &sReg);
+    }
+
+    asRegs[0].u16Addr = 0x0540; asRegs[0].u16Val = (rt_uint16_t)((step_int >> 8) & 0xFFU);
+    asRegs[1].u16Addr = 0x0541; asRegs[1].u16Val = (rt_uint16_t)(step_int & 0xFFU);
+    asRegs[2].u16Addr = 0x0542; asRegs[2].u16Val = (rt_uint16_t)((step_int >> 8) & 0xFFU);
+    asRegs[3].u16Addr = 0x0543; asRegs[3].u16Val = (rt_uint16_t)(step_int & 0xFFU);
+    asRegs[4].u16Addr = 0x0548; asRegs[4].u16Val = (rt_uint16_t)step_frac;
+    asRegs[5].u16Addr = 0x0549; asRegs[5].u16Val = (rt_uint16_t)step_frac;
+    asRegs[6].u16Addr = 0x0000; asRegs[6].u16Val = 0x01;
+    asRegs[7].u16Addr = 0x0100; asRegs[7].u16Val = 0x01;
+    asRegs[8].u16Addr = 0x0101; asRegs[8].u16Val = 0x01;
+
+    for (i = 0U; i < (sizeof(asRegs) / sizeof(asRegs[0])); i++)
+    {
+        (void)rt_device_control(psDevSensor, CCAP_SENSOR_CMD_WRITE_REG, &asRegs[i]);
+    }
+
+    if (bRestartShutter)
+    {
+        sReg.u16Addr = 0x0005;
+        sReg.u16Val  = 0x01;
+        (void)rt_device_control(psDevSensor, CCAP_SENSOR_CMD_WRITE_REG, &sReg);
     }
 }
 
@@ -359,9 +419,9 @@ static rt_device_t ccap_sensor_init(ccap_grabber_context_t psGrabberContext, cca
 
     {
         int i32SenClk = psSensorModeInfo->u32SenClk;
-        if ((i32SenClk > 45000000) && DEF_GRID_VIEW && DEF_ENABLE_PLANAR_PIPE)
+        if ((i32SenClk > 30000000) && DEF_GRID_VIEW && DEF_ENABLE_PLANAR_PIPE)
         {
-            i32SenClk = 45000000; /* Bandwidth limitation: Slow down sensor clock */
+            i32SenClk = 30000000; /* Bandwidth limitation: Slow down sensor clock (exact 1/2 of 60MHz for 60Hz anti-flicker) */
         }
 
         /* speed up pixel clock */
@@ -370,20 +430,35 @@ static rt_device_t ccap_sensor_init(ccap_grabber_context_t psGrabberContext, cca
             LOG_E("Can't feed setting.");
             goto fail_ccap_init;
         }
-    }
 
-    /* Initial CCAP sensor */
-    if (rt_device_open(psDevSensor, 0) != RT_EOK)
-    {
-        LOG_E("Can't open sensor.");
-        goto fail_sensor_init;
-    }
+        /* Initial CCAP sensor */
+        if (rt_device_open(psDevSensor, 0) != RT_EOK)
+        {
+            LOG_E("Can't open sensor.");
+            goto fail_sensor_init;
+        }
 
-    /* Feed settings to sensor */
-    if (rt_device_control(psDevSensor, CCAP_SENSOR_CMD_SET_MODE, (void *)psSensorModeInfo) != RT_EOK)
-    {
-        LOG_E("Can't feed setting.");
-        goto fail_sensor_init;
+        /* Feed settings to sensor */
+        if (rt_device_control(psDevSensor, CCAP_SENSOR_CMD_SET_MODE, (void *)psSensorModeInfo) != RT_EOK)
+        {
+            LOG_E("Can't feed setting.");
+            goto fail_sensor_init;
+        }
+
+        /* Pre-apply exact 60Hz flicker step BEFORE capture/AE converges */
+        if ((psDevSensor->user_data != RT_NULL) &&
+            (((sensor_priv_t)psDevSensor->user_data)->eId == evCCAPSNR_HM1055))
+        {
+            uint32_t u32InitQ4 = 0x0BC0U; /* 188.00 lines @ 30 FPS */
+            if ((i32SenClk == 30000000) &&
+                (psSensorModeInfo->sViewInfo.u32Width == 640U) &&
+                (psSensorModeInfo->sViewInfo.u32Height == 480U))
+            {
+                u32InitQ4 = 0x06F8U; /* 111.50 lines @ 17.79 FPS (30 MHz VGA) */
+            }
+            hm1055_apply_60hz_flicker_step(psDevSensor, u32InitQ4, RT_TRUE);
+            psGrabberContext->u32AppliedFlickerQ4 = u32InitQ4;
+        }
     }
 
     ret = rt_device_control(psDevCcap, CCAP_CMD_SET_PIPES, (void *)psViewInfo);
@@ -883,6 +958,78 @@ exit_ccap_sensor_register:
 }
 MSH_CMD_EXPORT(ccap_sensor_set_register, set ccap sensor register);
 
+static void hm1055_calibrate_60hz_flicker(ccap_grabber_context_t psGrabberContext,
+                                          const char *devname_sensor,
+                                          rt_tick_t dt_ticks,
+                                          uint32_t frames)
+{
+    rt_device_t psDevSensor = rt_device_find(devname_sensor);
+    uint64_t dt_ms;
+    uint32_t vtotal = 752U;
+    uint32_t fps_x100;
+    uint32_t step_q4;
+    uint32_t step_int;
+    uint32_t step_frac;
+    uint32_t diff_q4;
+    sensor_reg_val sVHi = { 0x0398, 0 };
+    sensor_reg_val sVLo = { 0x0399, 0 };
+
+    if ((psDevSensor == RT_NULL) ||
+        (psDevSensor->user_data == RT_NULL) ||
+        (((sensor_priv_t)psDevSensor->user_data)->eId != evCCAPSNR_HM1055) ||
+        (dt_ticks == 0U) ||
+        (frames == 0U))
+    {
+        return;
+    }
+
+    dt_ms = ((uint64_t)dt_ticks * 1000ULL) / (uint64_t)RT_TICK_PER_SECOND;
+    if (dt_ms == 0ULL)
+    {
+        return;
+    }
+
+    if ((rt_device_control(psDevSensor, CCAP_SENSOR_CMD_READ_REG, &sVHi) == RT_EOK) &&
+        (rt_device_control(psDevSensor, CCAP_SENSOR_CMD_READ_REG, &sVLo) == RT_EOK))
+    {
+        uint32_t rd = (((uint32_t)sVHi.u16Val & 0xFFU) << 8) | ((uint32_t)sVLo.u16Val & 0xFFU);
+        if ((rd >= 480U) && (rd <= 2000U))
+        {
+            vtotal = rd;
+        }
+    }
+
+    fps_x100 = (uint32_t)(((uint64_t)frames * 100000ULL + (dt_ms / 2ULL)) / dt_ms);
+    step_q4  = (uint32_t)(((uint64_t)frames * (uint64_t)vtotal * 1000ULL * 16ULL + (dt_ms * 60ULL)) / (dt_ms * 120ULL));
+    if (step_q4 < 16U)
+    {
+        step_q4 = 16U;
+    }
+    step_int  = step_q4 >> 4;
+    step_frac = step_q4 & 0x0FU;
+
+    diff_q4 = (step_q4 >= psGrabberContext->u32AppliedFlickerQ4)
+              ? (step_q4 - psGrabberContext->u32AppliedFlickerQ4)
+              : (psGrabberContext->u32AppliedFlickerQ4 - step_q4);
+
+    if (diff_q4 >= 2U)
+    {
+        hm1055_apply_60hz_flicker_step(psDevSensor, step_q4, RT_TRUE);
+        psGrabberContext->u32AppliedFlickerQ4 = step_q4;
+    }
+
+    LOG_I("%s 60Hz flicker calibrated @ %u.%02u FPS (VTotal=%u): step=0x%04X.%X (%u.%02u lines%s)",
+          devname_sensor,
+          (unsigned int)(fps_x100 / 100U),
+          (unsigned int)(fps_x100 % 100U),
+          (unsigned int)vtotal,
+          (unsigned int)step_int,
+          (unsigned int)step_frac,
+          (unsigned int)step_int,
+          (unsigned int)((step_frac * 100U) / 16U),
+          (diff_q4 >= 2U) ? ", updated" : ", locked");
+}
+
 static void ccap_grabber(void *parameter)
 {
     rt_err_t ret;
@@ -890,62 +1037,29 @@ static void ccap_grabber(void *parameter)
     ccap_grabber_context sGrabberContext;
 
     rt_device_t psDevCcap = RT_NULL;
-    rt_device_t psDevLcd = RT_NULL;
-    rt_bool_t bLcdOpened = RT_FALSE;
-    int i32OrigLcdFmt = -1;
+    rt_device_t psDevLcd = s_psDevLcd;
 
     rt_tick_t last, now;
-    rt_bool_t bDrawDirect;
+    rt_bool_t bDrawDirect = s_bDrawDirect;
+    rt_bool_t bFlickerCalDone = RT_FALSE;
 
     rt_memset((void *)&sGrabberContext, 0, sizeof(ccap_grabber_context));
 
-    psDevLcd = rt_device_find(psGrabberParam->devname_lcd);
     if (psDevLcd == RT_NULL)
     {
         LOG_E("Can't find %s", psGrabberParam->devname_lcd);
         goto exit_ccap_grabber;
     }
 
-    /* Get LCD Info */
+    /* Get LCD Info (already configured and opened by ccap_demo) */
     ret = rt_device_control(psDevLcd, RTGRAPHIC_CTRL_GET_INFO, &sGrabberContext.sLcdInfo);
     if (ret != RT_EOK)
     {
         LOG_E("Can't get LCD info %s", psGrabberParam->devname_lcd);
         goto exit_ccap_grabber;
-    }
-
-    /* Check panel type */
-    if (rt_device_control(psDevLcd, RTGRAPHIC_CTRL_PAN_DISPLAY, (void *)sGrabberContext.sLcdInfo.framebuffer) == RT_EOK)
-    {
-        /* Sync-type LCD panel, will draw to VRAM directly. */
-        int pixfmt = RTGRAPHIC_PIXEL_FORMAT_RGB565;
-
-        bDrawDirect = RT_TRUE;
-        (void)rt_device_control(psDevLcd, RTGRAPHIC_CTRL_GET_MODE, &i32OrigLcdFmt);
-        rt_device_control(psDevLcd, RTGRAPHIC_CTRL_SET_MODE, (void *)&pixfmt);
-    }
-    else
-    {
-        /* MPU-type LCD panel, draw to shadow RAM, then flush. */
-        bDrawDirect = RT_FALSE;
     }
 
     sGrabberContext.uCurFBPointer = (uintptr_t)sGrabberContext.sLcdInfo.framebuffer;
-
-    ret = rt_device_control(psDevLcd, RTGRAPHIC_CTRL_GET_INFO, &sGrabberContext.sLcdInfo);
-    if (ret != RT_EOK)
-    {
-        LOG_E("Can't get LCD info %s", psGrabberParam->devname_lcd);
-        goto exit_ccap_grabber;
-    }
-
-    LOG_I("LCD Type: %s-type", bDrawDirect ? "Sync" : "MPU");
-    LOG_I("LCD Width: %u", (unsigned int)sGrabberContext.sLcdInfo.width);
-    LOG_I("LCD Height: %u", (unsigned int)sGrabberContext.sLcdInfo.height);
-    LOG_I("LCD bpp: %u", (unsigned int)sGrabberContext.sLcdInfo.bits_per_pixel);
-    LOG_I("LCD pixel format: %u", (unsigned int)sGrabberContext.sLcdInfo.pixel_format);
-    LOG_I("LCD frame buffer@%p", sGrabberContext.sLcdInfo.framebuffer);
-    LOG_I("LCD frame buffer size: %u", (unsigned int)sGrabberContext.sLcdInfo.smem_len);
 
     sGrabberContext.semFrameEnd = rt_sem_create(psGrabberParam->devname_ccap, 0, RT_IPC_FLAG_FIFO);
     if (sGrabberContext.semFrameEnd == RT_NULL)
@@ -996,18 +1110,9 @@ static void ccap_grabber(void *parameter)
     }
 #endif
 
-    /* open lcd */
-    ret = rt_device_open(psDevLcd, 0);
-    if (ret != RT_EOK)
-    {
-        LOG_E("Can't open %s", psGrabberParam->devname_lcd);
-        goto exit_ccap_grabber;
-    }
-    bLcdOpened = RT_TRUE;
-
     ccap_demo_dcache_invalidate(
-        sGrabberContext.sCcapConfig.sPipeInfo_Packet.pu8FarmAddr,
-        (size_t)sGrabberContext.i32FBSize * (size_t)sGrabberContext.i32VRAMPiece);
+        sGrabberContext.sLcdInfo.framebuffer,
+        (size_t)sGrabberContext.sLcdInfo.smem_len);
     ccap_demo_dcache_invalidate(
         sGrabberContext.sCcapConfig.sPipeInfo_Planar.pu8FarmAddr,
         (size_t)sGrabberContext.sCcapConfig.sPipeInfo_Planar.u32Width *
@@ -1042,20 +1147,32 @@ static void ccap_grabber(void *parameter)
             break;
         }
 
+        if (!bFlickerCalDone && (sGrabberContext.u32ISRFrameEnd >= 36U))
+        {
+            bFlickerCalDone = RT_TRUE;
+            hm1055_calibrate_60hz_flicker(&sGrabberContext,
+                                          psGrabberParam->devname_sensor,
+                                          sGrabberContext.tCalEnd - sGrabberContext.tCalStart,
+                                          32U);
+        }
+
 #if DEF_BINARIZATION_VIEW
         {
-            static uint32_t u32LastToggle = 0;
-            if (s_u32LCDToggle != u32LastToggle)
+            if (psGrabberParam == &ccap_grabber_param_array[0])
             {
-                uintptr_t uToggleBufPtr = sGrabberContext.uCurFBPointer + (uintptr_t)s_u32LCDToggle *
-                                                                          (((uintptr_t)sGrabberContext.sLcdInfo.width *
-                                                                            (uintptr_t)sGrabberContext.sLcdInfo.height *
-                                                                            (uintptr_t)sGrabberContext.sLcdInfo.bits_per_pixel / 8U) /
-                                                                           2U);
+                static uint32_t u32LastToggle = 0;
+                if (s_u32LCDToggle != u32LastToggle)
+                {
+                    uintptr_t uToggleBufPtr = sGrabberContext.uCurFBPointer + (uintptr_t)s_u32LCDToggle *
+                                                                              (((uintptr_t)sGrabberContext.sLcdInfo.width *
+                                                                                (uintptr_t)sGrabberContext.sLcdInfo.height *
+                                                                                (uintptr_t)sGrabberContext.sLcdInfo.bits_per_pixel / 8U) /
+                                                                               2U);
 
-                rt_device_control(psDevLcd, RTGRAPHIC_CTRL_PAN_DISPLAY, (void *)uToggleBufPtr);
+                    rt_device_control(psDevLcd, RTGRAPHIC_CTRL_PAN_DISPLAY, (void *)uToggleBufPtr);
 
-                u32LastToggle = s_u32LCDToggle;
+                    u32LastToggle = s_u32LCDToggle;
+                }
             }
 
             if (psGrabberParam->ccap_binarization)
@@ -1129,17 +1246,6 @@ exit_ccap_grabber:
         ccap_sensor_fini(psDevCcap, rt_device_find(psGrabberParam->devname_sensor));
     }
 
-    if (psDevLcd != RT_NULL)
-    {
-        if (i32OrigLcdFmt >= 0)
-        {
-            (void)rt_device_control(psDevLcd, RTGRAPHIC_CTRL_SET_MODE, &i32OrigLcdFmt);
-        }
-        if (bLcdOpened)
-        {
-            rt_device_close(psDevLcd);
-        }
-    }
     if (sGrabberContext.sCcapConfig.sPipeInfo_Planar.pu8FarmAddr != RT_NULL)
     {
         rt_free_align(sGrabberContext.sCcapConfig.sPipeInfo_Planar.pu8FarmAddr);
@@ -1208,6 +1314,86 @@ static rt_bool_t ccap_grabber_create(ccap_grabber_param_t psGrabberParam)
     return RT_TRUE;
 }
 
+static rt_err_t ccap_demo_lcd_open(const char *devname_lcd)
+{
+    struct rt_device_graphic_info sLcdInfo;
+    rt_err_t ret;
+
+    s_psDevLcd = rt_device_find(devname_lcd);
+    if (s_psDevLcd == RT_NULL)
+    {
+        LOG_E("Can't find %s", devname_lcd);
+        return -RT_ERROR;
+    }
+
+    rt_memset(&sLcdInfo, 0, sizeof(sLcdInfo));
+    ret = rt_device_control(s_psDevLcd, RTGRAPHIC_CTRL_GET_INFO, &sLcdInfo);
+    if (ret != RT_EOK)
+    {
+        LOG_E("Can't get LCD info %s", devname_lcd);
+        s_psDevLcd = RT_NULL;
+        return ret;
+    }
+
+    s_i32OrigLcdFmt = -1;
+    if (rt_device_control(s_psDevLcd, RTGRAPHIC_CTRL_PAN_DISPLAY, (void *)sLcdInfo.framebuffer) == RT_EOK)
+    {
+        int pixfmt = RTGRAPHIC_PIXEL_FORMAT_RGB565;
+
+        s_bDrawDirect = RT_TRUE;
+        (void)rt_device_control(s_psDevLcd, RTGRAPHIC_CTRL_GET_MODE, &s_i32OrigLcdFmt);
+        (void)rt_device_control(s_psDevLcd, RTGRAPHIC_CTRL_SET_MODE, (void *)&pixfmt);
+    }
+    else
+    {
+        s_bDrawDirect = RT_FALSE;
+    }
+
+    ret = rt_device_open(s_psDevLcd, 0);
+    if (ret != RT_EOK)
+    {
+        LOG_E("Can't open %s", devname_lcd);
+        if (s_i32OrigLcdFmt >= 0)
+        {
+            (void)rt_device_control(s_psDevLcd, RTGRAPHIC_CTRL_SET_MODE, &s_i32OrigLcdFmt);
+            s_i32OrigLcdFmt = -1;
+        }
+        s_psDevLcd = RT_NULL;
+        return ret;
+    }
+    s_bLcdOpened = RT_TRUE;
+
+    (void)rt_device_control(s_psDevLcd, RTGRAPHIC_CTRL_GET_INFO, &sLcdInfo);
+    LOG_I("LCD Type: %s-type", s_bDrawDirect ? "Sync" : "MPU");
+    LOG_I("LCD Width: %u", (unsigned int)sLcdInfo.width);
+    LOG_I("LCD Height: %u", (unsigned int)sLcdInfo.height);
+    LOG_I("LCD bpp: %u", (unsigned int)sLcdInfo.bits_per_pixel);
+    LOG_I("LCD pixel format: %u", (unsigned int)sLcdInfo.pixel_format);
+    LOG_I("LCD frame buffer@%p", sLcdInfo.framebuffer);
+    LOG_I("LCD frame buffer size: %u", (unsigned int)sLcdInfo.smem_len);
+
+    return RT_EOK;
+}
+
+static void ccap_demo_lcd_close(void)
+{
+    if (s_psDevLcd != RT_NULL)
+    {
+        if (s_i32OrigLcdFmt >= 0)
+        {
+            (void)rt_device_control(s_psDevLcd, RTGRAPHIC_CTRL_SET_MODE, &s_i32OrigLcdFmt);
+            s_i32OrigLcdFmt = -1;
+        }
+        if (s_bLcdOpened)
+        {
+            rt_device_close(s_psDevLcd);
+            s_bLcdOpened = RT_FALSE;
+        }
+        s_psDevLcd = RT_NULL;
+    }
+    s_bDrawDirect = RT_FALSE;
+}
+
 int ccap_demo(void)
 {
     rt_base_t level;
@@ -1233,6 +1419,14 @@ int ccap_demo(void)
     s_ccap_demo_active = RT_TRUE;
     rt_hw_interrupt_enable(level);
 
+    if (ccap_demo_lcd_open(ccap_grabber_param_array[0].devname_lcd) != RT_EOK)
+    {
+        level = rt_hw_interrupt_disable();
+        s_ccap_demo_active = RT_FALSE;
+        rt_hw_interrupt_enable(level);
+        return -1;
+    }
+
     for (idx = 0U; idx < (rt_uint32_t)evCCAP_Cnt; idx++)
     {
         if (ccap_grabber_create(&ccap_grabber_param_array[idx]))
@@ -1243,6 +1437,7 @@ int ccap_demo(void)
 
     if (started == 0U)
     {
+        ccap_demo_lcd_close();
         level = rt_hw_interrupt_disable();
         s_ccap_demo_active = RT_FALSE;
         rt_hw_interrupt_enable(level);
@@ -1291,6 +1486,8 @@ int ccap_demo_stop(void)
             }
         }
     }
+
+    ccap_demo_lcd_close();
 
     level = rt_hw_interrupt_disable();
     s_ccap_demo_active = RT_FALSE;

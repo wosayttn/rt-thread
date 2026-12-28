@@ -19,6 +19,7 @@ rt_err_t render_init(void);
 rt_err_t render_fini(void);
 
 void h264_nalu_received(uint8_t *data, size_t len);
+void h264_stream_reset(void);
 void audio_pcm16_play(int16_t *data, size_t len);
 
 #endif /* _RENDER_H_ */

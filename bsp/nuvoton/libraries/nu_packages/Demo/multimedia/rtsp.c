@@ -15,6 +15,7 @@
 
 #include "lwip/sockets.h"
 #include "librtp.h"
+#include "render.h"
 
 #undef LOG_TAG
 #define LOG_TAG                 "mm.rtsp"
@@ -199,6 +200,59 @@ static rt_err_t rtsp_check_status(const char *resp)
     return -RT_ERROR;
 }
 
+static uint16_t rtsp_parse_server_rtp_port(const char *resp)
+{
+    const char *p;
+    unsigned long port = 0UL;
+
+    if (resp == RT_NULL)
+    {
+        return 0U;
+    }
+
+    p = strstr(resp, "server_port=");
+    if (p == RT_NULL)
+    {
+        return 0U;
+    }
+
+    p += 12; /* strlen("server_port=") */
+    while ((*p >= '0') && (*p <= '9'))
+    {
+        port = (port * 10UL) + (unsigned long)(*p - '0');
+        if (port > 65535UL)
+        {
+            return 0U;
+        }
+        p++;
+    }
+
+    return (uint16_t)port;
+}
+
+static void rtsp_udp_punch(const rtp_ctx_t *rtp, const char *server_ip, uint16_t server_port)
+{
+    static const uint8_t punch_pkt[RTP_FIXED_HEADER_LEN] = { 0x80U };
+    struct sockaddr_in dst;
+
+    if ((rtp == RT_NULL) || (rtp->sock_fd < 0) || (server_ip == RT_NULL) || (server_port == 0U))
+    {
+        return;
+    }
+
+    rt_memset(&dst, 0, sizeof(dst));
+    dst.sin_family      = AF_INET;
+    dst.sin_port        = htons(server_port);
+    dst.sin_addr.s_addr = inet_addr(server_ip);
+
+    (void)lwip_sendto(rtp->sock_fd,
+                      punch_pkt,
+                      sizeof(punch_pkt),
+                      0,
+                      (const struct sockaddr *)&dst,
+                      (socklen_t)sizeof(dst));
+}
+
 static void rtsp_parse_session_id(const char *resp, char *out, size_t out_size)
 {
     const char *p = strstr(resp, "Session:");
@@ -330,6 +384,113 @@ static int rtsp_recv_resp(int fd, char *buf, size_t size, int timeout_ms)
     return -1;
 }
 
+static int rtsp_b64_val(char c)
+{
+    if ((c >= 'A') && (c <= 'Z'))
+    {
+        return (int)(c - 'A');
+    }
+    if ((c >= 'a') && (c <= 'z'))
+    {
+        return (int)(c - 'a') + 26;
+    }
+    if ((c >= '0') && (c <= '9'))
+    {
+        return (int)(c - '0') + 52;
+    }
+    if (c == '+')
+    {
+        return 62;
+    }
+    if (c == '/')
+    {
+        return 63;
+    }
+    return -1;
+}
+
+static size_t rtsp_b64_decode(const char *src, size_t src_len, uint8_t *dst, size_t dst_max)
+{
+    size_t out = 0U;
+    uint32_t acc = 0U;
+    int bits = 0;
+    size_t i;
+
+    for (i = 0U; i < src_len; i++)
+    {
+        char c = src[i];
+        int v;
+
+        if (c == '=')
+        {
+            break;
+        }
+        v = rtsp_b64_val(c);
+        if (v < 0)
+        {
+            continue;
+        }
+
+        acc  = (acc << 6) | (uint32_t)v;
+        bits += 6;
+        if (bits >= 8)
+        {
+            bits -= 8;
+            if (out >= dst_max)
+            {
+                return 0U;
+            }
+            dst[out++] = (uint8_t)((acc >> bits) & 0xFFU);
+        }
+    }
+
+    return out;
+}
+
+static void rtsp_feed_sdp_sprop(const char *fmtp_line)
+{
+    const char *p = strstr(fmtp_line, "sprop-parameter-sets=");
+
+    if (p == RT_NULL)
+    {
+        return;
+    }
+
+    p += 21; /* strlen("sprop-parameter-sets=") */
+    while ((*p != '\0') && (*p != ';') && (*p != ' ') && (*p != '\r') && (*p != '\n'))
+    {
+        const char *seg_start = p;
+        uint8_t nalu_buf[256];
+        size_t dec_len;
+
+        while ((*p != '\0') && (*p != ',') && (*p != ';') && (*p != ' ') && (*p != '\r') && (*p != '\n'))
+        {
+            p++;
+        }
+
+        if (p > seg_start)
+        {
+            nalu_buf[0] = 0x00U;
+            nalu_buf[1] = 0x00U;
+            nalu_buf[2] = 0x00U;
+            nalu_buf[3] = 0x01U;
+            dec_len = rtsp_b64_decode(seg_start,
+                                      (size_t)(p - seg_start),
+                                      nalu_buf + 4U,
+                                      sizeof(nalu_buf) - 4U);
+            if (dec_len > 0U)
+            {
+                h264_nalu_received(nalu_buf, 4U + dec_len);
+            }
+        }
+
+        if (*p == ',')
+        {
+            p++;
+        }
+    }
+}
+
 static void rtsp_parse_sdp_tracks(const char *sdp,
                                   const char *base_url,
                                   char *track_url_video,
@@ -368,6 +529,10 @@ static void rtsp_parse_sdp_tracks(const char *sdp,
         {
             current_is_video = 0;
             current_is_audio = 1;
+        }
+        else if ((current_is_video != 0) && (strncmp(buf, "a=fmtp:", 7U) == 0))
+        {
+            rtsp_feed_sdp_sprop(buf + 7);
         }
         else if (strncmp(buf, "a=control:", 10U) == 0)
         {
@@ -595,6 +760,8 @@ rt_err_t rtsp_client_open(rtsp_session_t *sess, const char *ip, uint16_t base_rt
         {
             rtsp_parse_session_id(buf, sess->session_id, sizeof(sess->session_id));
         }
+
+        rtsp_udp_punch(sess->rtp_video, ip, rtsp_parse_server_rtp_port(buf));
     }
 
     /* SETUP Audio */
@@ -640,6 +807,8 @@ rt_err_t rtsp_client_open(rtsp_session_t *sess, const char *ip, uint16_t base_rt
         {
             rtsp_parse_session_id(buf, sess->session_id, sizeof(sess->session_id));
         }
+
+        rtsp_udp_punch(sess->rtp_audio, ip, rtsp_parse_server_rtp_port(buf));
     }
 
     if (sess->session_id[0] == '\0')

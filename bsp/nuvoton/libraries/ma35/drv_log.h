@@ -8,12 +8,14 @@
  * NOTE: DO NOT include this file on the header file.
  */
 
+#undef DBG_TAG
 #ifndef LOG_TAG
 #define DBG_TAG                         "drv"
 #else
 #define DBG_TAG                         LOG_TAG
 #endif /* LOG_TAG */
 
+#undef DBG_LVL
 #ifdef DRV_DEBUG
 #define DBG_LVL                         DBG_LOG
 #else

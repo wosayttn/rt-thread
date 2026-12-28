@@ -424,7 +424,7 @@ static void nu_draw_bots(int x, int y)
 
         if (info.pixel_format == RTGRAPHIC_PIXEL_FORMAT_RGB565)
         {
-            uint16_t *pu16Start = (bDrawDirect == RT_TRUE) ? (uint16_t *)((uint32_t)info.framebuffer + (start_y)*info.pitch + (start_x * 2)) : (uint16_t *)info.framebuffer;
+            uint16_t *pu16Start = (bDrawDirect == RT_TRUE) ? (uint16_t *)((rt_uint8_t *)info.framebuffer + (start_y) * info.pitch + (start_x * 2)) : (uint16_t *)info.framebuffer;
             for (i = 0; i < DEF_DOT_NUMBER; i++)
             {
                 for (j = 0; j < DEF_DOT_NUMBER; j++)
@@ -440,7 +440,7 @@ static void nu_draw_bots(int x, int y)
         }
         else if (info.pixel_format == RTGRAPHIC_PIXEL_FORMAT_ARGB888)
         {
-            uint32_t *pu32Start = (bDrawDirect == RT_TRUE) ? (uint32_t *)((uint32_t)info.framebuffer + (start_y)*info.pitch + (start_x * 4)) : (uint32_t *)info.framebuffer;
+            uint32_t *pu32Start = (bDrawDirect == RT_TRUE) ? (uint32_t *)((rt_uint8_t *)info.framebuffer + (start_y) * info.pitch + (start_x * 4)) : (uint32_t *)info.framebuffer;
             for (i = 0; i < DEF_DOT_NUMBER; i++)
             {
                 for (j = 0; j < DEF_DOT_NUMBER; j++)

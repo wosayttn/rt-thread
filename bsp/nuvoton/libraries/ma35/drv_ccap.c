@@ -58,6 +58,7 @@ static rt_err_t ccap_close(rt_device_t dev);
 static rt_err_t ccap_control(rt_device_t dev, int cmd, void *args);
 
 /* Static Variables ----------------------------------------------------------*/
+static struct rt_spinlock s_ccap_sys_lock;
 static struct nu_ccap nu_ccap_arr [] =
 {
 #if defined(BSP_USING_CCAP0)
@@ -156,6 +157,8 @@ static rt_err_t ccap_init(rt_device_t dev)
 
 static void ccap_sensor_setfreq(nu_ccap_t psNuCcap, uint32_t u32SensorFreq)
 {
+    rt_base_t level;
+
     if (u32SensorFreq > 0)
     {
         int32_t i32Div;
@@ -166,13 +169,18 @@ static void ccap_sensor_setfreq(nu_ccap_t psNuCcap, uint32_t u32SensorFreq)
         if (i32Div == 0)
             i32Div = 1;
 
+        level = rt_spin_lock_irqsave(&s_ccap_sys_lock);
         CLK_EnableModuleClock(psNuCcap->modid_ccap);
         if (psNuCcap->base == CCAP0)
             CLK_SetModuleClock(psNuCcap->modid_ccap, CLK_CLKSEL0_CCAP0SEL_SYSPLL, CLK_CLKDIV1_CCAP0(i32Div));
         else if (psNuCcap->base == CCAP1)
             CLK_SetModuleClock(psNuCcap->modid_ccap, CLK_CLKSEL0_CCAP1SEL_SYSPLL, CLK_CLKDIV1_CCAP1(i32Div));
         else
+        {
+            rt_spin_unlock_irqrestore(&s_ccap_sys_lock, level);
             return;
+        }
+        rt_spin_unlock_irqrestore(&s_ccap_sys_lock, level);
 
         LOG_I("CCAP Engine clock:%d", CLK_GetPLLClockFreq(SYSPLL));
         LOG_I("CCAP Sensor preferred clock %d, divider:%d", u32SensorFreq, i32Div);
@@ -180,7 +188,9 @@ static void ccap_sensor_setfreq(nu_ccap_t psNuCcap, uint32_t u32SensorFreq)
     }
     else
     {
+        level = rt_spin_lock_irqsave(&s_ccap_sys_lock);
         CLK_DisableModuleClock(psNuCcap->modid_ccap);
+        rt_spin_unlock_irqrestore(&s_ccap_sys_lock, level);
     }
 }
 
@@ -308,6 +318,7 @@ fail_ccap_pipe_configure:
 static rt_err_t ccap_open(rt_device_t dev, rt_uint16_t oflag)
 {
     nu_ccap_t psNuCcap = (nu_ccap_t)dev;
+    rt_base_t level;
 
     RT_UNUSED(oflag);
 
@@ -315,7 +326,9 @@ static rt_err_t ccap_open(rt_device_t dev, rt_uint16_t oflag)
     ccap_sensor_setfreq(psNuCcap, 24000000);
 
     /* Reset IP */
+    level = rt_spin_lock_irqsave(&s_ccap_sys_lock);
     SYS_ResetModule(psNuCcap->rstidx);
+    rt_spin_unlock_irqrestore(&s_ccap_sys_lock, level);
 
     /* Unmask External CCAP Interrupt */
     rt_hw_interrupt_umask(psNuCcap->irqn);
@@ -486,37 +499,80 @@ static rt_err_t ccap_control(rt_device_t dev, int cmd, void *args)
         if (psSrcView->pu8FarmAddr && psDstView->pu8FarmAddr)
         {
             int x, y, w, h, dst_byte;
-            uint16_t *pu16BVFarmAddr; // Binarization view farm address
-            uint8_t  *pu8BVFarmAddr; // Binarization view farm address
+            uint8_t u8Thd = (uint8_t)(psBinConf->u32Threshold & 0xFFU);
+            uint16_t *pu16BVFarmAddr; /* Binarization view frame address */
+            uint8_t  *pu8BVFarmAddr;  /* Binarization view frame address */
             uint8_t  *pu8YFarmAddr;
+            rt_bool_t bDstCached = RT_TRUE;
 
-            w = psSrcView->u32Width;
-            h = psSrcView->u32Height;
+            w = (int)psSrcView->u32Width;
+            h = (int)psSrcView->u32Height;
             pu8YFarmAddr   = (uint8_t *)psSrcView->pu8FarmAddr;
             pu16BVFarmAddr = (uint16_t *)psDstView->pu8FarmAddr;
             pu8BVFarmAddr  = (uint8_t *)psDstView->pu8FarmAddr;
 
             dst_byte = (psDstView->u32PixFmt == CCAP_PAR_OUTFMT_ONLY_Y) ? 1 : 2;
 
-            for (y = 0; y < h; y++)
+#if defined(UNCACHEABLE) && (UNCACHEABLE != 0UL)
+            if (((rt_ubase_t)psDstView->pu8FarmAddr & (rt_ubase_t)UNCACHEABLE) != 0U)
             {
-                rt_hw_cpu_dcache_ops(RT_HW_CACHE_INVALIDATE, &pu8YFarmAddr[y * w], w);
-                for (x = 0; x < w; x++)
+                bDstCached = RT_FALSE;
+            }
+#endif
+
+            rt_hw_cpu_dcache_ops(RT_HW_CACHE_INVALIDATE, pu8YFarmAddr, w * h);
+
+            if (dst_byte == 2)
+            {
+                for (y = 0; y < h; y++)
                 {
-                    if (dst_byte == 2)
-                        pu16BVFarmAddr[y * w + x] = (pu8YFarmAddr[y * w + x] > (psBinConf->u32Threshold & 0xFF)) ? 0xFFFF : 0x0000;
-                    else if (dst_byte == 1)
-                        pu8BVFarmAddr[y * w + x] = (pu8YFarmAddr[y * w + x] > (psBinConf->u32Threshold & 0xFF)) ? 0xFF : 0x00;
+                    const uint8_t *pu8Row = &pu8YFarmAddr[y * w];
+                    uint16_t *pu16Dst = pu16BVFarmAddr;
+
+                    if ((((uintptr_t)pu16Dst & 0x7U) == 0U) && ((w & 0x3) == 0))
+                    {
+                        uint64_t *pu64Dst = (uint64_t *)pu16Dst;
+                        for (x = 0; x < w; x += 4)
+                        {
+                            uint64_t u64Pack = 0ULL;
+                            if (pu8Row[x + 0] > u8Thd) u64Pack |= 0x000000000000FFFFULL;
+                            if (pu8Row[x + 1] > u8Thd) u64Pack |= 0x00000000FFFF0000ULL;
+                            if (pu8Row[x + 2] > u8Thd) u64Pack |= 0x0000FFFF00000000ULL;
+                            if (pu8Row[x + 3] > u8Thd) u64Pack |= 0xFFFF000000000000ULL;
+                            pu64Dst[x >> 2] = u64Pack;
+                        }
+                    }
+                    else
+                    {
+                        for (x = 0; x < w; x++)
+                        {
+                            pu16Dst[x] = (pu8Row[x] > u8Thd) ? 0xFFFFU : 0x0000U;
+                        }
+                    }
+
+                    if (bDstCached)
+                    {
+                        rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, pu16Dst, w * 2);
+                    }
+                    pu16BVFarmAddr += psBinConf->u32Stride_Dst;
                 }
-                if (dst_byte == 2)
+            }
+            else
+            {
+                for (y = 0; y < h; y++)
                 {
-                    rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, &pu16BVFarmAddr[y * w], w * dst_byte);
-                    pu16BVFarmAddr += (psBinConf->u32Stride_Dst - w);
-                }
-                else if (dst_byte == 1)
-                {
-                    rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, &pu8BVFarmAddr[y * w], w * dst_byte);
-                    pu8BVFarmAddr += (psBinConf->u32Stride_Dst - w);
+                    const uint8_t *pu8Row = &pu8YFarmAddr[y * w];
+                    uint8_t *pu8Dst = pu8BVFarmAddr;
+
+                    for (x = 0; x < w; x++)
+                    {
+                        pu8Dst[x] = (pu8Row[x] > u8Thd) ? 0xFFU : 0x00U;
+                    }
+                    if (bDstCached)
+                    {
+                        rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, pu8Dst, w);
+                    }
+                    pu8BVFarmAddr += psBinConf->u32Stride_Dst;
                 }
             }
         }
@@ -573,6 +629,8 @@ int rt_hw_ccap_init(void)
 {
     int i;
     rt_err_t ret = RT_EOK;
+
+    rt_spin_lock_init(&s_ccap_sys_lock);
 
     for (i = (CCAP_START + 1); i < CCAP_CNT; i++)
     {

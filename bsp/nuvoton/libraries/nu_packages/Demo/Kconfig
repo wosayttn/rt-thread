@@ -17,16 +17,33 @@ menu "Demo"
     config NU_PKG_USING_MULTIMEDIA_DEMO
         bool "Built-in RTP/RTSP H.264 + G.711 network streaming player demo."
         depends on BSP_USING_VDE && BSP_USING_DISP && RT_USING_SAL && RT_USING_LWIP
+        select RT_LWIP_REASSEMBLY_FRAG
         default n
 
     if NU_PKG_USING_MULTIMEDIA_DEMO
         config RT_LWIP_UDP_RECVMBOX_SIZE
             int
-            default 32
+            default 64
+
+        config RT_LWIP_TCP_RECVMBOX_SIZE
+            int
+            default 64
 
         config RT_LWIP_MEMP_NUM_NETBUF
             int
+            default 128
+
+        config RT_LWIP_TCPIP_MSG_INPKT_NUM
+            int
             default 64
+
+        config RT_LWIP_TCPIP_MSG_API_NUM
+            int
+            default 32
+
+        config RT_LWIP_PBUF_STRUCT_NUM
+            int
+            default 128
     endif
 
     config NU_PKG_USING_CCAP_DEMO

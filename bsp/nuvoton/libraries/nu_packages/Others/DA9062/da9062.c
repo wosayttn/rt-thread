@@ -74,44 +74,6 @@ static const struct regmap_range da9062_aa_readable_ranges[] = {
 #endif
 };
 
-static const struct regmap_range da9062_aa_writeable_ranges[] = {
-    regmap_reg_range(DA9062AA_PAGE_CON, DA9062AA_PAGE_CON),
-    regmap_reg_range(DA9062AA_FAULT_LOG, DA9062AA_EVENT_C),
-    regmap_reg_range(DA9062AA_IRQ_MASK_A, DA9062AA_IRQ_MASK_C),
-    regmap_reg_range(DA9062AA_CONTROL_A, DA9062AA_GPIO_4),
-    regmap_reg_range(DA9062AA_GPIO_WKUP_MODE, DA9062AA_BUCK4_CONT),
-    regmap_reg_range(DA9062AA_BUCK3_CONT, DA9062AA_BUCK3_CONT),
-    regmap_reg_range(DA9062AA_LDO1_CONT, DA9062AA_LDO4_CONT),
-    regmap_reg_range(DA9062AA_DVC_1, DA9062AA_DVC_1),
-    regmap_reg_range(DA9062AA_COUNT_S, DA9062AA_ALARM_Y),
-    regmap_reg_range(DA9062AA_SEQ, DA9062AA_ID_4_3),
-    regmap_reg_range(DA9062AA_ID_12_11, DA9062AA_ID_16_15),
-    regmap_reg_range(DA9062AA_ID_22_21, DA9062AA_ID_32_31),
-    regmap_reg_range(DA9062AA_SEQ_A, DA9062AA_BUCK3_CFG),
-    regmap_reg_range(DA9062AA_VBUCK2_A, DA9062AA_VBUCK4_A),
-    regmap_reg_range(DA9062AA_VBUCK3_A, DA9062AA_VBUCK3_A),
-    regmap_reg_range(DA9062AA_VLDO1_A, DA9062AA_VLDO4_A),
-    regmap_reg_range(DA9062AA_VBUCK2_B, DA9062AA_VBUCK4_B),
-    regmap_reg_range(DA9062AA_VBUCK3_B, DA9062AA_VBUCK3_B),
-    regmap_reg_range(DA9062AA_VLDO1_B, DA9062AA_VLDO4_B),
-    regmap_reg_range(DA9062AA_BBAT_CONT, DA9062AA_BBAT_CONT),
-    regmap_reg_range(DA9062AA_GP_ID_0, DA9062AA_GP_ID_19),
-};
-
-static const struct regmap_range da9062_aa_volatile_ranges[] = {
-    regmap_reg_range(DA9062AA_PAGE_CON, DA9062AA_STATUS_B),
-    regmap_reg_range(DA9062AA_STATUS_D, DA9062AA_EVENT_C),
-    regmap_reg_range(DA9062AA_CONTROL_A, DA9062AA_CONTROL_B),
-    regmap_reg_range(DA9062AA_CONTROL_E, DA9062AA_CONTROL_F),
-    regmap_reg_range(DA9062AA_BUCK2_CONT, DA9062AA_BUCK4_CONT),
-    regmap_reg_range(DA9062AA_BUCK3_CONT, DA9062AA_BUCK3_CONT),
-    regmap_reg_range(DA9062AA_LDO1_CONT, DA9062AA_LDO4_CONT),
-    regmap_reg_range(DA9062AA_DVC_1, DA9062AA_DVC_1),
-    regmap_reg_range(DA9062AA_COUNT_S, DA9062AA_SECOND_D),
-    regmap_reg_range(DA9062AA_SEQ, DA9062AA_SEQ),
-    regmap_reg_range(DA9062AA_EN_32K, DA9062AA_EN_32K),
-};
-
 struct da9062_reg_label
 {
     uint16_t addr;
@@ -893,30 +855,6 @@ static void da9062_decode_reg(uint16_t addr, uint8_t val, char *buf, int bufsize
         rt_snprintf(buf, bufsize, "raw=0x%02X", val);
         return;
     }
-}
-
-static int da9062_i2c_write(uint8_t u8addr, uint8_t u8data)
-{
-    struct rt_i2c_msg msg;
-    char au8TxData[2];
-
-    RT_ASSERT(g_psNuDA9062 != NULL);
-
-    au8TxData[0] = u8addr; //addr [ 7:0]
-    au8TxData[1] = u8data; //data [ 7:0]
-
-    msg.addr = DEF_DA9062_PAGE0_SLAVEADDR; /* Slave address */
-    msg.flags = RT_I2C_WR;                 /* Write flag */
-    msg.buf = (rt_uint8_t *)&au8TxData[0]; /* Slave register address */
-    msg.len = sizeof(au8TxData);           /* Number of bytes sent */
-
-    if (g_psNuDA9062 && rt_i2c_transfer(g_psNuDA9062, &msg, 1) != 1)
-    {
-        rt_kprintf("[Failed] addr=%x, data=%d\n", u8addr, u8data);
-        return -RT_ERROR;
-    }
-
-    return RT_EOK;
 }
 
 static int da9062_i2c_read(uint8_t u8addr, uint8_t *pu8data)

@@ -104,7 +104,7 @@ void rtp_g711_process(rtp_ctx_t *ctx,
     size_t offset    = rtp_header_len;
     size_t remaining = payload_len;
     const struct pbuf *q = p;
-    int16_t pcm_buf[160];
+    int16_t pcm_buf[320];
     size_t pos       = 0U;
     uint8_t pt;
 
@@ -117,7 +117,7 @@ void rtp_g711_process(rtp_ctx_t *ctx,
 
     while ((q != RT_NULL) && (remaining > 0U) && ctx->running)
     {
-        if (offset < (pos + (size_t)q->len))
+        while ((offset < (pos + (size_t)q->len)) && (remaining > 0U) && ctx->running)
         {
             size_t start_in_q = (offset > pos) ? (offset - pos) : 0U;
             size_t can_copy   = (size_t)q->len - start_in_q;

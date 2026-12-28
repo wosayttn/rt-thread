@@ -11,9 +11,13 @@
 #include "drv_sys.h"
 #include "drv_sspcc.h"
 #include "board.h"
+#if defined(BOARD_USING_QSPI_FLASH)
+#include "qspinor.h"
+#endif
 
 #undef LOG_TAG
 #define LOG_TAG "board.dev"
+#undef DBG_TAG
 #define DBG_TAG LOG_TAG
 #include "drv_log.h"
 
@@ -28,8 +32,6 @@ INIT_COMPONENT_EXPORT(rt_hw_da9062_port);
 #endif /* BOARD_USING_DA9062 && NU_PKG_USING_DA9062 */
 
 #if defined(BOARD_USING_QSPI_FLASH)
-#include "qspinor.h"
-
 #if !defined(FAL_USING_NOR_FLASH_DEV_NAME)
 #define FAL_USING_NOR_FLASH_DEV_NAME "norflash0"
 #endif

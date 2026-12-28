@@ -85,13 +85,13 @@ static const DISP_LCD_INFO g_sLcdInfo_arr[eDispLcd_Cnt] =
         {
             .u32PCF          = 51000000,
             .u32HA           = BSP_LCD_WIDTH,
-            .u32HSL          = 1,
+            .u32HSL          = 20,
             .u32HFP          = 160,
-            .u32HBP          = 160,
+            .u32HBP          = 140,
             .u32VA           = BSP_LCD_HEIGHT,
-            .u32VSL          = 1,
-            .u32VFP          = 23,
-            .u32VBP          = 12,
+            .u32VSL          = 3,
+            .u32VFP          = 12,
+            .u32VBP          = 20,
             .eHSPP           = ePolarity_Positive,
             .eVSPP           = ePolarity_Positive
         },
@@ -247,6 +247,20 @@ static void nu_disp_isr(int vector, void *param)
     }
 }
 
+static E_FB_FMT disp_pixfmt_to_fbfmt(int pixfmt)
+{
+    switch (pixfmt)
+    {
+    case RTGRAPHIC_PIXEL_FORMAT_RGB565:
+        return eFBFmt_R5G6B5;
+    case RTGRAPHIC_PIXEL_FORMAT_NV12:
+        return eFBFmt_NV12;
+    case RTGRAPHIC_PIXEL_FORMAT_ARGB888:
+    default:
+        return eFBFmt_A8R8G8B8;
+    }
+}
+
 static rt_err_t disp_layer_open(rt_device_t dev, rt_uint16_t oflag)
 {
     nu_disp_t psDisp = (nu_disp_t)dev;
@@ -270,6 +284,16 @@ static rt_err_t disp_layer_open(rt_device_t dev, rt_uint16_t oflag)
 
         if (nu_fbdev[eLayer_Video].ref_count == 1U)
         {
+            /*
+             * Enable DCU/VPLL with OUTPUT=0 first, configure the active video
+             * format/stride cleanly while RESET=0, then assert OUTPUT=1 once.
+             * Avoids mid-scanline RESET glitches that leave stale beats in FIFO.
+             */
+            CLK_EnableModuleClock(DCU_MODULE);
+            DISP_GeneratePixelClk(disp_get_lcd_inst(DISP_USING_LCD_IDX)->sLcdTiming.u32PCF);
+            DISP_SetFBFmt(eLayer_Video,
+                          disp_pixfmt_to_fbfmt(nu_fbdev[eLayer_Video].info.pixel_format),
+                          nu_fbdev[eLayer_Video].info.pitch);
             DISP_SetTransparencyMode(eLayer_Video, eMASK);
             DISP_Trigger(eLayer_Video, 1);
             DISP_ENABLE_INT();
@@ -432,8 +456,11 @@ static rt_err_t disp_layer_control(rt_device_t dev, int cmd, void *args)
         psDisp->info.pixel_format = pixfmt;
         psDisp->info.pitch = pitch;
 
-        /* Initial LCD */
-        DISP_SetFBFmt(psDisp->layer, eFBFmt, psDisp->info.pitch);
+        /* Apply immediately only if the layer is already running; otherwise open() will apply cleanly before OUTPUT=1. */
+        if (psDisp->is_opened)
+        {
+            DISP_SetFBFmt(psDisp->layer, eFBFmt, psDisp->info.pitch);
+        }
         rt_mutex_release(disp_lock);
     }
     break;
@@ -452,8 +479,11 @@ static rt_err_t disp_layer_control(rt_device_t dev, int cmd, void *args)
         if (args != RT_NULL)
         {
             uint32_t u32BufPtr = NU_DISP_DMA_ADDR(args);
+            rt_err_t ret;
 
-            if ((psDisp->layer == eLayer_Video) && DISP_VIDEO_IS_FLIP_PENDING())
+            rt_mutex_take(disp_lock, RT_WAITING_FOREVER);
+
+            if (psDisp->is_opened && (psDisp->layer == eLayer_Video) && DISP_VIDEO_IS_FLIP_PENDING())
             {
                 uint32_t u32Retry = 2U;
                 while (DISP_VIDEO_IS_FLIP_PENDING() && (u32Retry-- > 0U))
@@ -465,7 +495,11 @@ static rt_err_t disp_layer_control(rt_device_t dev, int cmd, void *args)
             psDisp->last_commit = g_u32VSyncBlank;
 
             /* Pan display */
-            return (DISP_SetFBAddr(psDisp->layer, u32BufPtr) == 0) ? RT_EOK : -RT_ERROR;
+            ret = (DISP_SetFBAddr(psDisp->layer, u32BufPtr) == 0) ? RT_EOK : -RT_ERROR;
+
+            rt_mutex_release(disp_lock);
+
+            return ret;
         }
         else
             return -RT_ERROR;
@@ -476,13 +510,20 @@ static rt_err_t disp_layer_control(rt_device_t dev, int cmd, void *args)
     {
         uint32_t u32Retry = 2U;
 
-        if (args != RT_NULL)
-            psDisp->last_commit = g_u32VSyncBlank + 1;
+        rt_mutex_take(disp_lock, RT_WAITING_FOREVER);
 
-        while ((psDisp->last_commit >= g_u32VSyncBlank) && (u32Retry-- > 0U))
+        if (psDisp->is_opened)
         {
-            _disp_blank();
+            if (args != RT_NULL)
+                psDisp->last_commit = g_u32VSyncBlank + 1;
+
+            while ((psDisp->last_commit >= g_u32VSyncBlank) && (u32Retry-- > 0U))
+            {
+                _disp_blank();
+            }
         }
+
+        rt_mutex_release(disp_lock);
     }
     break;
 

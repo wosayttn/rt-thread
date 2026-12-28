@@ -200,6 +200,9 @@ static rt_err_t ccap_sensor_reset(ccap_sensor_dev *pdev)
 
     (psSensorPriv->RstActLow == RT_TRUE) ? rt_pin_write(psIo->RstPin, PIN_HIGH) : rt_pin_write(psIo->RstPin, PIN_LOW);
 
+    /* Allow sensor internal oscillator/I2C state machine to stabilize after reset release */
+    rt_thread_mdelay(10);
+
     return RT_EOK;
 }
 

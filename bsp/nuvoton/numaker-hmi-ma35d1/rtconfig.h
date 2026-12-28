@@ -372,20 +372,22 @@
 #define RT_LWIP_UDP
 #define RT_LWIP_TCP
 #define RT_LWIP_RAW
-#define RT_MEMP_NUM_NETCONN 8
-#define RT_LWIP_PBUF_NUM 16
-#define RT_LWIP_RAW_PCB_NUM 4
-#define RT_LWIP_UDP_PCB_NUM 4
-#define RT_LWIP_TCP_PCB_NUM 4
-#define RT_LWIP_TCP_SEG_NUM 40
-#define RT_LWIP_TCP_SND_BUF 8196
-#define RT_LWIP_TCP_WND 8196
-#define RT_LWIP_TCPTHREAD_PRIORITY 10
-#define RT_LWIP_TCPTHREAD_MBOX_SIZE 8
-#define RT_LWIP_TCPTHREAD_STACKSIZE 4096
-#define RT_LWIP_ETHTHREAD_PRIORITY 12
-#define RT_LWIP_ETHTHREAD_STACKSIZE 4096
-#define RT_LWIP_ETHTHREAD_MBOX_SIZE 8
+#define RT_MEMP_NUM_NETCONN 32
+#define RT_LWIP_PBUF_NUM 256
+#define RT_LWIP_RAW_PCB_NUM 8
+#define RT_LWIP_UDP_PCB_NUM 16
+#define RT_LWIP_TCP_PCB_NUM 16
+#define RT_LWIP_TCP_SEG_NUM 256
+#define RT_LWIP_TCP_SND_BUF 64240
+#define RT_LWIP_TCP_WND 64240
+#define RT_LWIP_TCPTHREAD_PRIORITY 11
+#define RT_LWIP_TCPTHREAD_MBOX_SIZE 64
+#define RT_LWIP_TCPTHREAD_STACKSIZE 8192
+#define LWIP_NO_TX_THREAD
+#define RT_LWIP_ETHTHREAD_PRIORITY 10
+#define RT_LWIP_ETHTHREAD_STACKSIZE 8192
+#define RT_LWIP_ETHTHREAD_MBOX_SIZE 64
+#define RT_LWIP_REASSEMBLY_FRAG
 #define LWIP_NETIF_STATUS_CALLBACK 1
 #define LWIP_NETIF_LINK_CALLBACK 1
 #define RT_LWIP_NETIF_NAMESIZE 6
@@ -395,6 +397,7 @@
 #define LWIP_SO_RCVBUF 1
 #define LWIP_SO_LINGER 0
 #define LWIP_NETIF_LOOPBACK 0
+#define RT_LWIP_USING_HW_CHECKSUM
 #define RT_LWIP_USING_PING
 /* end of Network */
 
@@ -528,6 +531,10 @@
 
 /* end of Kendryte SDK */
 
+/* MM32 HAL & SDK Drivers */
+
+/* end of MM32 HAL & SDK Drivers */
+
 /* WCH HAL & SDK Drivers */
 
 /* end of WCH HAL & SDK Drivers */
@@ -563,6 +570,10 @@
 /* NOVOSNS Drivers */
 
 /* end of NOVOSNS Drivers */
+
+/* N32 Drivers */
+
+/* end of N32 Drivers */
 /* end of HAL & SDK Drivers */
 
 /* sensors drivers */
@@ -816,6 +827,14 @@
 
 #define NU_PKG_USING_VDE_DEMO
 #define NU_PKG_USING_GFX_DEMO
+#define NU_PKG_USING_MULTIMEDIA_DEMO
+#define RT_LWIP_UDP_RECVMBOX_SIZE 64
+#define RT_LWIP_TCP_RECVMBOX_SIZE 64
+#define RT_LWIP_MEMP_NUM_NETBUF 128
+#define RT_LWIP_TCPIP_MSG_INPKT_NUM 64
+#define RT_LWIP_TCPIP_MSG_API_NUM 32
+#define RT_LWIP_PBUF_STRUCT_NUM 128
+#define NU_PKG_USING_CCAP_DEMO
 /* end of Demo */
 /* end of Nuvoton Packages Config */
 /* end of Hardware Drivers Config */

@@ -1,0 +1,6 @@
+PyNuWriter/
+conv/
+pack/
+mkfat/output/
+__pycache__/
+*.pyc

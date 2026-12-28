@@ -142,11 +142,11 @@ int rt_hw_max31875_init(const char *name, struct rt_sensor_config *cfg)
 
     if ((ret = max31875_init(g_sMax31875.address)) != RT_EOK)
     {
-        LOG_E("Init..!\n");
+        LOG_E("Init..!");
     }
     else if ((ret = max31875_write_cfg(MAX31875_CFG_CONV_RATE_8 | MAX31875_CFG_RESOLUTION_12BIT, &g_sMax31875)) != RT_EOK)
     {
-        LOG_E("Write_cfg..!\n");
+        LOG_E("Write_cfg..!");
     }
     else
     {

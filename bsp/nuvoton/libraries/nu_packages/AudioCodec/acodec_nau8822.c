@@ -142,7 +142,7 @@ static rt_err_t nau8822_reset(void)
     I2C_WriteNAU8822(0, 0x000); /* Reset all registers */
     nau8822_delay_ms(30);
 
-    LOG_I("Software Reset.\n");
+    LOG_I("Software Reset.");
 
     return RT_EOK;
 }
@@ -153,6 +153,7 @@ static rt_err_t nau8822_dsp_config(rt_uint32_t ui32SamplRate, rt_uint8_t u8ChNum
     uint8_t mClkDiv;
     uint16_t u16AudIf = 0x010; /* I2S, 16-bit */
     uint16_t u16ClkCtrl = 0;
+    uint16_t u16Smplr = 0;
     uint8_t u8WLEN;
 
     if (ui32SamplRate > 48000)
@@ -191,7 +192,7 @@ static rt_err_t nau8822_dsp_config(rt_uint32_t ui32SamplRate, rt_uint8_t u8ChNum
         break;
 
     default:
-        LOG_E("sample rate not match!\n");
+        LOG_E("sample rate not match!");
         return -RT_ERROR;
     }
     u16AudIf = (u16AudIf & 0x19F) | (u8WLEN << 5);
@@ -253,7 +254,7 @@ static rt_err_t nau8822_dsp_config(rt_uint32_t ui32SamplRate, rt_uint8_t u8ChNum
         mClkDiv = 7;
         break;
     default:
-        LOG_E("mclk divider(%d) not match!\n", mClkDiv);
+        LOG_E("mclk divider(%d) not match!", mClkDiv);
         mClkDiv = 0;
         return -RT_ERROR;
     }
@@ -282,7 +283,7 @@ static rt_err_t nau8822_dsp_config(rt_uint32_t ui32SamplRate, rt_uint8_t u8ChNum
         bClkDiv = 5;
         break;
     default:
-        LOG_E("bclk(%d) divider not match!\n", bClkDiv);
+        LOG_E("bclk(%d) divider not match!", bClkDiv);
         bClkDiv = 0;
         return -RT_ERROR;
     }
@@ -295,9 +296,22 @@ static rt_err_t nau8822_dsp_config(rt_uint32_t ui32SamplRate, rt_uint8_t u8ChNum
     u16ClkCtrl = (u16ClkCtrl & 0x11F) | (mClkDiv << 5);
     u16ClkCtrl = (u16ClkCtrl & 0x1E3) | (bClkDiv << 2);
 
-    I2C_WriteNAU8822(4, u16AudIf);
+    if (ui32SamplRate >= 44100)
+        u16Smplr = 0; /* 48 kHz / 44.1 kHz */
+    else if (ui32SamplRate >= 32000)
+        u16Smplr = 1; /* 32 kHz */
+    else if (ui32SamplRate >= 22050)
+        u16Smplr = 2; /* 24 kHz / 22.05 kHz */
+    else if (ui32SamplRate >= 16000)
+        u16Smplr = 3; /* 16 kHz */
+    else if (ui32SamplRate >= 11025)
+        u16Smplr = 4; /* 12 kHz / 11.025 kHz */
+    else
+        u16Smplr = 5; /* 8 kHz */
 
+    I2C_WriteNAU8822(4, u16AudIf);
     I2C_WriteNAU8822(6, u16ClkCtrl);
+    I2C_WriteNAU8822(7, (uint16_t)(u16Smplr << 1));
 
     return RT_EOK;
 }
@@ -361,7 +375,11 @@ static rt_err_t nau8822_init(void)
     nu_acodec_ops_nau8822.config.channels = 2;
     nu_acodec_ops_nau8822.config.samplebits = 16;
 
-    LOG_I("Initialized done.\n");
+    nu_acodec_ops_nau8822.config.samplerate = 16000;
+    nu_acodec_ops_nau8822.config.channels   = 2;
+    nu_acodec_ops_nau8822.config.samplebits = 16;
+
+    LOG_I("Initialized done.");
 
     return RT_EOK;
 }
@@ -371,12 +389,9 @@ static rt_err_t nau8822_dsp_control(struct rt_audio_configure *config)
     rt_err_t result = RT_EOK;
     RT_ASSERT(config != RT_NULL);
 
-    if (rt_memcmp((void *)config, (void *)&nu_acodec_ops_nau8822.config, sizeof(struct rt_audio_configure)) != 0)
+    if ((result = nau8822_dsp_config(config->samplerate, config->channels, config->samplebits)) == RT_EOK)
     {
-        if ((result = nau8822_dsp_config(config->samplerate, config->channels, config->samplebits)) == RT_EOK)
-        {
-            rt_memcpy((void *)&nu_acodec_ops_nau8822.config, (void *)config, sizeof(struct rt_audio_configure));
-        }
+        rt_memcpy((void *)&nu_acodec_ops_nau8822.config, (void *)config, sizeof(struct rt_audio_configure));
     }
     return result;
 }
@@ -483,7 +498,7 @@ int nu_hw_nau8822_init(S_NU_NAU8822_CONFIG *psCodecConfig)
     psI2cBusDev = (struct rt_i2c_bus_device *)rt_device_find(psCodecConfig->i2c_bus_name);
     if (psI2cBusDev == RT_NULL)
     {
-        LOG_E("Can't found I2C bus - %s..!\n", psCodecConfig->i2c_bus_name);
+        LOG_E("Can't found I2C bus - %s..!", psCodecConfig->i2c_bus_name);
         goto exit_rt_hw_nau8822_init;
     }
 
@@ -491,13 +506,13 @@ int nu_hw_nau8822_init(S_NU_NAU8822_CONFIG *psCodecConfig)
     psAudioDev = (struct rt_audio_device *)rt_device_find(psCodecConfig->i2s_bus_name);
     if (psAudioDev == RT_NULL)
     {
-        LOG_E("Can't found I2S bus - %s ..!\n", psCodecConfig->i2s_bus_name);
+        LOG_E("Can't found I2S bus - %s ..!", psCodecConfig->i2s_bus_name);
         goto exit_rt_hw_nau8822_init;
     }
 
     if (nau8822_probe() != RT_EOK)
     {
-        LOG_E("Can't found audio codec..!\n");
+        LOG_E("Can't found audio codec..!");
         goto exit_rt_hw_nau8822_init;
     }
 

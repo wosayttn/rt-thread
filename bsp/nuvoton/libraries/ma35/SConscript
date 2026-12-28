@@ -1,15 +1,75 @@
-# RT-Thread building script for bridge
+# RT-Thread building script for Nuvoton MA35 drivers
 
 import os
+Import('RTT_ROOT')
 from building import *
 
 cwd = GetCurrentDir()
 objs = []
-list = os.listdir(cwd)
+src = Glob('*.c')
+CPPPATH = [cwd]
 
-for d in list:
-    path = os.path.join(cwd, d)
-    if os.path.isfile(os.path.join(path, 'SConscript')):
-        objs = objs + SConscript(os.path.join(d, 'SConscript'))
+driver_deps = [
+    ('drv_common_aarch64.c', 'USE_MA35_AARCH64'),
+    ('drv_common_rtp.c', 'USE_MA35_RTP'),
+    ('drv_sys_i2c0.c', 'BSP_USING_PMIC'),
+    ('drv_adc.c', 'BSP_USING_ADC'),
+    ('drv_canfd.c', 'BSP_USING_CANFD'),
+    ('drv_ccap.c', 'BSP_USING_CCAP'),
+    ('drv_crypto.c', 'BSP_USING_CRYPTO'),
+    ('drv_disp.c', 'BSP_USING_DISP'),
+    ('drv_eadc.c', 'BSP_USING_EADC'),
+    ('drv_ecap.c', 'BSP_USING_ECAP'),
+    ('drv_epwm.c', ['BSP_USING_EPWM', 'RT_USING_PWM']),
+    ('drv_epwm_capture.c', 'BSP_USING_EPWM_CAPTURE'),
+    ('drv_gpio.c', ['BSP_USING_GPIO', 'RT_USING_PIN']),
+    ('drv_hwsem.c', 'BSP_USING_HWSEM'),
+    ('drv_i2c.c', 'BSP_USING_I2C'),
+    ('drv_i2s.c', 'BSP_USING_I2S'),
+    ('drv_ks.c', 'BSP_USING_KS'),
+    ('drv_pdma.c', 'BSP_USING_PDMA'),
+    ('drv_qei.c', 'BSP_USING_QEI'),
+    ('drv_qspi.c', 'BSP_USING_QSPI'),
+    ('drv_rtc.c', 'BSP_USING_RTC'),
+    ('drv_rtp.c', 'BSP_USING_RTP'),
+    ('drv_scuart.c', 'BSP_USING_SCUART'),
+    ('drv_sdio.c', 'BSP_USING_SDH'),
+    ('drv_spi.c', 'BSP_USING_SPI'),
+    ('drv_spii2s.c', 'BSP_USING_SPII2S'),
+    ('drv_ssmcc.c', 'BSP_USING_SSMCC'),
+    ('drv_sspcc.c', 'BSP_USING_SSPCC'),
+    ('drv_timer.c', ['BSP_USING_TIMER', 'RT_USING_CLOCK_TIME']),
+    ('drv_tpwm.c', 'BSP_USING_TPWM'),
+    ('drv_uart.c', 'BSP_USING_UART'),
+    ('drv_umctl2.c', 'BSP_USING_UMCTL2'),
+    ('drv_wdt.c', 'BSP_USING_WDT'),
+    ('drv_whc.c', 'BSP_USING_WHC'),
+]
+
+for file_name, depend in driver_deps:
+    if not GetDepend(depend):
+        SrcRemove(src, [file_name])
+
+if GetDepend('RT_USING_SOFT_I2C') or not GetDepend(['BSP_USING_SOFT_I2C', 'RT_USING_I2C_BITOPS', 'RT_USING_I2C', 'RT_USING_PIN']):
+    SrcRemove(src, ['drv_softi2c.c'])
+
+group = DefineGroup('Drivers', src, depend = [''], CPPPATH = CPPPATH)
+objs += group
+
+subdir_deps = {
+    'aarch64': 'USE_MA35_AARCH64',
+    'cherryusb': 'RT_USING_CHERRYUSB',
+    'gfx': 'BSP_USING_GFX',
+    'gmac': 'BSP_USING_GMAC',
+    'nfi': 'BSP_USING_NFI',
+    'vde': 'BSP_USING_VDE',
+}
+
+for subdir in sorted(os.listdir(cwd)):
+    sub_sconscript = os.path.join(cwd, subdir, 'SConscript')
+    if os.path.isfile(sub_sconscript):
+        depend = subdir_deps.get(subdir)
+        if depend is None or GetDepend(depend):
+            objs = objs + SConscript(os.path.join(subdir, 'SConscript'))
 
 Return('objs')

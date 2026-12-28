@@ -254,7 +254,7 @@ static RT_SIZE_TYPE _lis3dh_get_id(void *args)
     LIS3DH_ReadID(&lis3dh_obj, args);
     if ((*(uint8_t *)args) != LIS3DH_ID)
     {
-        LOG_D("Err: no sensor! whoamI = %d!\r\n", args);
+        LOG_D("Err: no sensor! whoamI = %d!", args);
         return -1;
     }
     return RT_EOK;

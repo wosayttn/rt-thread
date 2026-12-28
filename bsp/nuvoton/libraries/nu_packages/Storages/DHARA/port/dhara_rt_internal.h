@@ -1,0 +1,65 @@
+/* Internal interface between the block device and the NAND backends. */
+
+#ifndef DHARA_RT_INTERNAL_H_
+#define DHARA_RT_INTERNAL_H_
+
+#include "dhara_rt.h"
+
+/*
+ * Minimum DMA / D-Cache line alignment for NAND page buffers.
+ * 64 bytes satisfies Cortex-A35 (64B), Cortex-M55/M7/ARM9 (32B),
+ * and standard PDMA/NFI/QSPI engines.
+ */
+#ifndef DHARA_RT_DMA_ALIGN
+#if defined(RT_ALIGN_SIZE) && (RT_ALIGN_SIZE > 64)
+#define DHARA_RT_DMA_ALIGN      ((rt_size_t)RT_ALIGN_SIZE)
+#else
+#define DHARA_RT_DMA_ALIGN      ((rt_size_t)64U)
+#endif
+#endif
+
+rt_inline rt_uint8_t *dhara_rt_alloc_aligned(rt_size_t size)
+{
+    return (rt_uint8_t *)rt_malloc_align(size, DHARA_RT_DMA_ALIGN);
+}
+
+rt_inline void dhara_rt_free_aligned(void *ptr)
+{
+    if (ptr != RT_NULL)
+    {
+        rt_free_align(ptr);
+    }
+}
+
+/*
+ * Like dhara_rt_blk_register(), but the backend context is handed over
+ * to the block device: backend_free(backend) is called from
+ * dhara_rt_blk_unregister(), and also on registration failure after
+ * this function has taken ownership.  backend may be RT_NULL.
+ */
+rt_err_t dhara_rt_blk_register_backend(struct dhara_rt_device *dev,
+                                        const char *name,
+                                        const struct dhara_nand *nand,
+                                        rt_uint8_t gc_ratio,
+                                        void *backend,
+                                        void (*backend_free)(void *backend));
+
+/* Non-zero when value is a power of two. */
+rt_inline rt_bool_t dhara_rt_is_pow2(rt_uint32_t value)
+{
+    return (value != 0) && ((value & (value - 1)) == 0);
+}
+
+/* Base-2 logarithm of a power-of-two value. */
+rt_inline rt_uint8_t dhara_rt_log2(rt_uint32_t value)
+{
+    rt_uint8_t result = 0;
+
+    while ((1u << result) < value)
+    {
+        result++;
+    }
+    return result;
+}
+
+#endif /* DHARA_RT_INTERNAL_H_ */

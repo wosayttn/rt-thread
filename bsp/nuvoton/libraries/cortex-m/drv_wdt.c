@@ -256,8 +256,8 @@ static void soft_time_frequency_change(rt_uint32_t new_hz, soft_time_handle_t * 
 
     if (corner_case)
     {
-        LOG_W("pm frequency change cause wdt internal left iterations convert to 0.\r  \
-               wdt driver will add another 1 iteration for this corner case.");
+        LOG_W("pm frequency change cause wdt internal left iterations convert to 0. "
+              "wdt driver will add another 1 iteration for this corner case.");
     }
 }
 #endif

@@ -97,7 +97,7 @@ static void st1663i_touch_up(void *buf, rt_int8_t id)
     pre_y[id] = -1;
     pre_w[id] = -1;
 
-    //LOG_I("%s (%d)\n", __func__, id);
+    //LOG_I("%s (%d)", __func__, id);
 }
 
 static void st1663i_touch_down(void *buf, rt_int8_t id, rt_int16_t x, rt_int16_t y, rt_int16_t w)
@@ -124,7 +124,7 @@ static void st1663i_touch_down(void *buf, rt_int8_t id, rt_int16_t x, rt_int16_t
     pre_y[id] = y;
     pre_w[id] = w;
 
-    //LOG_I("%s (%d %d %d %d)\n", __func__, id, x, y, w );
+    //LOG_I("%s (%d %d %d %d)", __func__, id, x, y, w );
 }
 
 static int8_t pre_id[ST_MAX_TOUCH];
@@ -146,13 +146,13 @@ static rt_size_t st1663i_read_point(struct rt_touch_device *touch, void *buf, rt
     error = st1663i_read_reg(&st1663i_client, 0x10, (rt_uint8_t *)&sStRegMap, sizeof(sStRegMap));
     if (error)
     {
-        LOG_E("get touch data failed, err:%d\n", error);
+        LOG_E("get touch data failed, err:%d", error);
         goto exit_read_point;
     }
 
     if (sStRegMap.u8Fingers > ST_MAX_TOUCH)
     {
-        LOG_E("FW report max point:%d > panel info. max:%d\n", sStRegMap.u8Fingers, ST_MAX_TOUCH);
+        LOG_E("FW report max point:%d > panel info. max:%d", sStRegMap.u8Fingers, ST_MAX_TOUCH);
         goto exit_read_point;
     }
 
@@ -173,7 +173,7 @@ static rt_size_t st1663i_read_point(struct rt_touch_device *touch, void *buf, rt
 
             if ((j == sStRegMap.u8Fingers) && (pre_id[i] != -1)) /* free this node */
             {
-                // LOG_I("free %d tid=%d\n", i, pre_id[i]);
+                // LOG_I("free %d tid=%d", i, pre_id[i]);
                 st1663i_touch_up(buf, pre_id[i]);
                 pre_id[i] = -1;
             }
@@ -185,7 +185,7 @@ static rt_size_t st1663i_read_point(struct rt_touch_device *touch, void *buf, rt
         touch_event = sStRegMap.m_sTP[i].u8Valid;
         touchid = i;
 
-        //LOG_I("(%d/%d) %d %d\n", i, sStRegMap.u8Fingers, touchid, touch_event);
+        //LOG_I("(%d/%d) %d %d", i, sStRegMap.u8Fingers, touchid, touch_event);
 
         pre_id[i] = touchid;
 
@@ -197,11 +197,11 @@ static rt_size_t st1663i_read_point(struct rt_touch_device *touch, void *buf, rt
             y = ((uint16_t)sStRegMap.m_sTP[i].u8Y0_H << 8) | sStRegMap.m_sTP[i].m_u8Y0_L;
             w = sStRegMap.m_sTP[i].m_u8Z;
 
-            //LOG_I("[%d] (%d %d %d %d)\n", touch_event, touchid, x, y, w);
+            //LOG_I("[%d] (%d %d %d %d)", touch_event, touchid, x, y, w);
 
             if (x >= touch->info.range_x || y >= touch->info.range_y)
             {
-                LOG_E("invalid position, X[%d,%u,%d], Y[%d,%u,%d]\n",
+                LOG_E("invalid position, X[%d,%u,%d], Y[%d,%u,%d]",
                       0, x, touch->info.range_x,
                       0, y, touch->info.range_y);
                 continue;

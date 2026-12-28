@@ -1,161 +1,58 @@
-/**************************************************************************//**
-*
-* @copyright (C) 2019 Nuvoton Technology Corp. All rights reserved.
-*
-* SPDX-License-Identifier: Apache-2.0
-*
-* Change Logs:
-* Date            Author       Notes
-* 2021-6-1        Wayne        First version
-*
-******************************************************************************/
+/*
+ * @copyright (C) 2026 Nuvoton Technology Corp. All rights reserved.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 
+#include <rtconfig.h>
 #include <rtthread.h>
 #include <rtdevice.h>
 #include "drv_gpio.h"
 #include "drv_sys.h"
 #include "drv_sspcc.h"
-
 #include "board.h"
 
+#undef LOG_TAG
+#define LOG_TAG "board.dev"
+#define DBG_TAG LOG_TAG
+#include "drv_log.h"
 
-#if defined(BOARD_USING_STORAGE_SPIFLASH)
-#if defined(RT_USING_SFUD)
-    #include "dev_spi_flash.h"
-    #include "dev_spi_flash_sfud.h"
+#if defined(BOARD_USING_DA9062) && defined(NU_PKG_USING_DA9062)
+#include "da9062.h"
+
+static int rt_hw_da9062_port(void)
+{
+    return rt_hw_da9062_init("i2c0");
+}
+INIT_COMPONENT_EXPORT(rt_hw_da9062_port);
+#endif /* BOARD_USING_DA9062 && NU_PKG_USING_DA9062 */
+
+#if defined(BOARD_USING_QSPI_FLASH)
+#include "qspinor.h"
+
+#if !defined(FAL_USING_NOR_FLASH_DEV_NAME)
+#define FAL_USING_NOR_FLASH_DEV_NAME "norflash0"
 #endif
-
-#include "drv_qspi.h"
-
-#define W25X_REG_READSTATUS    (0x05)
-#define W25X_REG_READSTATUS2   (0x35)
-#define W25X_REG_WRITEENABLE   (0x06)
-#define W25X_REG_WRITESTATUS   (0x01)
-#define W25X_REG_QUADENABLE    (0x02)
-
-static rt_uint8_t SpiFlash_ReadStatusReg(struct rt_qspi_device *qspi_device)
-{
-    rt_uint8_t u8Val;
-    rt_err_t result = RT_EOK;
-    rt_uint8_t w25x_txCMD1 = W25X_REG_READSTATUS;
-
-    result = rt_qspi_send_then_recv(qspi_device, &w25x_txCMD1, 1, &u8Val, 1);
-    RT_ASSERT(result > 0);
-
-    return u8Val;
-}
-
-static rt_uint8_t SpiFlash_ReadStatusReg2(struct rt_qspi_device *qspi_device)
-{
-    rt_uint8_t u8Val;
-    rt_err_t result = RT_EOK;
-    rt_uint8_t w25x_txCMD1 = W25X_REG_READSTATUS2;
-
-    result = rt_qspi_send_then_recv(qspi_device, &w25x_txCMD1, 1, &u8Val, 1);
-    RT_ASSERT(result > 0);
-
-    return u8Val;
-}
-
-static rt_err_t SpiFlash_WriteStatusReg(struct rt_qspi_device *qspi_device, uint8_t u8Value1, uint8_t u8Value2)
-{
-    rt_uint8_t w25x_txCMD1;
-    rt_uint8_t au8Val[2];
-    rt_err_t result;
-    struct rt_qspi_message qspi_message = {0};
-
-    /* Enable WE */
-    w25x_txCMD1 = W25X_REG_WRITEENABLE;
-    result = rt_qspi_send(qspi_device, &w25x_txCMD1, sizeof(w25x_txCMD1));
-    if (result != sizeof(w25x_txCMD1))
-        goto exit_SpiFlash_WriteStatusReg;
-
-    /* Prepare status-1, 2 data */
-    au8Val[0] = u8Value1;
-    au8Val[1] = u8Value2;
-
-    /* 1-bit mode: Instruction+payload */
-    qspi_message.instruction.content = W25X_REG_WRITESTATUS;
-    qspi_message.instruction.qspi_lines = 1;
-
-    qspi_message.qspi_data_lines   = 1;
-    qspi_message.parent.cs_take    = 1;
-    qspi_message.parent.cs_release = 1;
-    qspi_message.parent.send_buf   = &au8Val[0];
-    qspi_message.parent.length     = sizeof(au8Val);
-    qspi_message.parent.next       = RT_NULL;
-
-    if (rt_qspi_transfer_message(qspi_device, &qspi_message) != sizeof(au8Val))
-    {
-        result = -RT_ERROR;
-    }
-
-    result  = RT_EOK;
-
-exit_SpiFlash_WriteStatusReg:
-
-    return result;
-}
-
-static void SpiFlash_WaitReady(struct rt_qspi_device *qspi_device)
-{
-    volatile uint8_t u8ReturnValue;
-
-    do
-    {
-        u8ReturnValue = SpiFlash_ReadStatusReg(qspi_device);
-        u8ReturnValue = u8ReturnValue & 1;
-    }
-    while (u8ReturnValue != 0);   // check the BUSY bit
-}
-
-static void SpiFlash_EnterQspiMode(struct rt_qspi_device *qspi_device)
-{
-    rt_err_t result = RT_EOK;
-
-    uint8_t u8Status1 = SpiFlash_ReadStatusReg(qspi_device);
-    uint8_t u8Status2 = SpiFlash_ReadStatusReg2(qspi_device);
-
-    u8Status2 |= W25X_REG_QUADENABLE;
-
-    result = SpiFlash_WriteStatusReg(qspi_device, u8Status1, u8Status2);
-    RT_ASSERT(result == RT_EOK);
-
-    SpiFlash_WaitReady(qspi_device);
-}
-
-static void SpiFlash_ExitQspiMode(struct rt_qspi_device *qspi_device)
-{
-    rt_err_t result = RT_EOK;
-    uint8_t u8Status1 = SpiFlash_ReadStatusReg(qspi_device);
-    uint8_t u8Status2 = SpiFlash_ReadStatusReg2(qspi_device);
-
-    u8Status2 &= ~W25X_REG_QUADENABLE;
-
-    result = SpiFlash_WriteStatusReg(qspi_device, u8Status1, u8Status2);
-    RT_ASSERT(result == RT_EOK);
-
-    SpiFlash_WaitReady(qspi_device);
-}
 
 static int rt_hw_spiflash_init(void)
 {
     if (nu_qspi_bus_attach_device("qspi0", "qspi01", 4, SpiFlash_EnterQspiMode, SpiFlash_ExitQspiMode) != RT_EOK)
-        return -1;
+    {
+        return -RT_ERROR;
+    }
 
 #if defined(RT_USING_SFUD)
     if (rt_sfud_flash_probe(FAL_USING_NOR_FLASH_DEV_NAME, "qspi01") == RT_NULL)
     {
-        return -(RT_ERROR);
+        return -RT_ERROR;
     }
 #endif
-    return 0;
+    return RT_EOK;
 }
-INIT_DEVICE_EXPORT(rt_hw_spiflash_init);
-#endif /* BOARD_USING_STORAGE_SPIFLASH */
+INIT_COMPONENT_EXPORT(rt_hw_spiflash_init);
+#endif /* BOARD_USING_QSPI_FLASH */
 
-#if defined(BOARD_USING_STORAGE_SPINAND) && defined(NU_PKG_USING_SPINAND)
-
+#if defined(BOARD_USING_STORAGE_SPINAND) && defined(NU_PKG_USING_SPINAND) && defined(RT_USING_MTD_NAND)
 #include "drv_qspi.h"
 #include "spinand.h"
 
@@ -163,297 +60,276 @@ struct rt_mtd_nand_device mtd_partitions[MTD_SPINAND_PARTITION_NUM] =
 {
     [0] =
     {
-        /*nand0: U-boot, env, rtthread*/
+        /* nand0: U-Boot, env, rtthread */
         .block_start = 0,
         .block_end   = 63,
         .block_total = 64,
     },
     [1] =
     {
-        /*nand1: for filesystem mounting*/
+        /* nand1: for filesystem mounting */
         .block_start = 64,
         .block_end   = 4095,
         .block_total = 4032,
     },
     [2] =
     {
-        /*nand2: Whole blocks size, overlay*/
+        /* nand2: whole blocks size, overlay */
         .block_start = 0,
         .block_end   = 4095,
         .block_total = 4096,
     }
 };
 
+static struct nu_spinand_bus s_spinand_bus;
+
 static int rt_hw_spinand_init(void)
 {
     if (nu_qspi_bus_attach_device("qspi0", "qspi01", 4, RT_NULL, RT_NULL) != RT_EOK)
-        return -1;
+    {
+        return -RT_ERROR;
+    }
 
-    if (rt_hw_mtd_spinand_register("qspi01") != RT_EOK)
-        return -1;
+    if (nu_spinand_mtd_register(&s_spinand_bus, "qspi01", mtd_partitions, MTD_SPINAND_PARTITION_NUM, "nand") != RT_EOK)
+    {
+        return -RT_ERROR;
+    }
 
-    return 0;
+    return RT_EOK;
 }
+INIT_COMPONENT_EXPORT(rt_hw_spinand_init);
+#endif /* BOARD_USING_STORAGE_SPINAND && NU_PKG_USING_SPINAND && RT_USING_MTD_NAND */
 
-INIT_DEVICE_EXPORT(rt_hw_spinand_init);
-#endif
-
-#if defined(BOARD_USING_MPU6500) && defined(PKG_USING_MPU6XXX)
-
-#include "sensor_inven_mpu6xxx.h"
-
-int rt_hw_mpu6xxx_port(void)
-{
-    struct rt_sensor_config cfg;
-    rt_base_t mpu_int = NU_GET_PININDEX(NU_PL, 8);
-
-    cfg.intf.dev_name = "i2c1";
-    cfg.intf.arg = (void *)MPU6XXX_ADDR_DEFAULT;
-    cfg.irq_pin.pin = mpu_int;
-
-    return rt_hw_mpu6xxx_init("mpu", &cfg);
-}
-INIT_APP_EXPORT(rt_hw_mpu6xxx_port);
-#endif /* BOARD_USING_MPU6500 */
-
-#if defined(BOARD_USING_STORAGE_RAWNAND) && defined(BSP_USING_NFI)
+#if defined(RT_USING_MTD_NAND) && (defined(BOARD_USING_STORAGE_RAWNAND) || defined(BSP_USING_NFI))
 struct rt_mtd_nand_device mtd_partitions_nfi[MTD_NFI_PARTITION_NUM] =
 {
     [0] =
     {
-        /*nand0:  rtthread*/
+        /* rawnd0: rtthread */
         .block_start = 0,
         .block_end   = 63,
         .block_total = 64,
     },
     [1] =
     {
-        /*nand1: for filesystem mounting*/
+        /* rawnd1: for filesystem mounting */
         .block_start = 64,
         .block_end   = 8191,
         .block_total = 8128,
     },
     [2] =
     {
-        /*nand2: Whole blocks size, overlay*/
+        /* rawnd2: whole blocks size, overlay */
         .block_start = 0,
         .block_end   = 8191,
         .block_total = 8192,
     }
 };
-#endif
+#endif /* RT_USING_MTD_NAND && (BOARD_USING_STORAGE_RAWNAND || BSP_USING_NFI) */
 
 #if defined(BOARD_USING_NAU8822) && defined(NU_PKG_USING_NAU8822)
 #include <acodec_nau8822.h>
-S_NU_NAU8822_CONFIG sCodecConfig =
+
+static S_NU_NAU8822_CONFIG s_codec_config =
 {
-    .i2c_bus_name = "i2c2",
-
-    .i2s_bus_name = "sound0",
-
-    .pin_phonejack_en = NU_GET_PININDEX(NU_PD, 13),
-
+    .i2c_bus_name      = "i2c2",
+    .i2s_bus_name      = "sound0",
+    .pin_phonejack_en  = NU_GET_PININDEX(NU_PD, 13),
     .pin_phonejack_det = NU_GET_PININDEX(NU_PI, 0),
 };
 
-int rt_hw_nau8822_port(void)
+static int rt_hw_nau8822_port(void)
 {
-    if (nu_hw_nau8822_init(&sCodecConfig) != RT_EOK)
-        return -1;
+    if (nu_hw_nau8822_init(&s_codec_config) != RT_EOK)
+    {
+        return -RT_ERROR;
+    }
 
-    return 0;
+    return RT_EOK;
 }
 INIT_COMPONENT_EXPORT(rt_hw_nau8822_port);
-#endif /* BOARD_USING_NAU8822 */
+#endif /* BOARD_USING_NAU8822 && NU_PKG_USING_NAU8822 */
 
-#if defined(NU_PKG_USING_ADC_TOUCH)
+#if defined(BOARD_USING_ADCTOUCH) && defined(NU_PKG_USING_ADC_TOUCH)
 #include "adc_touch.h"
 S_CALIBRATION_MATRIX g_sCalMat = { -17558, 1, 69298832, -10, 11142, -2549195, 65536 };
 #endif
 
-#if defined(NU_PKG_USING_TPC_GT911) && defined(BOARD_USING_GT911)
-#include "drv_gpio.h"
-#include "gt911.h"
+#if defined(BOARD_USING_GT911) && defined(NU_PKG_USING_TPC_GT911)
+#include "tpc_gt911.h"
 
 #define TPC_RST_PIN   NU_GET_PININDEX(NU_PM, 12)
 #define TPC_IRQ_PIN   NU_GET_PININDEX(NU_PD, 12)
 
 extern int tpc_sample(const char *name);
-int rt_hw_gt911_port(void)
-{
-    struct rt_touch_config cfg;
-    rt_uint8_t rst_pin;
 
-    rst_pin = TPC_RST_PIN;
+static int rt_hw_gt911_port(void)
+{
+    struct rt_touch_config cfg = { 0 };
+    static rt_uint8_t rst_pin = TPC_RST_PIN;
+
     cfg.dev_name = "i2c5";
     cfg.irq_pin.pin = TPC_IRQ_PIN;
     cfg.irq_pin.mode = PIN_MODE_INPUT_PULLDOWN;
     cfg.user_data = &rst_pin;
 
-    rt_hw_gt911_init("gt911", &cfg);
+    if (rt_hw_gt911_init("gt911", &cfg) != RT_EOK)
+    {
+        return -RT_ERROR;
+    }
 
     return tpc_sample("gt911");
 }
 INIT_ENV_EXPORT(rt_hw_gt911_port);
-#endif /* if defined(BOARD_USING_GT911) && defined(PKG_USING_GT911) */
+#endif /* BOARD_USING_GT911 && NU_PKG_USING_TPC_GT911 */
 
 #if defined(BOARD_USING_BUZZER)
+#define BUZZER_PWM_DEV_NAME     "epwm1"
+#define BUZZER_PWM_DEV_CHANNEL  (5)
 
-#define EPWM_DEV_NAME       "epwm1"
-#define EPWM_DEV_CHANNEL    (5)
-
-static void PlayRingTone(void)
+static void play_ring_tone(void)
 {
     struct rt_device_pwm *epwm_dev;
-    rt_uint32_t period;
+    rt_uint32_t period = 1000;
     int i, j;
 
-    period = 1000;
-
-    if ((epwm_dev = (struct rt_device_pwm *)rt_device_find(EPWM_DEV_NAME)) != RT_NULL)
+    epwm_dev = (struct rt_device_pwm *)rt_device_find(BUZZER_PWM_DEV_NAME);
+    if (epwm_dev != RT_NULL)
     {
-        rt_pwm_set(epwm_dev, EPWM_DEV_CHANNEL, period, period);
-        rt_pwm_enable(epwm_dev, EPWM_DEV_CHANNEL);
+        rt_pwm_set(epwm_dev, BUZZER_PWM_DEV_CHANNEL, period, period);
+        rt_pwm_enable(epwm_dev, BUZZER_PWM_DEV_CHANNEL);
 
         for (j = 0; j < 5; j++)
         {
             for (i = 0; i < 10; i++)
             {
-                rt_pwm_set(epwm_dev, EPWM_DEV_CHANNEL, period, period);
+                rt_pwm_set(epwm_dev, BUZZER_PWM_DEV_CHANNEL, period, period);
                 rt_thread_mdelay(50);
 
-                rt_pwm_set(epwm_dev, EPWM_DEV_CHANNEL, period, period / 2);
+                rt_pwm_set(epwm_dev, BUZZER_PWM_DEV_CHANNEL, period, period / 2);
                 rt_thread_mdelay(50);
             }
 
             /* Mute 2 seconds */
-            rt_pwm_set(epwm_dev, EPWM_DEV_CHANNEL, period, period);
+            rt_pwm_set(epwm_dev, BUZZER_PWM_DEV_CHANNEL, period, period);
             rt_thread_mdelay(2000);
         }
-        rt_pwm_disable(epwm_dev, EPWM_DEV_CHANNEL);
+        rt_pwm_disable(epwm_dev, BUZZER_PWM_DEV_CHANNEL);
     }
     else
     {
-        rt_kprintf("Can't find %s\n", EPWM_DEV_NAME);
+        LOG_E("Can't find %s", BUZZER_PWM_DEV_NAME);
     }
 }
 
+#if defined(FINSH_USING_MSH)
+static int buzzer_test(void)
+{
+    play_ring_tone();
+    return RT_EOK;
+}
+MSH_CMD_EXPORT(buzzer_test, Buzzer - Play ring tone);
+#endif
+#endif /* BOARD_USING_BUZZER */
+
 #if defined(BOARD_USING_LCM)
-
-#if defined(PKG_USING_GUIENGINE)
-    #include <rtgui/driver.h>
-#endif
-
-#if defined(RT_USING_PIN)
-    #include <drv_gpio.h>
-
-    /* defined the LCM_BLEN pin: PK7 */
-    #define LCM_BACKLIGHT_CTRL  NU_GET_PININDEX(NU_PK, 7)
-#endif
-
-#define EPWM_DEV_NAME       "epwm1"
-#define LCM_PWM_CHANNEL      (1)
+#define LCM_BACKLIGHT_CTRL  NU_GET_PININDEX(NU_PK, 7)
+#define LCM_PWM_DEV_NAME    "epwm1"
+#define LCM_PWM_CHANNEL     (1)
 
 void nu_lcd_backlight_on(void)
 {
+#if defined(RT_USING_PWM)
     struct rt_device_pwm *pwm_dev;
 
-    if ((pwm_dev = (struct rt_device_pwm *)rt_device_find(EPWM_DEV_NAME)) != RT_NULL)
+    pwm_dev = (struct rt_device_pwm *)rt_device_find(LCM_PWM_DEV_NAME);
+    if (pwm_dev != RT_NULL)
     {
         rt_pwm_enable(pwm_dev, LCM_PWM_CHANNEL);
         rt_pwm_set(pwm_dev, LCM_PWM_CHANNEL, 100000, 100);
     }
     else
     {
-        rt_kprintf("Can't find %s\n", EPWM_DEV_NAME);
+        LOG_E("Can't find %s", LCM_PWM_DEV_NAME);
     }
+#endif
 
+#if defined(RT_USING_PIN)
     rt_pin_mode(LCM_BACKLIGHT_CTRL, PIN_MODE_OUTPUT);
     rt_pin_write(LCM_BACKLIGHT_CTRL, PIN_HIGH);
+#endif
 }
 
 void nu_lcd_backlight_off(void)
 {
+#if defined(RT_USING_PWM)
     struct rt_device_pwm *pwm_dev;
 
-    if ((pwm_dev = (struct rt_device_pwm *)rt_device_find(EPWM_DEV_NAME)) != RT_NULL)
+    pwm_dev = (struct rt_device_pwm *)rt_device_find(LCM_PWM_DEV_NAME);
+    if (pwm_dev != RT_NULL)
     {
         rt_pwm_disable(pwm_dev, LCM_PWM_CHANNEL);
     }
     else
     {
-        rt_kprintf("Can't find %s\n", EPWM_DEV_NAME);
+        LOG_E("Can't find %s", LCM_PWM_DEV_NAME);
     }
+#endif
 
+#if defined(RT_USING_PIN)
     rt_pin_mode(LCM_BACKLIGHT_CTRL, PIN_MODE_OUTPUT);
     rt_pin_write(LCM_BACKLIGHT_CTRL, PIN_LOW);
-}
-
-int rt_hw_lcm_port(void)
-{
-#if defined(PKG_USING_GUIENGINE)
-    rt_device_t lcm_vpost;
-    lcm_vpost = rt_device_find("lcd");
-    if (lcm_vpost)
-    {
-        rtgui_graphic_set_device(lcm_vpost);
-    }
 #endif
-
-    return 0;
 }
-INIT_COMPONENT_EXPORT(rt_hw_lcm_port);
 #endif /* BOARD_USING_LCM */
 
-int buzzer_test(void)
-{
-    PlayRingTone();
-    return 0;
-}
-#ifdef FINSH_USING_MSH
-    MSH_CMD_EXPORT(buzzer_test, Buzzer - Play ring tone);
-#endif
-#endif /* BOARD_USING_BUZZER */
-
-#if defined(BOARD_USING_SENSOR0)
+#if defined(BOARD_USING_SENSOR0) && defined(NU_PKG_USING_CCAP_SENSORS)
 #include "ccap_sensor.h"
 
 #define SENSOR0_RST_PIN    NU_GET_PININDEX(NU_PM, 1)
 #define SENSOR0_PD_PIN     NU_GET_PININDEX(NU_PK, 8)
 
-ccap_sensor_io sIo_sensor0 =
+static ccap_sensor_io s_io_sensor0 =
 {
-    .RstPin          = SENSOR0_RST_PIN,
-    .PwrDwnPin       = SENSOR0_PD_PIN,
-    .I2cName         = "i2c3"
+    .RstPin    = SENSOR0_RST_PIN,
+    .PwrDwnPin = SENSOR0_PD_PIN,
+    .I2cName   = "i2c3"
 };
-#endif /* BOARD_USING_SENSOR0 */
+#endif /* BOARD_USING_SENSOR0 && NU_PKG_USING_CCAP_SENSORS */
 
-#if defined(BOARD_USING_SENSOR1)
+#if defined(BOARD_USING_SENSOR1) && defined(NU_PKG_USING_CCAP_SENSORS)
 #include "ccap_sensor.h"
 
 #define SENSOR1_RST_PIN    NU_GET_PININDEX(NU_PN, 14)
 #define SENSOR1_PD_PIN     NU_GET_PININDEX(NU_PD, 15)
 
-ccap_sensor_io sIo_sensor1 =
+static ccap_sensor_io s_io_sensor1 =
 {
-    .RstPin          = SENSOR1_RST_PIN,
-    .PwrDwnPin       = SENSOR1_PD_PIN,
-    .I2cName         = "i2c4"
+    .RstPin    = SENSOR1_RST_PIN,
+    .PwrDwnPin = SENSOR1_PD_PIN,
+    .I2cName   = "i2c4"
 };
-#endif /* BOARD_USING_SENSOR1 */
+#endif /* BOARD_USING_SENSOR1 && NU_PKG_USING_CCAP_SENSORS */
 
-int rt_hw_sensors_port(void)
+#if (defined(BOARD_USING_SENSOR0) || defined(BOARD_USING_SENSOR1)) && defined(NU_PKG_USING_CCAP_SENSORS)
+static int rt_hw_sensors_port(void)
 {
+    rt_err_t ret = RT_EOK;
+
 #if defined(BOARD_USING_SENSOR0)
-    nu_ccap_sensor_create(&sIo_sensor0, (ccap_sensor_id)BOARD_USING_SENSON0_ID, "sensor0");
+    ret = nu_ccap_sensor_create(&s_io_sensor0, (ccap_sensor_id)BOARD_USING_SENSOR0_ID, "sensor0");
+    if (ret != RT_EOK)
+    {
+        return (int)ret;
+    }
 #endif
 #if defined(BOARD_USING_SENSOR1)
-    nu_ccap_sensor_create(&sIo_sensor1, (ccap_sensor_id)BOARD_USING_SENSON1_ID, "sensor1");
+    ret = nu_ccap_sensor_create(&s_io_sensor1, (ccap_sensor_id)BOARD_USING_SENSOR1_ID, "sensor1");
 #endif
-    return 0;
+    return (int)ret;
 }
 INIT_COMPONENT_EXPORT(rt_hw_sensors_port);
+#endif /* (BOARD_USING_SENSOR0 || BOARD_USING_SENSOR1) && NU_PKG_USING_CCAP_SENSORS */
 
 
 void nu_rtp_sspcc_setup(void)
@@ -479,7 +355,7 @@ void nu_rtp_sspcc_setup(void)
 #define DISP_FRAMEBUFFERCONFIG0     (DISP_BASE + 0x1518U)
 #define DISP_OVERLAYCONFIG0         (DISP_BASE + 0x1540U)
 
-static S_NU_REG s_NuReg_arr[] =
+static S_NU_REG s_nu_reg_arr[] =
 {
     /* DISP PIN */
     NUREG_EXPORT(SYS_GPH_MFPH, SYS_GPH_MFPH_PH15MFP_Msk, SYS_GPH_MFPH_PH15MFP_LCM_DATA23),
@@ -522,6 +398,10 @@ static S_NU_REG s_NuReg_arr[] =
     /* DISP Engine */
     NUREG_EXPORT(DISP_FRAMEBUFFERCONFIG0, DISP_FrameBufferConfig0_UNDERFLOW_Msk, DISP_FrameBufferConfig0_UNDERFLOW_Msk),
     NUREG_EXPORT(DISP_OVERLAYCONFIG0, DISP_OverlayConfig0_UNDERFLOW_Msk, DISP_OverlayConfig0_UNDERFLOW_Msk),
+
+    /* I2C0 (DA9062 PMIC) */
+    NUREG_EXPORT(SYS_GPD_MFPL, SYS_GPD_MFPL_PD6MFP_Msk, SYS_GPD_MFPL_PD6MFP_I2C0_SDA),
+    NUREG_EXPORT(SYS_GPD_MFPL, SYS_GPD_MFPL_PD7MFP_Msk, SYS_GPD_MFPL_PD7MFP_I2C0_SCL),
 
     /* I2C5 */
     NUREG_EXPORT(SYS_GPJ_MFPH, SYS_GPJ_MFPH_PJ12MFP_Msk, SYS_GPJ_MFPH_PJ12MFP_I2C5_SDA),
@@ -566,7 +446,6 @@ static S_NU_REG s_NuReg_arr[] =
 
     /* SDH0 */
     NUREG_EXPORT(CLK_SYSCLK0, CLK_SYSCLK0_SDH0EN_Msk,   CLK_SYSCLK0_SDH0EN_Msk),
-    NUREG_EXPORT(CLK_CLKSEL0, CLK_CLKSEL0_SD0SEL_Msk,   CLK_CLKSEL0_SD0SEL_APLL),
     NUREG_EXPORT(CLK_CLKSEL0, CLK_CLKSEL0_SD0SEL_Msk,   CLK_CLKSEL0_SD0SEL_SYSPLL),
 
     NUREG_EXPORT(SYS_GPC_MFPL, SYS_GPC_MFPL_PC7MFP_Msk, SYS_GPC_MFPL_PC7MFP_SD0_WP),
@@ -580,7 +459,6 @@ static S_NU_REG s_NuReg_arr[] =
 
     /* SDH1 */
     NUREG_EXPORT(CLK_SYSCLK0, CLK_SYSCLK0_SDH1EN_Msk,   CLK_SYSCLK0_SDH1EN_Msk),
-    NUREG_EXPORT(CLK_CLKSEL0, CLK_CLKSEL0_SD1SEL_Msk,   CLK_CLKSEL0_SD1SEL_APLL),
     NUREG_EXPORT(CLK_CLKSEL0, CLK_CLKSEL0_SD1SEL_Msk,   CLK_CLKSEL0_SD1SEL_SYSPLL),
 
     NUREG_EXPORT(SYS_GPJ_MFPH, SYS_GPJ_MFPH_PJ11MFP_Msk, SYS_GPJ_MFPH_PJ11MFP_SD1_DAT3),
@@ -619,10 +497,9 @@ static S_NU_REG s_NuReg_arr[] =
     NUREG_EXPORT(SYS_GPE_MFPH, SYS_GPE_MFPH_PE11MFP_Msk, SYS_GPE_MFPH_PE11MFP_RGMII0_TXCLK),
     NUREG_EXPORT(SYS_GPE_MFPH, SYS_GPE_MFPH_PE12MFP_Msk, SYS_GPE_MFPH_PE12MFP_RGMII0_TXD2),
     NUREG_EXPORT(SYS_GPE_MFPH, SYS_GPE_MFPH_PE13MFP_Msk, SYS_GPE_MFPH_PE13MFP_RGMII0_TXD3),
-    NUREG_EXPORT(SYS_GPE_MFPH, SYS_GPE_MFPH_PE13MFP_Msk, SYS_GPE_MFPH_PE13MFP_RGMII0_TXD3),
     NUREG_EXPORT(CLK_SYSCLK0,  CLK_SYSCLK0_GMAC0EN_Msk, CLK_SYSCLK0_GMAC0EN_Msk),
     NUREG_EXPORT(CLK_SYSCLK1,  CLK_SYSCLK1_GPECKEN_Msk, CLK_SYSCLK1_GPECKEN_Msk),
-    NUREG_EXPORT(CLK_CLKDIV0,  CLK_CLKDIV0_EMAC0DIV_Msk, 0 << CLK_CLKDIV0_EMAC0DIV_Pos), //RGMII
+    NUREG_EXPORT(CLK_CLKDIV0,  CLK_CLKDIV0_EMAC0DIV_Msk, 0 << CLK_CLKDIV0_EMAC0DIV_Pos), /* RGMII */
 
     /* GMAC1 */
     NUREG_EXPORT(SYS_GPF_MFPL, SYS_GPF_MFPL_PF0MFP_Msk, SYS_GPF_MFPL_PF0MFP_RGMII1_MDC),
@@ -641,18 +518,23 @@ static S_NU_REG s_NuReg_arr[] =
     NUREG_EXPORT(SYS_GPF_MFPH, SYS_GPF_MFPH_PF13MFP_Msk, SYS_GPF_MFPH_PF13MFP_RGMII1_TXD3),
     NUREG_EXPORT(CLK_SYSCLK0,  CLK_SYSCLK0_GMAC1EN_Msk, CLK_SYSCLK0_GMAC1EN_Msk),
     NUREG_EXPORT(CLK_SYSCLK1,  CLK_SYSCLK1_GPFCKEN_Msk, CLK_SYSCLK1_GPFCKEN_Msk),
-    NUREG_EXPORT(CLK_CLKDIV0,  CLK_CLKDIV0_EMAC1DIV_Msk, 0 << CLK_CLKDIV0_EMAC1DIV_Pos), //RGMII
+    NUREG_EXPORT(CLK_CLKDIV0,  CLK_CLKDIV0_EMAC1DIV_Msk, 0 << CLK_CLKDIV0_EMAC1DIV_Pos), /* RGMII */
 
-    /* CANFD0 CLK */
-    NUREG_EXPORT(CLK_SYSCLK0,  CLK_SYSCLK0_CANFD0CKEN_Msk, CLK_SYSCLK0_CANFD0CKEN_Msk),
-    NUREG_EXPORT(CLK_CLKSEL4,  CLK_CLKSEL4_CANFD0SEL_Msk, CLK_CLKSEL4_CANFD0SEL_APLL),
-    NUREG_EXPORT(CLK_CLKDIV0,  CLK_CLKDIV0_CANFD0DIV_Msk, CLK_CLKDIV0_CANFD0(1)),
+    /* CANFD1 & CANFD3 CLK */
+    NUREG_EXPORT(CLK_SYSCLK0,  CLK_SYSCLK0_CANFD1CKEN_Msk, CLK_SYSCLK0_CANFD1CKEN_Msk),
+    NUREG_EXPORT(CLK_CLKSEL4,  CLK_CLKSEL4_CANFD1SEL_Msk,  CLK_CLKSEL4_CANFD1SEL_APLL),
+    NUREG_EXPORT(CLK_CLKDIV0,  CLK_CLKDIV0_CANFD1DIV_Msk,  CLK_CLKDIV0_CANFD1(1)),
+    NUREG_EXPORT(CLK_SYSCLK0,  CLK_SYSCLK0_CANFD3CKEN_Msk, CLK_SYSCLK0_CANFD3CKEN_Msk),
+    NUREG_EXPORT(CLK_CLKSEL4,  CLK_CLKSEL4_CANFD3SEL_Msk,  CLK_CLKSEL4_CANFD3SEL_APLL),
+    NUREG_EXPORT(CLK_CLKDIV0,  CLK_CLKDIV0_CANFD3DIV_Msk,  CLK_CLKDIV0_CANFD3(1)),
 
-    {0}
+    { 0 }
 };
 
 void nu_check_register(void)
 {
-    nu_sys_check_register(&s_NuReg_arr[0]);
+    nu_sys_check_register(&s_nu_reg_arr[0]);
 }
+#if defined(FINSH_USING_MSH)
 MSH_CMD_EXPORT(nu_check_register, Check registers);
+#endif

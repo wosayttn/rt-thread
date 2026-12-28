@@ -7,8 +7,10 @@
  * Date           Author       Notes
  * 2021-12-17     Wayne        The first version
  */
-#include <lvgl.h>
 #include "drv_common.h"
+#include <rtdevice.h>
+#include <rthw.h>
+#include <lvgl.h>
 
 #define LOG_TAG "lvgl.disp"
 #define DBG_ENABLE
@@ -26,7 +28,7 @@
 #endif
 
 static uint32_t u32FirstFlush = 0;
-static struct rt_device_graphic_info info = { 0 };
+static struct rt_device_graphic_info info;
 static void *buf3_next = RT_NULL;
 
 #if defined(LVGL_VERSION_MAJOR) && (LVGL_VERSION_MAJOR == 8)
@@ -35,7 +37,9 @@ static void lv_port_disp_full_refresh(lv_disp_drv_t *disp_drv, const lv_area_t *
 {
     lv_disp_draw_buf_t *pdb = disp_drv->draw_buf;
 
-    rt_hw_cpu_dcache_clean(color_p, pdb->size * sizeof(lv_color_t));
+    RT_UNUSED(area);
+
+    rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, color_p, (int)(pdb->size * sizeof(lv_color_t)));
 
     /* Use PANDISPLAY without H/W copying */
     rt_device_control((rt_device_t)disp_drv->user_data, RTGRAPHIC_CTRL_PAN_DISPLAY, color_p);
@@ -121,10 +125,11 @@ static void lv_port_disp_partial(lv_disp_drv_t *disp_drv, const lv_area_t *area,
 
 static void lv_port_disp_perf_monitor(struct _lv_disp_drv_t *disp_drv, uint32_t time, uint32_t px)
 {
-    rt_kprintf("Elapsed: %dms, Pixel: %d, Bytes:%d\n", time, px, px * sizeof(lv_color_t));
+    RT_UNUSED(disp_drv);
+    rt_kprintf("Elapsed: %ums, Pixel: %u, Bytes:%u\n", time, px, (uint32_t)(px * sizeof(lv_color_t)));
 }
 
-RT_WEAK void lv_port_disp_init(void)
+rt_weak void lv_port_disp_init(void)
 {
     /* A static or global variable to store the buffers */
     static lv_disp_draw_buf_t disp_buf;
@@ -171,28 +176,29 @@ RT_WEAK void lv_port_disp_init(void)
 #if defined(NU_PKG_LVGL_RENDERING_FULL_REFRESH) && (NU_PKG_LVGL_RENDERING_FULL_REFRESH == 1)
     disp_drv.full_refresh = 1;
     disp_drv.flush_cb = lv_port_disp_full_refresh;
-    buf1 = (void *)((uint32_t)info.framebuffer & (~UNCACHEABLE));
-    buf2 = (void *)((uint32_t)buf1 + u32FBSize);
-    buf3_next = (void *)((uint32_t)buf2 + u32FBSize);
+    buf1 = (void *)((uintptr_t)info.framebuffer & ~((uintptr_t)UNCACHEABLE));
+    buf2 = (void *)((uintptr_t)buf1 + u32FBSize);
+    buf3_next = (void *)((uintptr_t)buf2 + u32FBSize);
 
-    LOG_I("LVGL: Triple screen-sized buffers(full_refresh) - buf1@%08x, buf2@%08x, buf3_next@%08x", buf1, buf2, buf3_next);
+    LOG_I("LVGL: Triple screen-sized buffers(full_refresh) - buf1@%p, buf2@%p, buf3_next@%p", buf1, buf2, buf3_next);
 #else
+    RT_UNUSED(lv_port_disp_full_refresh);
     disp_drv.full_refresh = 0;
     disp_drv.flush_cb = lv_port_disp_partial;
-    buf1 = (void *)(((uint32_t)info.framebuffer & (~UNCACHEABLE)) + u32FBSize);
-    buf2 = (void *)((uint32_t)buf1 + u32FBSize);
+    buf1 = (void *)(((uintptr_t)info.framebuffer & ~((uintptr_t)UNCACHEABLE)) + u32FBSize);
+    buf2 = (void *)((uintptr_t)buf1 + u32FBSize);
 
-    LOG_I("LVGL: Two screen-sized buffers - buf1@%08x, buf2@%08x", buf1, buf2);
+    LOG_I("LVGL: Two screen-sized buffers - buf1@%p, buf2@%p", buf1, buf2);
 #endif
+
+    RT_UNUSED(lv_port_disp_perf_monitor);
+    RT_UNUSED(lv_port_disp_partial);
 
     /* Initialize `disp_buf` with the buffer(s). */
     lv_disp_draw_buf_init(&disp_buf, buf1, buf2, info.width * info.height);
 
     /* Set a display buffer */
     disp_drv.draw_buf = &disp_buf;
-
-    /* Write the internal buffer (draw_buf) to the display */
-    disp_drv.flush_cb = lv_port_disp_partial;
 
     /* Register user_data */
     disp_drv.user_data = lcd_device;
@@ -215,7 +221,7 @@ RT_WEAK void lv_port_disp_init(void)
 
 static void lv_port_disp_full_refresh(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 {
-    rt_hw_cpu_dcache_clean(px_map, lv_area_get_size(area) * (LV_COLOR_DEPTH / 8));
+    rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, px_map, (int)(lv_area_get_size(area) * (LV_COLOR_DEPTH / 8)));
 
     /* Use PANDISPLAY without H/W copying */
     rt_device_control((rt_device_t)lv_display_get_user_data(disp), RTGRAPHIC_CTRL_PAN_DISPLAY, px_map);
@@ -279,7 +285,7 @@ static void lv_port_disp_partial(lv_display_t *disp, const lv_area_t *area, uint
     lv_display_flush_ready(disp);
 }
 
-RT_WEAK void lv_port_disp_init(void)
+rt_weak void lv_port_disp_init(void)
 {
     rt_err_t result;
     static rt_device_t lcd_device = 0;
@@ -307,27 +313,28 @@ RT_WEAK void lv_port_disp_init(void)
               info.bits_per_pixel == 24 || info.bits_per_pixel == 32);
 
     u32FBSize = info.height * info.width * (info.bits_per_pixel / 8);
-    buf1 = (void *)((uint32_t)info.framebuffer & (~UNCACHEABLE));
-    buf2 = (void *)((uint32_t)buf1 + u32FBSize);
+    buf1 = (void *)((uintptr_t)info.framebuffer & ~((uintptr_t)UNCACHEABLE));
+    buf2 = (void *)((uintptr_t)buf1 + u32FBSize);
 
     /*Create display instance*/
     disp = lv_display_create(info.width, info.height);
     RT_ASSERT(disp != NULL);
 
 #if defined(NU_PKG_LVGL_RENDERING_FULL_REFRESH) && (NU_PKG_LVGL_RENDERING_FULL_REFRESH == 1)
-    lv_color_format_t cf = lv_display_get_color_format(disp);
-
+    RT_UNUSED(lv_port_disp_partial);
+    RT_UNUSED(buf3_next);
     lv_display_set_flush_cb(disp, lv_port_disp_full_refresh);                         /*Set a flush callback to draw to the display*/
     lv_display_set_buffers(disp, buf1, buf2, u32FBSize, LV_DISPLAY_RENDER_MODE_FULL); /*Set an initialized buffer*/
 
-    LOG_I("Use two screen-size buffer, buf1: 0x%08x, buf2: 0x%08x: 0x%08x", buf1, buf2);
+    LOG_I("Use two screen-size buffer, buf1: %p, buf2: %p", buf1, buf2);
 #else
-    buf3_next = (void *)(buf2 + u32FBSize);
+    RT_UNUSED(lv_port_disp_full_refresh);
+    buf3_next = (void *)((uintptr_t)buf2 + u32FBSize);
 
     lv_display_set_flush_cb(disp, lv_port_disp_partial);                                      /*Set a flush callback to draw to the display*/
     lv_display_set_buffers(disp, buf2, buf3_next, u32FBSize, LV_DISPLAY_RENDER_MODE_PARTIAL); /*Set an initialized buffer*/
 
-    LOG_I("Use two screen-size shadow buffer, 0x%08x, 0x%08x.", buf2, buf3_next);
+    LOG_I("Use two screen-size shadow buffer, %p, %p.", buf2, buf3_next);
 #endif
 
     /*Set user-data*/

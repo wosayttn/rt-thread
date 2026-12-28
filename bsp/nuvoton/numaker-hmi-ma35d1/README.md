@@ -1,216 +1,110 @@
-# **NuMaker-HMI-MA35D1**
+# NuMaker-HMI-MA35D1
 
-## **Introduction**
+## 1. Introduction
 
-The NuMaker-HMI-MA35D1 is an evaluation board for Nuvoton NuMicro MA35D1 series microprocessors, and consists of three parts: a NuMaker-SOM-MA35D16A81 SOM board, a NuMaker-BASE-MA35D1B1 base board and a 7 inch TFT-LCD daughter board. The SOM board integrates core components to simplify the system design, based on MA35D16A887C (BGA312 package, and stacking a 256 MB DDR), PMIC power solution, a 16 GB eMMC Flash, and two Gigabit Ethernet PHY. The NuMaker-HMI-MA35D1-S1 has rich peripherals such as 2 sets of Gigabit Ethernet, USB2.0 high-speed host and device, 2 sets of CAN FD, and SPI, I2C, UART, RS-485 serial communication ports for users to facilitate the evaluation in HMI and industrial control, home appliances, 2-wheel cluster, medical device, new energy applications, ML (Machine Learning) or your creative applications.
+The NuMaker-HMI-MA35D1 is an evaluation kit for the Nuvoton NuMicro MA35D1 heterogeneous multi-core microprocessor series, consisting of a **NuMaker-SOM-MA35D16A81** SOM board, a **NuMaker-BASE-MA35D1B1** base board, and a 7-inch TFT-LCD daughter board. Powered by dual 64-bit Arm Cortex-A35 cores (up to 800 MHz, AArch64 SMP) and one 180 MHz Arm Cortex-M4 RTP core with 256 MB stacked DDR3L SDRAM, the kit integrates dual Gigabit Ethernet (RGMII), dual High-Speed USB 2.0, 16 GB eMMC, 512 MB Quad SPI-NAND, 1 GB Raw NAND, microSD/SD slot, dual CAN FD, NAU8822 audio codec, dual CCAP camera interfaces, and RGB888 display output.
 
-The NuMicro MA35D1 series is a heterogeneous multi-core microprocessor targeted to high-end edge IIoT gateway. It is based on dual 64-bit Arm Cortex-A35 cores, and one 180 MHz Arm Cortex-M4 core. Based on the high-performance cores, the MA35D1 series facilities the tiny AI/ML for edge computing. The MA35D1 supports 16-bit DDR2 and DDR3/DDR3L SDRAM. For an easy system design and manufacture, the MA35D1 series also offers LQFP and BGA packages stacked with the DDR2/DDR3L SDRAM and density up to 512 MB, which significantly reduces PCB layer, size and electromagnetic interference (EMI).
+![NuMaker-HMI-MA35D1](./figures/NuMaker-HMI-MA35D1.png)
 
-<p align="center">
-<img src="./figures/NuMaker-HMI-MA35D1.png" alt="fishy" class="bg-primary">
-</p>
+| NuMaker-BASE-MA35D1B1 | NuMaker-SOM-MA35D16A81 | 7-inch LCD Panel |
+| --------------------- | ---------------------- | ---------------- |
+| ![NuMaker-BASE-MA35D1B1](./figures/NuMaker-BASE-MA35D1B1.png) | ![NuMaker-SOM-MA35D16A81](./figures/NuMaker-SOM-MA35D16A81.png) | ![LCD-Panel](./figures/LCD-Panel.png) |
 
-|NuMaker-BASE-MA35D1B1|NuMaker-SOM-MA35D16A81|7-inch LCD Panel|
-|--|--|--|
-|<p align="center"><img src="./figures/NuMaker-BASE-MA35D1B1.png" alt="fishy" class="bg-primary" width="80%"></p>|<p align="center"><img src="./figures/NuMaker-SOM-MA35D16A81.png" alt="fishy" class="bg-primary" width="80%"></p>|<p align="center"><img src="./figures/LCD-Panel.png" alt="fishy" class="bg-primary" width="60%"></p>|
+### 1.1 Hardware Specifications
 
-## **NuMaker-SOM-MA35D16A81 Features**
+| Item | Specification |
+| ---- | ------------- |
+| MCU | MA35D16A887C (Dual 64-bit Arm Cortex-A35 AArch64 + 180 MHz Cortex-M4 RTP, BGA312 MCP) |
+| Operating Frequency | Up to 800 MHz (Cortex-A35) / 180 MHz (Cortex-M4 RTP) |
+| On-chip Flash | External 16 GB eMMC (SDH1), 512 MB Quad SPI-NAND (QSPI0), 1 GB Raw NAND (NFI) |
+| On-chip SRAM | 384 KB internal SRAM + 256 MB stacked DDR3L SDRAM |
+| Ethernet | Dual 10/100/1000 Mbps Gigabit Ethernet (RGMII0 & RGMII1) |
+| Interfaces | 2x RJ45 GbE, 2x USB 2.0 HS (Host/Device + Host), SD2.0 slot, 2x CAN FD, 2x RS232, 2x RS485, 7-inch RGB LCD + Touch, 2x CCAP, Audio Jack, EBI |
 
-<ul>
-<li>Target Chip</li>
-  <ul>
-    <li>MA35D16A887C (BGA 312-Ball) MCP package with DDR3L (256 MB), which can run up to 800 MHz</li>
-  </ul>
-<li> Power </li>
-    <ul>
-    <li>DC 5V input through the high speed connector**</li>
-    <li>PMIC DA9062-3A</li>
-      <ul>
-      <li>Four DC/DC</li>
-        To supply 1.2V Core power, 1.2V CPU power, 1.35V DDR3L Memory power and 3.3V I/O power
-      <li>Four LDO</li>
-        To supply 3.0V RTC power, 1.8V I/O power, 2.5V PLL power and 3.3V/1.8V eMMC NAND Flash power
-      </ul>
-    <li>Battery input header</li>
-</ul>
-<li>Memory Devices</li>
-  <ul>
-  <li>An on-board eMMC NAND Flash memory device (16 GB)</li>
-  </ul>
-<li>Two Gigabit Ethernet (RGMII) PHY devices</li>
-<li>Two 120-pin high speed connectors to connect with BASE board</li>
-<li>One PMIC reset key button</li>
-</ul>
+### 1.2 On-board Devices
 
-## **NuMaker-BASE-MA35D1B1 Features**
+| Device | Description | Status |
+| ------ | ----------- | ------ |
+| DDR3L SDRAM | 256 MB stacked MCP memory (`0x80000000`) | Supported |
+| Console UART | `UART0` (`PE.14`/`PE.15`) via on-board USB VCOM (`CON21`) | Supported |
+| User LEDs | `PJ.14` (`LED_0`), `PJ.15` (`LED_1`) | Supported |
+| Gigabit Ethernet | Dual RGMII (`GMAC0` `e0`, `GMAC1` `e1`, lwIP v2.2.1) | Supported |
+| TFT-LCD Panel | 7-inch RGB888 (`1024x600` WSVGA / `800x480` WVGA over `DISP` + `EPWM1_CH1`) | Supported |
+| Touch Panel | GT911 capacitive touch (`I2C5`) / internal ADC resistive touch | Supported |
+| eMMC & SD Card | 16 GB eMMC (`SDH1`) and SD card slot (`SDH0`) | Supported |
+| Quad SPI Flash | 512 MB SPI-NAND (`QSPI0`, `NU_PKG_USING_SPINAND`) / QSPI NOR (`SFUD`/`FAL`) | Supported |
+| Raw NAND Flash | 1 GB Raw NAND (`NFI` hardware BCH ECC) | Supported |
+| Audio Codec | NAU8822 (`I2S0` + `I2C2`, mic in & headphone/speaker out) | Supported |
+| USB 2.0 HS | CherryUSB EHCI Host (`HSUSBH0`/`HSUSBH1`) & DWC2 HS Device (`HSUSBD`) | Supported |
+| Buzzer | PWM piezo buzzer (`EPWM1_CH5`) | Supported |
+| Camera Capture | Dual CMOS sensor ports (`CCAP0` + `I2C3`, `CCAP1` + `I2C4`) | Supported |
+| CAN FD | Dual CAN FD transceivers (`CANFD1`, `CANFD3`) | Supported |
+| RTP Sub-System | Cortex-M4 companion core (`BSP_USING_RTP`, `WHC`, `HWSEM`) | Supported |
+| PMIC | Dialog DA9062 (`I2C0`) | Supported |
 
-<ul>
-  <li>Power</li>
-  <ul>
-    <li>5V/2A Power Jack and Slide Switch</li>
-  </ul>
-  <li>Debug/Trace</li>
-  <ul>
-    <li> UART0 debug port: USB Virtual COM (VCOM) port </li>
-    <li> Debug/Trace ports: SWJ (JTAG+SWD), ETM and SWD connectors </li>
-  </ul>
-  <li>Memory Devices</li>
-  <ul>
-    <li>An on-board Quad SPI NAND Flash device (512 MB)</li>
-    <li>An on-board NAND Flash device (1 GB)</li>
-    <li>Standard-SD (SD2.0) memory card slot</li>
-  </ul>
+## 2. Supported Toolchains
 
-  <li>One power-on setting DIP-Switch for evaluation booting source selection</li>
+| Toolchain | Version | Linker Script |
+| --------- | ------- | ------------- |
+| AArch64 Bare-Metal GCC | Arm GNU Toolchain `aarch64-none-elf-gcc` 10.3-2021.07+ (RT-Thread Env v2.1+) | `linking_scripts/link.ld` |
 
-  <li>Two 120-pin high speed connectors to connect with SOM board</li>
-  <li>Two sets of Gigabit Ethernet ports: Two Gigabit Ethernet transformer devices and two RJ45 port connectors</li>
-  <li>Two sets of high speed USB ports: One Host/Device port and one Host port</li>
-  <li>Two camera capture (CMOS sensor) header connectors</li>
-  <li>One LCM connector to connect with 7-inch 1024x600 LCD daughter board</li>
-  <li>One audio codec with microphone input and speaker output</li>
-  <li>One SIM card slot</li>
-  <li>One External Bus Interface (EBI) header connector</li>
-  <li>Two sets of UART transceivers and DB9 connectors</li>
-  <li>Two sets of RS485 transceivers and header connectors</li>
-  <li>Two sets of CAN FD transceivers and header connectors</li>
-  <li>One 8-channel ADC header connector</li>
-  <li>MEMS Microphone</li>
-  <li>MEMS G-Sensor</li>
-  <li>Three user key buttons</li>
-  <li>Two user LEDs</li>
-  <li>One set of buzzer pads</li>
-</ul>
+Note: This BSP executes natively in **64-bit AArch64** state (EL3/EL2 entry dropping cleanly to Secure EL1h with SMP CPU0 + CPU1 enabled). Set `RTT_EXEC_PATH` if `aarch64-none-elf-gcc` is installed in a custom location.
 
-## **Supported compiler**
+## 3. Build Instructions
 
-Support GCC compiler. More information of these compiler version as following:
+The default `.config` provides a minimal AArch64 SMP baseline (`UART0`, `PDMA0`/`PDMA1`, `GPIO`, `PIN`, `MSH`, `RT_ALIGN_SIZE=64`). For the full showcase configuration (Dual GMAC lwIP v2.2.1, ROMFS `/`, SD/eMMC, SPI-NAND, Raw NAND, TFT-LCD + GT911 Touch, NAU8822 Audio, DA9062 PMIC, CherryUSB Host/Device, CAN FD, RTC, Timer, WDT, EADC, Crypto), copy `demo.config` to `.config` and regenerate `rtconfig.h` with `scons --pyconfig-silent`.
 
-| Compiler | Tested version |
-| -- | -- |
-| GCC | Arm Embedded Toolchain 10.3-2021.10 (Env 1.3.5 embedded version)|
+Ensure `packages/nuvoton-series-latest` links to the unified `nuvoton-series` SDK repository (do **not** run `pkgs --update`), then build with RT-Thread Env:
 
-## **Build RT-Thread**
-You can build rt-thread.bin for NuMaker-HMI-MA35D1 board. Steps as following. Notice, the building will include **ma35-rtp/rtthread.bin** file into **numaker-hmi-ma35d1/rtthread.bin** for heterogeneous multi-core demonstration.
-
-```bash
-# cd rt-thread/bsp/nuvoton/numaker-hmi-ma35d1
-# menuconfig --generate
-# scons -c
-# pkgs --update
-Cloning into '<Path-to-rt-thread>\bsp\bsp\nuvoton\numaker-hmi-ma35d1\packages\LVGL-latest'...
-remote: Enumerating objects: 67821, done.
-remote: Counting objects: 100% (1085/1085), done.
-remote: Compressing objects: 100% (608/608), done.
-remote: Total 67821 (delta 512), reused 964 (delta 476), pack-reused 66736
-Receiving objects: 100% (67821/67821), 109.32 MiB | 572.00 KiB/s, done.
-Resolving deltas: 100% (52349/52349), done.
-Updating files: 100% (1248/1248), done.
-==============================>  LVGL latest is downloaded successfully.
-...
-==============================>  OPTPARSE latest is downloaded successfully.
-==============================>  wavplayer update done
-==============================>  ramdisk update done
-==============================>  optparse update done
-Operation completed successfully.
-
-# scons -j 16
-…
-…
-LINK rtthread.elf
-arm-none-eabi-objcopy -O binary rtthread.elf rtthread.bin
-arm-none-eabi-size rtthread.elf
-   text    data     bss     dec     hex filename
-1208928   14828 15507944        16731700         ff4e34 rtthread.elf
-scons: done building targets.
-
-<Path-to-rt-thread>\bsp\nuvoton\numaker-hmi-ma35d1\rtthread.bin
+```bat
+call C:\D\RTT\env-windows\tools\bin\env-init.bat
+scons -j16
 ```
 
-## **Program firmware using NuWriter**
+To build the full showcase configuration:
 
-To switch SW4 dip-switch on NuMaker-BASE-MA35D1B1 to do corresponding  actions as below.
-
-**Power-on Setting**
-L: OFF dip-switch
-H: ON dip-switch
-
-| Memory Storage | **Burn to** settings | **Boot from** settings |
-|--|--|--|
-| **DDR** | <ul><li>Switch 1(PG0) to ON.</li><li>Switch 3(PG2) to ON.</li><li>Switch 4(PG3) to ON.</li><li>Switch Others to OFF.</li></ul> |  |
-| **EMMC**<br>(Select eMMC1 device and 8-bit mode) | <ul><li>Switch 1(PG0) to ON.</li><li>Switch 3(PG2) to ON.</li><li>Switch 4(PG3) to ON.</li><li>Switch 7(PG6) to ON.</li><li>Switch 8(PG7) to ON.</li><li>Switch Others to OFF.</li></ul> | <ul><li>Switch 1(PG0) to ON.</li><li>Switch 3(PG2) to ON.</li><li>Switch 7(PG6) to ON.</li><li>Switch 8(PG7) to ON.</li><li>Switch Others to OFF.</li></ul> |
-| **Raw NAND**<br>(Select Ignore BCH and Page setting) | <ul><li>Switch 1(PG0) to ON.</li><li>Switch 3(PG2) to ON.</li><li>Switch 4(PG3) to ON.</li><li>Switch Others to OFF.</li></ul> | <ul><li>Switch 1(PG0) to ON.</li><li>Switch 4(PG3) to ON.</li><li>Switch Others to OFF.</li></ul> |
-| **Serial NAND**<br>(Select 4-bit mode) | <ul><li>Switch 1(PG0) to ON.</li><li>Switch 3(PG2) to ON.</li><li>Switch 4(PG3) to ON.</li><li>Switch 7(PG6) to ON.</li><li>Switch Others to OFF.</li></ul> | <ul><li>Switch 1(PG0) to ON.</li><li>Switch 7(PG6) to ON.</li><li>Switch Others to OFF.</li></ul>
-
-### **Download to DDR and Run**
-
-You can run windows batch script to download rtthread.bin into memory, then run it. The path of batch script as below.
-
-```bash
-<path-to-rtthread>\bsp\nuvoton\numaker-hmi-ma35d1\nuwriter_scripts\nuwriter_ddr_download_and_run.bat
+```bat
+copy /Y demo.config .config
+scons --pyconfig-silent
+scons -j16
 ```
 
-<p align="center">
-<img src="./figures/ddr.gif">
-</p>
+After building, `rtthread.elf` and `rtthread.bin` (load/entry address `0x80400000`) are generated in the BSP root directory.
 
-### **Burn to EMMC**
+## 4. Flashing & Serial Console
 
-You can run windows batch script to download rtthread.bin into emmc flash, then run it. The path of batch script as below.
+Set the **SW4** power-on boot DIP switch on `NuMaker-BASE-MA35D1B1` (`ON` = High, `OFF` = Low):
 
-```bash
-<path-to-rtthread>\bsp\nuvoton\numaker-hmi-ma35d1\nuwriter_scripts\nuwriter_sd_programming.bat
-```
+| Mode / Storage | **USB Boot / Burn** (`SW4`) | **Boot From Storage** (`SW4`) |
+| -------------- | --------------------------- | ----------------------------- |
+| **DDR Download & Run** | `SW4.1 (PG0)=ON`, `SW4.3 (PG2)=ON`, `SW4.4 (PG3)=ON`, others `OFF` | N/A (executes directly at `0x80400000`) |
+| **eMMC (`SDH1`)** | `SW4.1=ON`, `SW4.3=ON`, `SW4.4=ON`, `SW4.7=ON`, `SW4.8=ON`, others `OFF` | `SW4.1=ON`, `SW4.3=ON`, `SW4.7=ON`, `SW4.8=ON`, others `OFF` |
+| **SPI-NAND (`QSPI0`)** | `SW4.1=ON`, `SW4.3=ON`, `SW4.4=ON`, `SW4.7=ON`, others `OFF` | `SW4.1=ON`, `SW4.7=ON`, others `OFF` |
+| **Raw NAND (`NFI`)** | `SW4.1=ON`, `SW4.3=ON`, `SW4.4=ON`, others `OFF` | `SW4.1=ON`, `SW4.4=ON`, others `OFF` |
 
-<p align="center">
-<img src="./figures/emmc.gif">
-</p>
+1. **DDR Download & Run (`0x80400000`)**:
+   - Connect USB0 (`CON13`) for NuWriter USB Boot (`0416:5963`) and USB VCOM (`CON21`) to the host PC.
+   - Double-click (or run) `download_pynuwriter.bat` once, or directly run the one-click DDR script (which auto-downloads `PyNuWriter` on first run):
+     ```bat
+     nuwriter_scripts\download_pynuwriter.bat
+     nuwriter_scripts\nuwriter_ddr_download_and_run.bat
+     ```
+   ![DDR Download](./figures/ddr.gif)
+2. **Flash Programming (eMMC / SD / SPI-NAND / Raw NAND)**:
+   - Program onboard eMMC: `nuwriter_scripts\nuwriter_emmc_programming.bat`
+   - Program microSD card: `nuwriter_scripts\nuwriter_sd_programming.bat`
+   - Program SPI-NAND: `nuwriter_scripts\nuwriter_spinand_programming.bat`
+   - Program Raw NAND: `nuwriter_scripts\nuwriter_nand_programming.bat`
+   - Switch `SW4` to the target **Boot From Storage** setting above and press Reset.
+   - (For Nuvoton Cortex-M boards or RTP M4 sub-processor debug via Nu-Link, see [NuMicro ICP Programming Tool](https://www.nuvoton.com/resource-download.jsp?tp_GUID=UG1320200721113745).)
+3. **Serial Console**:
+   - Open the Nuvoton Virtual COM Port (`CON21`, `UART0`) at **115200 8-N-1** to access the RT-Thread `msh />` shell.
+   ![Serial Setting](./figures/SerialSetting.png)
 
-### **Burn to Serial NAND**
+## 5. Resources
 
-You can run windows batch script to download rtthread.bin into SPI-NAND flash, then run it. The path of batch script as below.
-
-```bash
-<path-to-rtthread>\bsp\nuvoton\numaker-hmi-ma35d1\nuwriter_scripts\nuwriter_spinand_programming.bat
-```
-
-<p align="center">
-<img src="./figures/spinand.gif">
-</p>
-
-### **Burn to Raw NAND**
-
-You can run windows batch script to download rtthread.bin into Raw NAND flash, then run it. The path of batch script as below.
-
-```bash
-<path-to-rtthread>\bsp\nuvoton\numaker-hmi-ma35d1\nuwriter_scripts\nuwriter_nand_programming.bat
-```
-
-<p align="center">
-<img src="./figures/nand.gif">
-</p>
-
-## **Test**
-
-|Connector on board|Wiring|Usage|
-|-|-|-|
-|VCOM(CON21)|Use an USB line| rt-thread@CA35 Console |
-|RS232_16(CON14)|Using an USB to RS232 convert| rt-thread@RTP Console |
-
-You can use Tera Term terminate emulator (or other software) to type commands of RTT. All parameters of serial communication are shown in below image. Here, you can find out the corresponding port number of Nuvoton Virtual Com Port in window device manager.
-
-<p align="center">
-<img src="./figures/SerialSetting.png" alt="fishy" class="bg-primary" width="40%">
-</p>
-<br>
-
-## **Purchase**
-
-* [Nuvoton Direct](https://direct.nuvoton.com/en/numaker-hmi-ma35d1-s1)
-
-## **Resources**
-
-* [Download Board Schematics](https://www.nuvoton.com/resource-download.jsp?tp_GUID=HL102022102107140870)
-* [Download User Manual](https://www.nuvoton.com/resource-download.jsp?tp_GUID=UG132022101900252882)
-* [Download Datasheet](https://www.nuvoton.com/resource-download.jsp?tp_GUID=DA00-MA35D16)
-* [Download NuWriter](https://github.com/OpenNuvoton/MA35D1_NuWriter)
+- [NuMaker-HMI-MA35D1 User Manual & Quick Start Guide](https://www.nuvoton.com/resource-download.jsp?tp_GUID=UG132022101900252882)
+- [NuMaker-HMI-MA35D1 Schematic, PCB & Gerber File](https://www.nuvoton.com/resource-download.jsp?tp_GUID=HL102022102107140870)
+- [NuMicro MA35D1 Series Datasheet](https://www.nuvoton.com/resource-download.jsp?tp_GUID=DA00-MA35D16)
+- [PyNuWriter Programming Tool](https://github.com/wosayttn/PyNuWriter)
+- [Buy NuMaker-HMI-MA35D1 on Nuvoton Direct](https://direct.nuvoton.com/en/numaker-hmi-ma35d1-s1)

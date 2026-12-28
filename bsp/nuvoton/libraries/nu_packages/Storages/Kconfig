@@ -16,7 +16,60 @@ menu "Storages"
     config NU_PKG_USING_RAWNAND
         bool "Raw NAND flash."
         select RT_USING_MTD_NAND
-        default y if BSP_USING_FMINAND
+        default y if BSP_USING_FMINAND || BSP_USING_NFI
         default n
+
+    menuconfig NU_PKG_USING_DHARA
+        bool "Dhara NAND Flash Translation Layer (NFTL for FatFs)."
+        select RT_USING_MTD_NAND
+        select RT_USING_DFS_ELMFAT if RT_USING_DFS
+        depends on !PKG_USING_DFS_YAFFS
+        default n
+        help
+            Enable Dhara NFTL block-device translation over Nuvoton RAWNAND
+            (rawnd*) and SPINAND (nand*) MTD NAND partitions for DFS FatFs.
+
+    if NU_PKG_USING_DHARA
+
+        config PKG_USING_DHARA
+            bool
+            default y
+
+        config PKG_DHARA_USING_MTD_NAND
+            bool
+            default y
+
+        config PKG_DHARA_SECTOR_SIZE
+            int "Logical sector size presented to DFS/FatFs (bytes)"
+            default 512
+            help
+                Must be a power of two dividing the NAND page size (512, 1024,
+                2048, or 4096) and <= RT_DFS_ELM_MAX_SECTOR_SIZE.
+
+        config PKG_DHARA_GC_RATIO
+            int "Default garbage-collection ratio"
+            default 4
+            range 1 255
+
+        config PKG_DHARA_BAD_BLOCK_ALLOWANCE_PERCENT
+            int "Bad-block reserve allowance (percent)"
+            default 5
+            range 0 50
+
+        config PKG_DHARA_SYNC_ON_WRITE
+            bool "Sync Dhara journal after every block write"
+            default n
+
+        config NU_PKG_DHARA_AUTO_MOUNT
+            bool "Auto-register Dhara block devices and mount FatFs at boot"
+            depends on RT_USING_DFS_ELMFAT
+            default y
+
+        config PKG_DHARA_USING_SAMPLE
+            bool "Enable Dhara MSH management and FatFs test commands"
+            depends on RT_USING_FINSH
+            default y
+
+    endif
 
 endmenu

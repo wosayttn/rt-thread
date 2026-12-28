@@ -36,11 +36,13 @@ menu "Touch"
 
     config NU_PKG_USING_ADC_TOUCH
         bool "ADC touch function"
+        select RT_USING_TOUCH
         default n
 
     if NU_PKG_USING_ADC_TOUCH
         choice
             prompt "Select TPC drivers"
+            default NU_PKG_USING_ADC_TOUCH_HW if BOARD_USING_ADCTOUCH
             default NU_PKG_USING_ADC_TOUCH_SW if BOARD_USING_NUFUN_ADC_TOUCH || BOARD_USING_NUTFT_ADC_TOUCH || BOARD_USING_LCD_ILI9341
 
         config NU_PKG_USING_ADC_TOUCH_HW

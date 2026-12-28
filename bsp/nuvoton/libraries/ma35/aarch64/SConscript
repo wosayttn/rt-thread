@@ -1,0 +1,13 @@
+from building import *
+
+Import('rtconfig')
+
+cwd = GetCurrentDir()
+src = []
+
+if GetDepend('USE_MA35_AARCH64'):
+    src += Glob('*.c') + Glob('*.S')
+
+group = DefineGroup('MA35-AArch64', src, depend = ['USE_MA35_AARCH64'], CPPPATH = [cwd])
+
+Return('group')

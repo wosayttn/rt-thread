@@ -4,118 +4,232 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <rtconfig.h>
+
+#if defined(NU_PKG_USING_DISPLIB)
+
 #include "displib_helper.h"
 
-#define DBG_TAG "displib"
-#define DBG_LVL DBG_INFO
-#include <rtdbg.h>
+#undef LOG_TAG
+#define LOG_TAG                 "disp.conv"
+#define DBG_TAG                 LOG_TAG
+#include "drv_log.h"
 
-static struct rt_i2c_client displib_client = { 0 };
+#define DISPLIB_RST_DELAY_MS    (100U)
 
-rt_err_t displib_i2c_write(rt_uint8_t reg, rt_uint8_t value)
+static void displib_pin_set_rst_cb(void *user_ctx, bool asserted)
 {
-    struct rt_i2c_client *dev = &displib_client;
-    struct rt_i2c_msg msgs;
+    S_DISPLIB_CTX *ctx = (S_DISPLIB_CTX *)user_ctx;
+    rt_ssize_t level;
+
+    if ((ctx == RT_NULL) || (ctx->RstPinIdx < 0))
+    {
+        return;
+    }
+
+    rt_pin_mode(ctx->RstPinIdx, PIN_MODE_OUTPUT);
+    if (asserted)
+    {
+        level = ctx->bRstActLow ? PIN_LOW : PIN_HIGH;
+    }
+    else
+    {
+        level = ctx->bRstActLow ? PIN_HIGH : PIN_LOW;
+    }
+    rt_pin_write(ctx->RstPinIdx, level);
+}
+
+void displib_hw_reset(S_DISPLIB_CTX *psDispCtx)
+{
+    if ((psDispCtx == RT_NULL) || (psDispCtx->RstPinIdx < 0))
+    {
+        return;
+    }
+
+    displib_pin_set_rst_cb(psDispCtx, true);
+    rt_thread_mdelay(DISPLIB_RST_DELAY_MS);
+    displib_pin_set_rst_cb(psDispCtx, false);
+    rt_thread_mdelay(DISPLIB_RST_DELAY_MS);
+}
+
+static void displib_hw_reset_cb(void *user_ctx)
+{
+    displib_hw_reset((S_DISPLIB_CTX *)user_ctx);
+}
+
+rt_err_t displib_set_dev_addr(S_DISPLIB_CTX *psDispCtx, rt_uint16_t u16Addr)
+{
+    if (psDispCtx == RT_NULL)
+    {
+        return -RT_EINVAL;
+    }
+
+    psDispCtx->u16DevAddr = u16Addr;
+    return RT_EOK;
+}
+
+rt_err_t displib_i2c_write_reg(S_DISPLIB_CTX *psDispCtx,
+                               rt_uint16_t u16Addr7Bit,
+                               rt_uint8_t u8Reg,
+                               rt_uint8_t u8Val)
+{
+    struct rt_i2c_msg msg;
     rt_uint8_t buf[2];
 
-    buf[0] = reg;
-    buf[1] = value;
+    if ((psDispCtx == RT_NULL) || (psDispCtx->psI2CBus == RT_NULL))
+    {
+        return -RT_EINVAL;
+    }
 
-    msgs.addr = dev->client_addr;
-    msgs.flags = RT_I2C_WR;
-    msgs.buf = buf;
-    msgs.len = sizeof(buf);
+    buf[0] = u8Reg;
+    buf[1] = u8Val;
 
-    if (rt_i2c_transfer(dev->bus, &msgs, 1) == 1)
+    msg.addr  = u16Addr7Bit;
+    msg.flags = RT_I2C_WR;
+    msg.buf   = buf;
+    msg.len   = sizeof(buf);
+
+    if (rt_i2c_transfer(psDispCtx->psI2CBus, &msg, 1) == 1)
     {
         return RT_EOK;
     }
 
-    return -RT_ERROR;
+    return -RT_EIO;
 }
 
-rt_uint8_t displib_i2c_read(rt_uint8_t reg)
+rt_err_t displib_i2c_read_reg(S_DISPLIB_CTX *psDispCtx,
+                              rt_uint16_t u16Addr7Bit,
+                              rt_uint8_t u8Reg,
+                              rt_uint8_t *pu8Val)
 {
-    struct rt_i2c_client *dev = &displib_client;
     struct rt_i2c_msg msgs[2];
-    rt_uint8_t data;
+    rt_uint8_t reg_addr = u8Reg;
+    rt_uint8_t data     = 0xFFU;
 
-    msgs[0].addr = dev->client_addr;
+    if ((psDispCtx == RT_NULL) || (psDispCtx->psI2CBus == RT_NULL) || (pu8Val == RT_NULL))
+    {
+        return -RT_EINVAL;
+    }
+
+    msgs[0].addr  = u16Addr7Bit;
     msgs[0].flags = RT_I2C_WR;
-    msgs[0].buf = &reg;
-    msgs[0].len = 1;
+    msgs[0].buf   = &reg_addr;
+    msgs[0].len   = 1U;
 
-    msgs[1].addr = dev->client_addr;
+    msgs[1].addr  = u16Addr7Bit;
     msgs[1].flags = RT_I2C_RD;
-    msgs[1].buf = &data;
-    msgs[1].len = 1;
+    msgs[1].buf   = &data;
+    msgs[1].len   = 1U;
 
-    if ((rt_i2c_transfer(dev->bus, &msgs[0], 1) == 1) &&
-        (rt_i2c_transfer(dev->bus, &msgs[1], 1) == 1))
+    /* Prefer single 2-message repeated-start read, with split-transfer fallback */
+    if (rt_i2c_transfer(psDispCtx->psI2CBus, msgs, 2) == 2)
     {
-        return data;
+        *pu8Val = data;
+        return RT_EOK;
     }
 
-    return 0xff;
+    if ((rt_i2c_transfer(psDispCtx->psI2CBus, &msgs[0], 1) == 1) &&
+        (rt_i2c_transfer(psDispCtx->psI2CBus, &msgs[1], 1) == 1))
+    {
+        *pu8Val = data;
+        return RT_EOK;
+    }
+
+    return -RT_EIO;
 }
 
-rt_err_t displib_set_dev_addr(rt_uint16_t u16Addr)
+static int displib_conv_i2c_write_cb(void *user_ctx, uint16_t addr_7bit, uint8_t reg, uint8_t val)
 {
-    displib_client.client_addr = u16Addr;
+    rt_err_t ret = displib_i2c_write_reg((S_DISPLIB_CTX *)user_ctx, addr_7bit, reg, val);
+    return (ret == RT_EOK) ? 0 : -1;
+}
 
+static int displib_conv_i2c_read_cb(void *user_ctx, uint16_t addr_7bit, uint8_t reg, uint8_t *val)
+{
+    rt_err_t ret = displib_i2c_read_reg((S_DISPLIB_CTX *)user_ctx, addr_7bit, reg, val);
+    return (ret == RT_EOK) ? 0 : -1;
+}
+
+static void displib_conv_delay_ms_cb(void *user_ctx, uint32_t ms)
+{
+    RT_UNUSED(user_ctx);
+    rt_thread_mdelay((rt_int32_t)ms);
+}
+
+static void displib_conv_log_puts_cb(void *user_ctx, int level, const char *tag, const char *msg)
+{
+    RT_UNUSED(user_ctx);
+
+    if (msg == RT_NULL)
+    {
+        return;
+    }
+
+    switch ((disp_conv_log_level_t)level)
+    {
+    case DISP_CONV_LOG_ERROR:
+        LOG_E("[%s] %s", (tag != RT_NULL) ? tag : "conv", msg);
+        break;
+
+    case DISP_CONV_LOG_WARN:
+        LOG_W("[%s] %s", (tag != RT_NULL) ? tag : "conv", msg);
+        break;
+
+    case DISP_CONV_LOG_INFO:
+        LOG_I("[%s] %s", (tag != RT_NULL) ? tag : "conv", msg);
+        break;
+
+    case DISP_CONV_LOG_DEBUG:
+    default:
+        LOG_D("[%s] %s", (tag != RT_NULL) ? tag : "conv", msg);
+        break;
+    }
+}
+
+static const disp_conv_ops_t s_displib_conv_ops =
+{
+    .i2c_write   = displib_conv_i2c_write_cb,
+    .i2c_read    = displib_conv_i2c_read_cb,
+    .hw_reset    = displib_hw_reset_cb,
+    .pin_set_rst = displib_pin_set_rst_cb,
+    .delay_ms    = displib_conv_delay_ms_cb,
+    .log_puts    = displib_conv_log_puts_cb,
+};
+
+const disp_conv_ops_t *displib_get_conv_ops(void)
+{
+    return &s_displib_conv_ops;
+}
+
+rt_err_t displib_init(S_DISPLIB_CTX *psDispCtx)
+{
+    struct rt_i2c_bus_device *bus;
+
+    if ((psDispCtx == RT_NULL) || (psDispCtx->szI2CBusName == RT_NULL))
+    {
+        return -RT_EINVAL;
+    }
+
+    bus = rt_i2c_bus_device_find(psDispCtx->szI2CBusName);
+    if (bus == RT_NULL)
+    {
+        LOG_E("Cannot find I2C bus device '%s'", psDispCtx->szI2CBusName);
+        return -RT_ENOSYS;
+    }
+
+    psDispCtx->psI2CBus = bus;
     return RT_EOK;
 }
 
-static void displib_rst(rt_base_t rst_pin, rt_bool_t bActLow)
+rt_err_t displib_fini(S_DISPLIB_CTX *psDispCtx)
 {
-    rt_pin_mode(rst_pin, PIN_MODE_OUTPUT);
-
-    rt_pin_write(rst_pin, (bActLow ? PIN_LOW : PIN_HIGH));
-    rt_thread_mdelay(100);
-
-    rt_pin_write(rst_pin, (bActLow ? PIN_HIGH : PIN_LOW));
-    rt_thread_mdelay(100);
-}
-
-rt_err_t displib_fini(const S_DISPLIB_CTX *psDispCtx)
-{
-    RT_ASSERT(psDispCtx != RT_NULL);
-
-    /* Reset RGB Converter */
-    displib_rst(psDispCtx->RstPinIdx, psDispCtx->bRstActLow);
-
-    if (displib_client.bus != RT_NULL)
+    if (psDispCtx == RT_NULL)
     {
-        /* Close I2C bus device */
-        rt_device_close((rt_device_t)displib_client.bus);
-
-        displib_client.bus = RT_NULL;
+        return -RT_EINVAL;
     }
 
+    psDispCtx->psI2CBus = RT_NULL;
     return RT_EOK;
 }
 
-rt_err_t displib_init(const S_DISPLIB_CTX *psDispCtx)
-{
-    RT_ASSERT(psDispCtx != RT_NULL);
-
-    /* Reset RGB Converter */
-    displib_rst(psDispCtx->RstPinIdx, psDispCtx->bRstActLow);
-
-    /* I2C client device binding */
-    displib_client.bus = (struct rt_i2c_bus_device *)rt_device_find(psDispCtx->szI2CBusName);
-    if (displib_client.bus == RT_NULL)
-    {
-        LOG_E("Can't find %s device", psDispCtx->szI2CBusName);
-        return -RT_ERROR;
-    }
-
-    /* Open I2C bus device */
-    if (rt_device_open((rt_device_t)displib_client.bus, RT_DEVICE_FLAG_RDWR) != RT_EOK)
-    {
-        LOG_E("open %s device failed", psDispCtx->szI2CBusName);
-        return -RT_ERROR;
-    }
-
-    return RT_EOK;
-}
+#endif /* defined(NU_PKG_USING_DISPLIB) */

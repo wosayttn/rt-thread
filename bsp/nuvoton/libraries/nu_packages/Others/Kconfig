@@ -27,8 +27,7 @@ menu "Others"
 
     config NU_PKG_USING_NUWRITER
         bool "NuWriter packfile support."
-        depends on USE_MA35_AARCH32 && RT_USING_DFS
-        default y if USE_MA35_AARCH32 && RT_USING_DFS
+        depends on (USE_MA35_AARCH64 || USE_MA35_AARCH32) && RT_USING_DFS
         default n
 
 endmenu

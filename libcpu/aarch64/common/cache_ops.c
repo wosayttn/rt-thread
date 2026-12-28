@@ -50,21 +50,30 @@ void rt_hw_cpu_dcache_clean_and_invalidate(void *addr, rt_size_t size)
 
 void rt_hw_cpu_icache_ops(int ops, void *addr, int size)
 {
-    if (ops == RT_HW_CACHE_INVALIDATE)
+    if (ops & RT_HW_CACHE_INVALIDATE)
     {
-        rt_hw_cpu_icache_invalidate(addr, size);
+        if (size > 0)
+        {
+            rt_hw_cpu_icache_invalidate(addr, (rt_size_t)size);
+        }
     }
 }
 
 void rt_hw_cpu_dcache_ops(int ops, void *addr, int size)
 {
-    if (ops == RT_HW_CACHE_FLUSH)
+    if (ops & RT_HW_CACHE_FLUSH)
     {
-        rt_hw_cpu_dcache_clean(addr, size);
+        if (size > 0)
+        {
+            rt_hw_cpu_dcache_clean(addr, (rt_size_t)size);
+        }
     }
-    else if (ops == RT_HW_CACHE_INVALIDATE)
+    else if (ops & RT_HW_CACHE_INVALIDATE)
     {
-        rt_hw_cpu_dcache_invalidate(addr, size);
+        if (size > 0)
+        {
+            rt_hw_cpu_dcache_invalidate(addr, (rt_size_t)size);
+        }
     }
 }
 

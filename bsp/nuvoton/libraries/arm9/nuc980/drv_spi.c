@@ -467,7 +467,7 @@ static int nu_spi_read(SPI_T *spi_base, uint8_t *recv_addr, uint8_t bytes_per_wo
             *recv_addr = SPI_READ_RX(spi_base);
             break;
         default:
-            LOG_E("Data length is not supported.\n");
+            LOG_E("Data length is not supported.");
             break;
         }
         size = bytes_per_word;
@@ -496,7 +496,7 @@ static int nu_spi_write(SPI_T *spi_base, const uint8_t *send_addr, uint8_t bytes
         SPI_WRITE_TX(spi_base, *((uint8_t *)send_addr));
         break;
     default:
-        LOG_E("Data length is not supported.\n");
+        LOG_E("Data length is not supported.");
         break;
     }
 
@@ -643,7 +643,7 @@ static rt_ssize_t nu_spi_bus_xfer(struct rt_spi_device *device, struct rt_spi_me
 
     if ((bytes_per_word == 0U) || ((message->length % bytes_per_word) != 0))
     {
-        LOG_E("%s: error payload length(%d%%%d != 0).\n", spi_bus->name, message->length, bytes_per_word);
+        LOG_E("%s: error payload length(%d%%%d != 0).", spi_bus->name, message->length, bytes_per_word);
         return 0;
     }
 
@@ -741,7 +741,7 @@ static int rt_hw_spi_init(void)
         {
             if (nu_hw_spi_pdma_allocate(&nu_spi_arr[i]) != RT_EOK)
             {
-                LOG_I("Failed to allocate DMA channels for %s. We will use poll-mode for this bus.\n", nu_spi_arr[i].name);
+                LOG_I("Failed to allocate DMA channels for %s. We will use poll-mode for this bus.", nu_spi_arr[i].name);
             }
         }
 #endif

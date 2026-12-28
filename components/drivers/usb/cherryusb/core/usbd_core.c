@@ -10,6 +10,7 @@
 #define USB_EP0_STATE_SETUP 0
 #define USB_EP0_STATE_IN    1
 #define USB_EP0_STATE_OUT   2
+#define USB_EP0_STATE_EXIT  3
 #endif
 
 #undef USB_DBG_TAG
@@ -69,7 +70,9 @@ USB_NOCACHE_RAM_SECTION struct usbd_core_priv {
 #endif
 #ifdef CONFIG_USBDEV_EP0_THREAD
     usb_osal_mq_t usbd_ep0_mq;
+    usb_osal_sem_t usbd_ep0_exit_sem;
     usb_osal_thread_t usbd_ep0_thread;
+    volatile bool ep0_thread_stopping;
 #endif
     struct usbd_interface *intf[16];
     uint8_t intf_altsetting[16];
@@ -1101,7 +1104,9 @@ void usbd_event_ep0_setup_complete_handler(uint8_t busid, uint8_t *psetup)
     memcpy(setup, psetup, 8);
 
 #ifdef CONFIG_USBDEV_EP0_THREAD
-    usb_osal_mq_send(g_usbd_core[busid].usbd_ep0_mq, USB_EP0_STATE_SETUP);
+    if (!g_usbd_core[busid].ep0_thread_stopping && g_usbd_core[busid].usbd_ep0_mq) {
+        usb_osal_mq_send(g_usbd_core[busid].usbd_ep0_mq, USB_EP0_STATE_SETUP);
+    }
 #else
     __usbd_event_ep0_setup_complete_handler(busid, setup);
 #endif
@@ -1175,7 +1180,9 @@ static void usbd_event_ep0_out_complete_handler(uint8_t busid, uint8_t ep, uint3
 
         if (g_usbd_core[busid].ep0_data_buf_residue == 0) {
 #ifdef CONFIG_USBDEV_EP0_THREAD
-            usb_osal_mq_send(g_usbd_core[busid].usbd_ep0_mq, USB_EP0_STATE_OUT);
+            if (!g_usbd_core[busid].ep0_thread_stopping && g_usbd_core[busid].usbd_ep0_mq) {
+                usb_osal_mq_send(g_usbd_core[busid].usbd_ep0_mq, USB_EP0_STATE_OUT);
+            }
 #else
             /* Received all, send data to handler */
             g_usbd_core[busid].ep0_data_buf = g_usbd_core[busid].req_data;
@@ -1302,9 +1309,13 @@ static void usbdev_ep0_thread(CONFIG_USB_OSAL_THREAD_SET_ARGV)
     int ret;
     uint8_t busid = (uint8_t)CONFIG_USB_OSAL_THREAD_GET_ARGV;
     struct usb_setup_packet *setup = &g_usbd_core[busid].setup;
+    usb_osal_sem_t exit_sem;
 
-    while (1) {
+    while (!g_usbd_core[busid].ep0_thread_stopping) {
         ret = usb_osal_mq_recv(g_usbd_core[busid].usbd_ep0_mq, (uintptr_t *)&event, USB_OSAL_WAITING_FOREVER);
+        if (g_usbd_core[busid].ep0_thread_stopping || (event == USB_EP0_STATE_EXIT)) {
+            break;
+        }
         if (ret < 0) {
             continue;
         }
@@ -1312,12 +1323,17 @@ static void usbdev_ep0_thread(CONFIG_USB_OSAL_THREAD_SET_ARGV)
 
         switch (event) {
             case USB_EP0_STATE_SETUP:
-                __usbd_event_ep0_setup_complete_handler(busid, setup);
+                if (!g_usbd_core[busid].ep0_thread_stopping) {
+                    __usbd_event_ep0_setup_complete_handler(busid, setup);
+                }
                 break;
             case USB_EP0_STATE_IN:
                 // do nothing
                 break;
             case USB_EP0_STATE_OUT:
+                if (g_usbd_core[busid].ep0_thread_stopping) {
+                    break;
+                }
                 /* Received all, send data to handler */
                 g_usbd_core[busid].ep0_data_buf = g_usbd_core[busid].req_data;
                 if (!usbd_setup_request_handler(busid, setup, &g_usbd_core[busid].ep0_data_buf, &g_usbd_core[busid].ep0_data_buf_len)) {
@@ -1335,6 +1351,12 @@ static void usbdev_ep0_thread(CONFIG_USB_OSAL_THREAD_SET_ARGV)
                 break;
         }
     }
+
+    exit_sem = g_usbd_core[busid].usbd_ep0_exit_sem;
+    if (exit_sem != NULL) {
+        usb_osal_sem_give(exit_sem);
+    }
+    usb_osal_thread_delete(NULL);
 }
 #endif
 
@@ -1349,13 +1371,20 @@ int usbd_initialize(uint8_t busid, uintptr_t reg_base, void (*event_handler)(uin
     bus->reg_base = reg_base;
 
 #ifdef CONFIG_USBDEV_EP0_THREAD
-    g_usbd_core[busid].usbd_ep0_mq = usb_osal_mq_create(1);
+    g_usbd_core[busid].ep0_thread_stopping = false;
+    g_usbd_core[busid].usbd_ep0_mq = usb_osal_mq_create(4);
     if (g_usbd_core[busid].usbd_ep0_mq == NULL) {
         USB_LOG_ERR("No memory to alloc for g_usbd_core[busid].usbd_ep0_mq\r\n");
         while (1) {
         }
     }
-    g_usbd_core[busid].usbd_ep0_thread = usb_osal_thread_create("usbd_ep0", CONFIG_USBDEV_EP0_STACKSIZE, CONFIG_USBDEV_EP0_PRIO, usbdev_ep0_thread, (void *)(uint32_t)busid);
+    g_usbd_core[busid].usbd_ep0_exit_sem = usb_osal_sem_create(0);
+    if (g_usbd_core[busid].usbd_ep0_exit_sem == NULL) {
+        USB_LOG_ERR("No memory to alloc for g_usbd_core[busid].usbd_ep0_exit_sem\r\n");
+        while (1) {
+        }
+    }
+    g_usbd_core[busid].usbd_ep0_thread = usb_osal_thread_create("usbd_ep0", CONFIG_USBDEV_EP0_STACKSIZE, CONFIG_USBDEV_EP0_PRIO, usbdev_ep0_thread, (void *)(uintptr_t)busid);
     if (g_usbd_core[busid].usbd_ep0_thread == NULL) {
         USB_LOG_ERR("No memory to alloc for g_usbd_core[busid].usbd_ep0_thread\r\n");
         while (1) {
@@ -1374,16 +1403,38 @@ int usbd_deinitialize(uint8_t busid)
 {
     USB_ASSERT_MSG(busid < CONFIG_USBDEV_MAX_BUS, "bus overflow\r\n");
 
-    usb_dc_deinit(busid);
+    g_usbd_core[busid].configuration = 0;
+
 #ifdef CONFIG_USBDEV_EP0_THREAD
+    g_usbd_core[busid].ep0_thread_stopping = true;
+#if defined(__GNUC__) || defined(__clang__)
+    __sync_synchronize();
+#endif
     if (g_usbd_core[busid].usbd_ep0_thread) {
-        usb_osal_thread_delete(g_usbd_core[busid].usbd_ep0_thread);
+        if (g_usbd_core[busid].usbd_ep0_mq) {
+            usb_osal_mq_send(g_usbd_core[busid].usbd_ep0_mq, USB_EP0_STATE_EXIT);
+        }
+        if (g_usbd_core[busid].usbd_ep0_exit_sem) {
+            if (usb_osal_sem_take(g_usbd_core[busid].usbd_ep0_exit_sem, 2000) < 0) {
+                usb_osal_thread_delete(g_usbd_core[busid].usbd_ep0_thread);
+            }
+        } else {
+            usb_osal_thread_delete(g_usbd_core[busid].usbd_ep0_thread);
+        }
+        g_usbd_core[busid].usbd_ep0_thread = NULL;
+    }
+    if (g_usbd_core[busid].usbd_ep0_exit_sem) {
+        usb_osal_sem_delete(g_usbd_core[busid].usbd_ep0_exit_sem);
+        g_usbd_core[busid].usbd_ep0_exit_sem = NULL;
     }
     if (g_usbd_core[busid].usbd_ep0_mq) {
         usb_osal_mq_delete(g_usbd_core[busid].usbd_ep0_mq);
+        g_usbd_core[busid].usbd_ep0_mq = NULL;
     }
 #endif
-    g_usbd_core[busid].event_handler(busid, USBD_EVENT_DEINIT);
+
     usbd_class_event_notify_handler(busid, USBD_EVENT_DEINIT, NULL);
+    g_usbd_core[busid].event_handler(busid, USBD_EVENT_DEINIT);
+    usb_dc_deinit(busid);
     return 0;
 }

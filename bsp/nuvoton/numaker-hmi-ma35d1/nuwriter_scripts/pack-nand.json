@@ -9,7 +9,7 @@
 
         {
           "offset": "0x20000",
-          "file": "ddrimg/enc_ddr3_winbond_256mb.bin",
+          "file": "PyNuWriter/sys_cfg/ma35/MA35D16A887C.bin",
           "type": 0
         },
         {

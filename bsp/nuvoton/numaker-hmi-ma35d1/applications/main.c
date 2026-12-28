@@ -1,38 +1,35 @@
-/**************************************************************************//**
-*
-* @copyright (C) 2019 Nuvoton Technology Corp. All rights reserved.
-*
-* SPDX-License-Identifier: Apache-2.0
-*
-* Change Logs:
-* Date            Author       Notes
-* 2021-6-1        Wayne        First version
-*
-******************************************************************************/
+/*
+ * @copyright (C) 2026 Nuvoton Technology Corp. All rights reserved.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 
 #include <rtthread.h>
 #include <rtdevice.h>
-#include "drv_common.h"
 
 #if defined(RT_USING_PIN)
-#include "drv_gpio.h"
 
-/* defined the LED_0 pin: PJ14 */
-#define LED_0   NU_GET_PININDEX(NU_PJ, 14)
+/* Defined the LED_0 pin: PJ.14 */
+#define LED_0   "PJ.14"
 
 int main(int argc, char **argv)
 {
-    int counter = 10000;
+    rt_base_t led0 = rt_pin_get(LED_0);
 
-    /* set LED_0 pin mode to output */
-    rt_pin_mode(LED_0, PIN_MODE_OUTPUT);
+    RT_UNUSED(argc);
+    RT_UNUSED(argv);
 
-    while (counter--)
+    if (led0 >= 0)
     {
-        rt_pin_write(LED_0, PIN_HIGH);
-        rt_thread_mdelay(100);
-        rt_pin_write(LED_0, PIN_LOW);
-        rt_thread_mdelay(100);
+        rt_pin_mode(led0, PIN_MODE_OUTPUT);
+
+        while (1)
+        {
+            rt_pin_write(led0, PIN_HIGH);
+            rt_thread_mdelay(500);
+            rt_pin_write(led0, PIN_LOW);
+            rt_thread_mdelay(500);
+        }
     }
 
     return 0;
@@ -42,7 +39,14 @@ int main(int argc, char **argv)
 
 int main(int argc, char **argv)
 {
-    rt_kprintf("cpu-%d %d\r\n", rt_hw_cpu_id(), nu_cpu_dcache_line_size());
+    RT_UNUSED(argc);
+    RT_UNUSED(argv);
+
+    while (1)
+    {
+        rt_thread_mdelay(1000);
+    }
+
     return 0;
 }
 

@@ -1,6 +1,12 @@
 # Unified Nuvoton SDK symlink / Windows junction
 libraries/nuvoton-series-latest
 
+# Prebuilt MA35 VDE, GFX, DISPLib & NvtMedia static libraries
+!libraries/ma35/vde/*.a
+!libraries/ma35/gfx/libgfx.a
+!libraries/nu_packages/Displays/DISPLib/libdisp_conv.a
+!libraries/nu_packages/NvtMedia/lib/*.a
+
 # Local UTEST junction & IDE/debugger user files
 */UTEST
 *.uvguix.*

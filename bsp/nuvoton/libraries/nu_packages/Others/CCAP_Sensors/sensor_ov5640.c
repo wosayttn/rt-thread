@@ -376,8 +376,7 @@ static rt_err_t ccap_sensor_set_mode_ov5640(struct rt_i2c_bus_device *i2cdev, vo
 {
     sensor_priv *pdev = (sensor_priv *)pvPriv;
     uint8_t au8TxData[4];
-    int i;
-    sensor_reg_val *psRegVal_Init;
+    uint32_t i;
 
     RT_ASSERT(i2cdev);
     RT_ASSERT(pdev);

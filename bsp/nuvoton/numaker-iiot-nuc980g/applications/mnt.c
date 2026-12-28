@@ -70,6 +70,13 @@ static int yaffs_dev_init(void)
     return (int)nu_spinand_mount_yaffs_partition("nand1", MOUNT_POINT_NAND);
 }
 INIT_APP_EXPORT(yaffs_dev_init);
+#elif defined(NU_PKG_USING_DHARA) && defined(NU_PKG_DHARA_AUTO_MOUNT)
+#include <nu_dhara.h>
+static int dhara_dev_init(void)
+{
+    return nu_dhara_mnt_init();
+}
+INIT_APP_EXPORT(dhara_dev_init);
 #endif
 
 #if defined(RT_USING_DFS_ROMFS) || (defined(RT_USING_FAL) && defined(FAL_USING_SFUD_PORT) && defined(BOARD_USING_QSPI_FLASH))

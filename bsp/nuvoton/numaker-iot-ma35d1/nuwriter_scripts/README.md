@@ -70,11 +70,11 @@ Due to the python execution file size and saving network bandwidth, we just only
 To modify "py -3 nuwriter.py" to "NuWriter_MA35.exe"
 ```
 
-For example, the **nuwriter_ddr_download_and_run.bat** modification is as following:
+For example, the **nuwriter_ddr3_512mb_download_and_run.bat** modification is as following:
 
 ```bash
 :forever_develop
-NuWriter_MA35.exe -a ddrimg\enc_ddr3_winbond_256mb.bin
+NuWriter_MA35.exe -a ddrimg\enc_ddr3_winbond_512mb.bin
 IF %ERRORLEVEL% EQU 0 (
    NuWriter_MA35.exe -o execute -w ddr 0x80400000 ..\rtthread.bin
 )

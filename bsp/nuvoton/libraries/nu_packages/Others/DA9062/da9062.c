@@ -997,7 +997,7 @@ int rt_hw_da9062_init(const char *i2c_dev)
     g_psNuDA9062 = (struct rt_i2c_bus_device *)rt_device_find(i2c_dev);
     if (g_psNuDA9062 == RT_NULL)
     {
-        LOG_E("Can't found I2C bus - %s..!\n", i2c_dev);
+        LOG_E("Can't found I2C bus - %s..!", i2c_dev);
         goto exit_rt_hw_da9062_init;
     }
 

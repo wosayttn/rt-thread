@@ -4,7 +4,7 @@ from building import *
 
 cwd = GetCurrentDir()
 group = []
-if GetDepend('NU_PKG_USING_RAWNAND') or GetDepend('BSP_USING_FMINAND'):
+if GetDepend('NU_PKG_USING_RAWNAND') or GetDepend('BSP_USING_FMINAND') or GetDepend('BSP_USING_NFI'):
     src = Glob('*.c')
     CPPPATH = [cwd]
     group = DefineGroup('nu_pkgs_rawnand', src, depend = [''], CPPPATH = CPPPATH)

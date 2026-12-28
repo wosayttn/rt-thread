@@ -282,9 +282,12 @@ static rt_err_t spinand_mtd_move_page(struct rt_mtd_nand_device *device,
                                       rt_off_t dst_page)
 {
     nu_spinand_bus_t bus = spinand_get_bus(device);
-    rt_uint8_t *page_buf = RT_NULL;
-    rt_uint8_t *oob_buf = RT_NULL;
+    rt_uint8_t oob_stack[SPINAND_MAX_OOB_SIZE];
+    rt_uint8_t *oob_ptr = RT_NULL;
+    rt_uint32_t oob_len = 0U;
+    rt_size_t align = (RT_ALIGN_SIZE >= 64U) ? (rt_size_t)RT_ALIGN_SIZE : 64U;
     rt_err_t ret;
+    rt_err_t hw_ret;
 
     if ((bus == RT_NULL) ||
         !spinand_is_page_in_range(device, src_page) ||
@@ -294,30 +297,50 @@ static rt_err_t spinand_mtd_move_page(struct rt_mtd_nand_device *device,
         return -RT_MTD_EIO;
     }
 
-    page_buf = (rt_uint8_t *)rt_malloc_align(bus->info.page_size, 32U);
-    oob_buf = (rt_uint8_t *)rt_malloc(bus->oob_free);
-    if ((page_buf == RT_NULL) || (oob_buf == RT_NULL))
+    ret = rt_mutex_take(&bus->lock, RT_WAITING_FOREVER);
+    if (ret != RT_EOK)
     {
-        if (page_buf != RT_NULL)
-        {
-            rt_free_align(page_buf);
-        }
-        if (oob_buf != RT_NULL)
-        {
-            rt_free(oob_buf);
-        }
-        return -RT_MTD_ENOMEM;
+        return ret;
     }
 
-    ret = spinand_mtd_read_page(device, src_page, page_buf, bus->info.page_size, oob_buf, bus->oob_free);
-    if ((ret == RT_EOK) || (ret == -RT_MTD_EECC_CORRECT))
+    if (bus->move_buf == RT_NULL)
     {
-        ret = spinand_mtd_write_page(device, dst_page, page_buf, bus->info.page_size, oob_buf, bus->oob_free);
+        bus->move_buf = (rt_uint8_t *)rt_malloc_align(bus->info.page_size, align);
+        if (bus->move_buf == RT_NULL)
+        {
+            rt_mutex_release(&bus->lock);
+            return -RT_MTD_ENOMEM;
+        }
     }
 
-    rt_free_align(page_buf);
-    rt_free(oob_buf);
+    if ((bus->oob_free > 0U) && (bus->oob_free <= SPINAND_MAX_OOB_SIZE))
+    {
+        oob_ptr = oob_stack;
+        oob_len = bus->oob_free;
+    }
 
+    hw_ret = nu_spinand_chip_read_page(bus,
+                                       (rt_uint32_t)src_page,
+                                       bus->move_buf,
+                                       bus->info.page_size,
+                                       oob_ptr,
+                                       oob_len);
+    if ((hw_ret == RT_EOK) || (hw_ret == -RT_MTD_EECC_CORRECT))
+    {
+        hw_ret = nu_spinand_chip_write_page(bus,
+                                            (rt_uint32_t)dst_page,
+                                            bus->move_buf,
+                                            bus->info.page_size,
+                                            oob_ptr,
+                                            oob_len);
+        ret = (hw_ret == RT_EOK) ? RT_EOK : -RT_MTD_EIO;
+    }
+    else
+    {
+        ret = hw_ret;
+    }
+
+    rt_mutex_release(&bus->lock);
     return ret;
 }
 
@@ -759,9 +782,13 @@ static int nread(int argc, char **argv)
     }
 
     phys_page = (dev->block_start * dev->pages_per_block) + (rt_uint32_t)atoi(argv[2]);
-    data_buf = (rt_uint8_t *)rt_malloc_align(dev->page_size, 32U);
-    spare_buf = (rt_uint8_t *)rt_malloc(dev->oob_free);
-    if ((data_buf == RT_NULL) || (spare_buf == RT_NULL))
+    data_buf = (rt_uint8_t *)rt_malloc_align(dev->page_size,
+                                             (RT_ALIGN_SIZE >= 64U) ? (rt_size_t)RT_ALIGN_SIZE : 64U);
+    if (dev->oob_free > 0U)
+    {
+        spare_buf = (rt_uint8_t *)rt_malloc(dev->oob_free);
+    }
+    if ((data_buf == RT_NULL) || ((dev->oob_free > 0U) && (spare_buf == RT_NULL)))
     {
         goto exit_nread;
     }
@@ -803,7 +830,8 @@ static int nwrite(int argc, char **argv)
     }
 
     phys_page = (dev->block_start * dev->pages_per_block) + (rt_uint32_t)atoi(argv[2]);
-    data_buf = (rt_uint8_t *)rt_malloc_align(dev->page_size, 32U);
+    data_buf = (rt_uint8_t *)rt_malloc_align(dev->page_size,
+                                             (RT_ALIGN_SIZE >= 64U) ? (rt_size_t)RT_ALIGN_SIZE : 64U);
     if (data_buf == RT_NULL)
     {
         return -1;

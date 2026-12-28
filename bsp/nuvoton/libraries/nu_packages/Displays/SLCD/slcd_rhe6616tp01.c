@@ -902,7 +902,7 @@ static int nu_slcd_panel_init(void)
     g_psDev = rt_device_find("slcd");
     if (g_psDev == RT_NULL)
     {
-        LOG_E("can't find slcd failed!\n");
+        LOG_E("can't find slcd failed!");
         goto fail_nu_slcd_panel_init;
     }
 
@@ -910,7 +910,7 @@ static int nu_slcd_panel_init(void)
     ret = rt_device_control(g_psDev, NU_SLCD_CMD_SET_LCD_CFG, (void *)&g_LCDCfg_RHE6616TP01);
     if (ret != RT_EOK)
     {
-        LOG_E("configure SLCD failed!\n");
+        LOG_E("configure SLCD failed!");
         goto fail_nu_slcd_panel_init;
     }
 
@@ -918,7 +918,7 @@ static int nu_slcd_panel_init(void)
     ret = rt_device_open(g_psDev, RT_DEVICE_FLAG_WRONLY);
     if (ret != RT_EOK)
     {
-        LOG_E("open dev failed!\n");
+        LOG_E("open dev failed!");
         goto fail_nu_slcd_panel_init;
     }
 
@@ -927,7 +927,7 @@ static int nu_slcd_panel_init(void)
     ret = rt_device_control(g_psDev, NU_SLCD_CMD_SET_CP_VOLTAGE, (void *)&u32CPVol);
     if (ret != RT_EOK)
     {
-        LOG_E("faile to control cp voltage!\n");
+        LOG_E("faile to control cp voltage!");
         goto fail_nu_slcd_panel_init;
     }
 

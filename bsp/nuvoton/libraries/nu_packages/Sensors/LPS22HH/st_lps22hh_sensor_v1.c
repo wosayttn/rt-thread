@@ -236,7 +236,7 @@ static RT_SIZE_TYPE _lps22hh_get_id(void *args)
     LPS22HH_ReadID(&lps22hh_obj, args);
     if ((*(uint8_t *)args) != LPS22HH_ID)
     {
-        LOG_D("Err: no sensor! whoamI = %d!\r\n", args);
+        LOG_D("Err: no sensor! whoamI = %d!", args);
         return -1;
     }
     return RT_EOK;

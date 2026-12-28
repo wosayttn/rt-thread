@@ -1,0 +1,32 @@
+import os
+import rtconfig
+Import('RTT_ROOT')
+from building import *
+
+cwd = GetCurrentDir()
+src = Glob('*.c')
+ip_src = []
+CPPPATH = [cwd]
+
+cherryusb_dir = os.path.join(RTT_ROOT, 'components', 'drivers', 'usb', 'cherryusb')
+
+if GetDepend(['RT_CHERRYUSB_DEVICE']):
+    CPPPATH += [os.path.join(cherryusb_dir, 'port', 'dwc2')]
+    if not GetDepend(['RT_CHERRYUSB_DEVICE_DWC2_CUSTOM']):
+        ip_src += [os.path.join(cherryusb_dir, 'port', 'dwc2', 'usb_dc_dwc2.c')]
+
+if GetDepend(['RT_CHERRYUSB_HOST']):
+    CPPPATH += [os.path.join(cherryusb_dir, 'port', 'ehci')]
+    if not GetDepend(['RT_CHERRYUSB_HOST_EHCI_CUSTOM']) and not GetDepend(['RT_CHERRYUSB_HOST_EHCI_MA35D0']):
+        ip_src += [os.path.join(cherryusb_dir, 'port', 'ehci', 'usb_hc_ehci.c')]
+
+group = DefineGroup('CherryUSB-port', src, depend = ['RT_USING_CHERRYUSB'], CPPPATH = CPPPATH)
+
+if ip_src:
+    ip_cflags = ''
+    if rtconfig.PLATFORM in ['gcc']:
+        ip_cflags = ' -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast'
+    group += DefineGroup('CherryUSB-ip', ip_src, depend = ['RT_USING_CHERRYUSB'], CPPPATH = CPPPATH, LOCAL_CFLAGS = ip_cflags)
+
+Return('group')
+

@@ -4,4 +4,49 @@ menu "Demo"
         bool "Built-in Demo."
         default n
 
+    config NU_PKG_USING_VDE_DEMO
+        bool "Built-in H.264 VDE playback demo (vde_demo / h264_demo)."
+        depends on BSP_USING_VDE && BSP_USING_DISP
+        default n
+
+    config NU_PKG_USING_GFX_DEMO
+        bool "Built-in 2D GFX & OSAL demo (gfx_demo / gfx_2dop_demo / gfx_osal_demo)."
+        depends on BSP_USING_GFX && BSP_USING_DISP
+        default n
+
+    config NU_PKG_USING_MULTIMEDIA_DEMO
+        bool "Built-in RTP/RTSP H.264 + G.711 network streaming player demo."
+        depends on BSP_USING_VDE && BSP_USING_DISP && RT_USING_SAL && RT_USING_LWIP
+        default n
+
+    if NU_PKG_USING_MULTIMEDIA_DEMO
+        config RT_LWIP_UDP_RECVMBOX_SIZE
+            int
+            default 32
+
+        config RT_LWIP_MEMP_NUM_NETBUF
+            int
+            default 64
+    endif
+
+    config NU_PKG_USING_CCAP_DEMO
+        bool "Built-in Camera Capture preview & saver demo (ccap_demo / ccap_saver)."
+        depends on BSP_USING_CCAP
+        default n
+
+    config NU_PKG_USING_SPI_SLAVE_DEMO
+        bool "Built-in SPI Master/Slave echo demo (spi_echo_start / test_spi_master)."
+        depends on RT_USING_SPI && BSP_USING_SPI0 && BSP_USING_SPI1
+        default n
+
+    config NU_PKG_USING_UART_AUD_DEMO
+        bool "Built-in UART RS-485 AUD utility demo (uart_aud)."
+        depends on BSP_USING_UART && RT_USING_SERIAL
+        default n
+
+    config NU_PKG_USING_SMP_DEMO
+        bool "Built-in Dual-Core SMP stress demo (go_happy_memcpy / go_happy_mutex)."
+        depends on RT_USING_SMP
+        default n
+
 endmenu

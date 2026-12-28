@@ -79,7 +79,9 @@ void slcd_demo_hook(void)
     char au8Str[16];
 
     if (u32CurTickCount < u32NextShowTime)
+    {
         return;
+    }
 
     u32NextShowTime = u32CurTickCount + 500;
     u32ShownTime++;
@@ -102,12 +104,15 @@ void slcd_demo_hook(void)
         /* output current time */
         now = time(RT_NULL);
         g_pstm = localtime(&now);
-        rt_snprintf(au8Str, sizeof(au8Str), "%02d%02d", g_pstm->tm_hour, g_pstm->tm_min);
-        LCDLIB_Printf(ZONE_TIME_DIGIT, &au8Str[0]);
-        LCDLIB_SetSymbol(SYMBOL_TIME_DIG_COL1, u32ShownTime % 2);
+        if (g_pstm != RT_NULL)
+        {
+            rt_snprintf(au8Str, sizeof(au8Str), "%02d%02d", g_pstm->tm_hour, g_pstm->tm_min);
+            LCDLIB_Printf(ZONE_TIME_DIGIT, &au8Str[0]);
+            LCDLIB_SetSymbol(SYMBOL_TIME_DIG_COL1, u32ShownTime % 2);
 
-        rt_snprintf(au8Str, sizeof(au8Str), "-%02d", g_pstm->tm_sec);
-        LCDLIB_Printf(ZONE_NUMICRO_DIGIT, &au8Str[0]);
+            rt_snprintf(au8Str, sizeof(au8Str), "-%02d", g_pstm->tm_sec);
+            LCDLIB_Printf(ZONE_NUMICRO_DIGIT, &au8Str[0]);
+        }
     }
     /* Show RTT version. */
     {
@@ -119,10 +124,10 @@ void slcd_demo_hook(void)
     }
 
 #if defined(RT_USING_NETDEV)
-    /* Show Wi-Fi connective if leased an ip address. */
+    /* Show Wi-Fi connectivity if leased an IP address. */
     {
         struct netdev *netdev = netdev_get_by_name("esp0");
-        LCDLIB_SetSymbol(SYMBOL_WIFI, netdev_is_dhcp_enabled(netdev));
+        LCDLIB_SetSymbol(SYMBOL_WIFI, (netdev != RT_NULL) && netdev_is_dhcp_enabled(netdev));
     }
 #endif
 

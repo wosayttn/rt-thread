@@ -103,7 +103,7 @@ static rt_err_t ccap_sensor_pack_txdata(sensor_priv_t pdev, const sensor_reg_val
 static rt_err_t ccap_sensor_set_mode_general(struct rt_i2c_bus_device *i2cdev, sensor_priv *pdev, sensor_mode_info *psInfo)
 {
     uint8_t au8TxData[4];
-    int i;
+    uint32_t i;
 
     RT_ASSERT(i2cdev);
     RT_ASSERT(pdev);
@@ -123,7 +123,7 @@ static rt_err_t ccap_sensor_set_mode_general(struct rt_i2c_bus_device *i2cdev, s
             //LOG_I("SlaveID=0x%02x, Addr: [0x%02X,0x%02X], Value: [0x%02X,0x%02X], Length: %d", msg.addr, au8TxData[0], au8TxData[1], au8TxData[2], au8TxData[3], msg.len  );
             if (ccap_sensor_i2c_write(i2cdev, pdev->u16DevAddr, (rt_uint8_t *)&au8TxData[0], pdev->u16AddrBL + pdev->u16ValBL) != RT_EOK)
             {
-                LOG_E("[Failed] addr=%x, data=%d\n", psRegVal->u16Addr, psRegVal->u16Val);
+                LOG_E("[Failed] addr=%x, data=%d", psRegVal->u16Addr, psRegVal->u16Val);
                 return -RT_ERROR;
             }
         }
@@ -209,6 +209,8 @@ static rt_err_t ccap_sensor_open(rt_device_t dev, rt_uint16_t oflag)
     ccap_sensor_dev *pdev = (ccap_sensor_dev *)dev;
     rt_err_t ret = -RT_ERROR;
 
+    RT_UNUSED(oflag);
+
     if (pdev == RT_NULL)
     {
         goto fail_ccap_sensor_open;
@@ -244,7 +246,7 @@ static rt_err_t ccap_sensor_close(rt_device_t dev)
 
 static ccap_view_info_t ccap_find_suit_mode(ccap_view_info_t psViewInfo, const sensor_priv_t psSensorPriv)
 {
-    int i = 0;
+    uint32_t i = 0;
     sensor_mode_info_t psSensorModeInfo = RT_NULL;
 
     for (i = 0; i < psSensorPriv->ModeInfoSize; i++)
@@ -287,7 +289,7 @@ static rt_err_t ccap_sensor_control(rt_device_t dev, int cmd, void *args)
 
     case CCAP_SENSOR_CMD_SET_POWER:
     {
-        rt_bool_t bOn = (rt_bool_t)args;
+        rt_bool_t bOn = (rt_bool_t)((rt_ubase_t)args != 0U);
         result = ccap_sensor_setpower(pdev, bOn);
     }
     break;
@@ -359,7 +361,7 @@ static rt_err_t ccap_sensor_control(rt_device_t dev, int cmd, void *args)
                                        (rt_uint8_t *)&au8TxData[0],
                                        psSensorPriv->u16AddrBL + psSensorPriv->u16ValBL) != RT_EOK))
             {
-                LOG_E("[Fail to write] addr=%x, data=%d\n", psRegVal->u16Addr, psRegVal->u16Val);
+                LOG_E("[Fail to write] addr=%x, data=%d", psRegVal->u16Addr, psRegVal->u16Val);
                 result = -RT_ERROR;
             }
             else if ((cmd == CCAP_SENSOR_CMD_READ_REG) &&
@@ -370,7 +372,7 @@ static rt_err_t ccap_sensor_control(rt_device_t dev, int cmd, void *args)
                                            (rt_uint8_t *)&psRegVal->u16Val,
                                            psSensorPriv->u16ValBL) != RT_EOK))
             {
-                LOG_E("[Fail to read] addr=%x\n", psRegVal->u16Addr);
+                LOG_E("[Fail to read] addr=%x", psRegVal->u16Addr);
                 result = -RT_ERROR;
             }
         }
@@ -390,14 +392,14 @@ static rt_err_t ccap_sensor_control(rt_device_t dev, int cmd, void *args)
 }
 
 #ifdef RT_USING_DEVICE_OPS
-static struct rt_device_ops ccap_ops = {
+static const struct rt_device_ops ccap_ops = {
     .init = RT_NULL,
     .open = ccap_sensor_open,
     .close = ccap_sensor_close,
     .read = RT_NULL,
     .write = RT_NULL,
     .control = ccap_sensor_control,
-}
+};
 #endif
 
 rt_err_t ccap_sensor_register(struct rt_device * device, const char *name, void *user_data)

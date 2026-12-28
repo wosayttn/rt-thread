@@ -172,7 +172,7 @@ static int nu_qspi_mode_config(struct nu_spi *qspi_bus, rt_uint8_t *tx, rt_uint8
                 QSPI_ENABLE_QUAD_OUTPUT_MODE(qspi_base);
                 break;
             default:
-                LOG_E("Data line is not supported.\n");
+                LOG_E("Data line is not supported.");
                 break;
             }
         }
@@ -187,7 +187,7 @@ static int nu_qspi_mode_config(struct nu_spi *qspi_bus, rt_uint8_t *tx, rt_uint8
                 QSPI_ENABLE_QUAD_INPUT_MODE(qspi_base);
                 break;
             default:
-                LOG_E("Data line is not supported.\n");
+                LOG_E("Data line is not supported.");
                 break;
             }
         }
@@ -391,7 +391,7 @@ static int rt_hw_qspi_init(void)
         {
             if (nu_hw_spi_pdma_allocate(&nu_qspi_arr[i]) != RT_EOK)
             {
-                LOG_E("Failed to allocate DMA channels for %s. We will use poll-mode for this bus.\n", nu_qspi_arr[i].name);
+                LOG_E("Failed to allocate DMA channels for %s. We will use poll-mode for this bus.", nu_qspi_arr[i].name);
             }
         }
 #endif
@@ -417,7 +417,7 @@ rt_err_t nu_qspi_bus_attach_device(const char *bus_name, const char *device_name
     qspi_device = (struct rt_qspi_device *)rt_calloc(1, sizeof(struct rt_qspi_device));
     if (qspi_device == RT_NULL)
     {
-        LOG_E("no memory, qspi bus attach device failed!\n");
+        LOG_E("no memory, qspi bus attach device failed!");
         result = -RT_ENOMEM;
         goto __exit;
     }

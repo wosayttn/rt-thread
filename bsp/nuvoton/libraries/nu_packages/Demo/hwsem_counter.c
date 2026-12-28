@@ -4,56 +4,70 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include <rtthread.h>
+#include <rtconfig.h>
 
 #if defined(BSP_USING_HWSEM)
 
+#include <rtthread.h>
+#include <stdint.h>
 #include "drv_common.h"
 #include "drv_hwsem.h"
 
-#define DEF_COUNTER_ADDR_RTP  (0x300000)
-#define DEF_COUNTER_ADDR_A35  ((0x80000000+DEF_COUNTER_ADDR_RTP)|UNCACHEABLE)
+#define DEF_COUNTER_ADDR_RTP    (0x300000UL)
+#define DEF_COUNTER_ADDR_A35    ((0x80000000UL + DEF_COUNTER_ADDR_RTP) | UNCACHEABLE)
 
 #if defined(USE_MA35_RTP)
-#define DEF_COUNTER_ADDR DEF_COUNTER_ADDR_RTP
+#define DEF_COUNTER_ADDR        DEF_COUNTER_ADDR_RTP
 #else
-    #define DEF_COUNTER_ADDR   DEF_COUNTER_ADDR_A35
+#define DEF_COUNTER_ADDR        DEF_COUNTER_ADDR_A35
 #endif
 
 static void hwsem_counter_go(void *parameter)
 {
     rt_err_t ret;
-    rt_device_t psNuHwSem = (rt_device_t)parameter;
-    uint32_t *pu32Counter = (uint32_t *)DEF_COUNTER_ADDR;
+    rt_device_t psNuHwSem  = (rt_device_t)parameter;
+    volatile uint32_t *pu32Counter = (volatile uint32_t *)(uintptr_t)DEF_COUNTER_ADDR;
+    nu_mutex_t psNuMutex;
 
-    nu_mutex_t psNuMutex = nu_mutex_init(psNuHwSem, evHWSEM0);
+    psNuMutex = nu_mutex_init(psNuHwSem, evHWSEM0);
     if (psNuMutex == RT_NULL)
+    {
         return;
+    }
 
-    *pu32Counter = 0;
+    *pu32Counter = 0U;
     while (1)
     {
         ret = nu_mutex_take(psNuMutex, RT_WAITING_FOREVER);
         if (ret != RT_EOK)
+        {
             continue;
+        }
 
-        if (*pu32Counter >= 10)
+        if (*pu32Counter >= 10U)
         {
             nu_mutex_release(psNuMutex);
             break;
         }
         else
-            *pu32Counter = *pu32Counter + 1;
+        {
+            *pu32Counter = *pu32Counter + 1U;
+        }
 
 #ifdef RT_USING_SMP
-        rt_kprintf("[%08x@CPU-%d] ->Inc %d@%08x\n", rt_thread_self(), rt_hw_cpu_id(), *pu32Counter, DEF_COUNTER_ADDR);
+        rt_kprintf("[%p@CPU-%d] -> Inc %u@0x%lx\n",
+                   rt_thread_self(),
+                   rt_hw_cpu_id(),
+                   (unsigned int)*pu32Counter,
+                   (unsigned long)DEF_COUNTER_ADDR);
 #else
-        rt_kprintf("[%08x]-> Inc %d@%08x\n", rt_thread_self(), *pu32Counter, DEF_COUNTER_ADDR);
+        rt_kprintf("[%p] -> Inc %u@0x%lx\n",
+                   rt_thread_self(),
+                   (unsigned int)*pu32Counter,
+                   (unsigned long)DEF_COUNTER_ADDR);
 #endif /* RT_USING_SMP */
 
         nu_mutex_release(psNuMutex);
-
-        /* Relax, fair to get the mutex. */
         rt_thread_mdelay(500);
     }
 
@@ -62,17 +76,20 @@ static void hwsem_counter_go(void *parameter)
 
 static int hwsem_counter_app(void)
 {
-    rt_err_t result = 0;
+    rt_err_t result;
     rt_thread_t thread;
     rt_device_t psNuHwSem = rt_device_find("hwsem0");
+
     if (psNuHwSem == RT_NULL)
+    {
         return -1;
+    }
 
     thread = rt_thread_create("hwsa35", hwsem_counter_go, (void *)psNuHwSem, 2048, 25, 20);
     if (thread != RT_NULL)
     {
 #ifdef RT_USING_SMP
-        rt_thread_control(thread, RT_THREAD_CTRL_BIND_CPU, (void *)0);
+        (void)rt_thread_control(thread, RT_THREAD_CTRL_BIND_CPU, (void *)(uintptr_t)0);
 #endif
         result = rt_thread_startup(thread);
         RT_ASSERT(result == RT_EOK);
@@ -80,8 +97,7 @@ static int hwsem_counter_app(void)
 
     return 0;
 }
-//INIT_APP_EXPORT(hwsem_counter_app);
 MSH_CMD_EXPORT(hwsem_counter_app, demo hwsem);
 
-#endif /* #if defined(BSP_USING_HWSEM)*/
+#endif /* defined(BSP_USING_HWSEM) */
 

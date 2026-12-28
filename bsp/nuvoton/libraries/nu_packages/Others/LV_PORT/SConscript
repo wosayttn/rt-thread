@@ -15,7 +15,7 @@ if GetDepend('NU_PKG_USING_LV_PORT') and LVVersion:
     src = Glob('lv_demo.c')
     src += Glob('lv_port_indev.c')
 
-    if GetDepend('USE_MA35_AARCH32'):
+    if GetDepend('USE_MA35_AARCH64'):
 
         src += Glob('lv_port_disp_ma35.c')
 

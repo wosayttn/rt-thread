@@ -1,114 +1,45 @@
-# **nuwriter_scripts**
+# nuwriter_scripts (PyNuWriter)
 
-Some scripts can help you program firmware into storages in this folder.
+One-click Windows batch scripts for downloading and programming `rtthread.bin` onto **NuMaker-HMI-MA35D1** (`MA35D16A887C`, 256 MB DDR3L) using [PyNuWriter](https://github.com/wosayttn/PyNuWriter).
 
-## **Requirement**
+## Prerequisites
 
-### [Python3 for Window](https://www.python.org/downloads/windows/)
+1. **Python 3 (64-bit)**: Install from [python.org](https://www.python.org/downloads/windows/) and ensure `py` / `python` is in `PATH`.
+   - `libusb-1.0.dll` (Windows x64), `MA35D16A887C.bin`, and `xusb.bin` are bundled automatically inside `PyNuWriter`.
+2. **USB Boot Driver (`VID:PID 0416:5963`)**:
+   - Set **SW4** on `NuMaker-BASE-MA35D1B1` to USB Boot (`SW4.1=ON`, `SW4.3=ON`, `SW4.4=ON`), connect **USB0 (`CON13`)** to the PC, and bind **WinUSB** to `0416:5963` via [Zadig](https://zadig.akeo.ie/) (do **not** replace the VCOM UART interface on `CON21`).
 
-After installing Python3, some plug-in as below must be installed.
+## One-Click Batch Scripts (Double-Click in Explorer)
 
-```bash
-pip3 install pyusb usb crypto ecdsa crcmod tqdm pycryptodome
+Every programming script automatically invokes `download_pynuwriter.bat` on first run if `PyNuWriter\` is not present yet.
+
+| Script | Action |
+| ------ | ------ |
+| `download_pynuwriter.bat` | Clone/update `PyNuWriter` into `PyNuWriter\` and install `requirements.txt` (`pyusb`, `pyfdt`, `pyserial`). |
+| `nuwriter_ddr_download_and_run.bat` | Attach `MA35D16A887C.bin` + XUSB, download `..\rtthread.bin` to DDR `0x80400000`, and execute immediately (loops on keypress for rapid edit-compile-run). |
+| `nuwriter_emmc_programming.bat` | Generate MA35D1 IBR `conv\header.bin`, pack `pack\pack-emmc.bin`, and program + verify onboard 16 GB **eMMC**. |
+| `nuwriter_sd_programming.bat` | Generate MA35D1 IBR `conv\header.bin`, pack `pack\pack-sd.bin`, and program + verify **microSD** card. |
+| `nuwriter_spinand_programming.bat` | Generate MA35D1 IBR `conv\header.bin`, pack `pack\pack-spinand.bin`, and program **SPI-NAND** flash. |
+| `nuwriter_nand_programming.bat` | Generate MA35D1 IBR `conv\header.bin`, pack `pack\pack-nand.bin`, and program **Raw NAND** flash. |
+| `mkfat\nuwriter_rawnand_fatfs.bat` | Pack `mkfat\root\` into a Dhara NFTL + FATFS image and program **Raw NAND** (`rawnd1` @ `0x800000`, mounted at `/nfi`). |
+| `mkfat\nuwriter_spinand_fatfs.bat` | Pack `mkfat\root\` into a Dhara NFTL + FATFS image and program **SPI-NAND** (`nand1` @ `0x800000`, mounted at `/nand`). |
+| `mkfat\nuwriter_sd_fatfs.bat` | Pack `mkfat\root\` into an MBR + FAT32 image and program **microSD** (`sd0p0` @ `0x2000000`, mounted at `/sd0`). |
+| `mkfat\nuwriter_emmc_fatfs.bat` | Pack `mkfat\root\` into an MBR + FAT32 image and program onboard **eMMC** (`sd1p0` @ `0x2000000`, mounted at `/sd1`). |
+
+## Direct PyNuWriter CLI Examples
+
+```bat
+REM Download / update PyNuWriter first
+call download_pynuwriter.bat --no-pause
+
+REM Probe USB Boot devices (VID:PID 0416:5963)
+py -3 PyNuWriter\nuwriter.py --list
+
+REM Download rtthread.bin to DDR 0x80400000 and execute
+py -3 PyNuWriter\nuwriter.py --chip ma35 -a --ddr MA35D16A887C.bin -w ddr 0x80400000 ..\rtthread.bin -o execute
 ```
 
-Notice:
+## Reference
 
-- Tested python3 version is 3.10.1.
-- Please remember to add Python to PATH environment variable.
+- [PyNuWriter Repository](https://github.com/wosayttn/PyNuWriter)
 
-### [Libusb for Window](http://sourceforge.net/projects/libusb/files/libusb-1.0/libusb-1.0.20/libusb-1.0.20.7z/download)
-
-On Windows platform, it is required to install libusb manually.
-
-```bash
-Step 1: Download the library extract the download file.
-Step 2: Copy MS64\dll\libusb-1.0.dll to C:\Windows\System32.
-Step 3: Copy MS64\dll\libusb-1.0.lib to C:\Users\<user name>\AppData\Local\Programs\Python\<python ver>\Lib.
-```
-
-### [USB Driver for Window](https://github.com/OpenNuvoton/MA35D1_NuWriter/blob/master/driver/WinUSB4NuVCOM.exe?raw=true)
-
-NuWriter must install **WinUSB4NuVCOM.exe** on the computer.
-
-## **Double-click Scripts for Windows**
-
-If your NuWriter_MA35 python running is ready, you can do following batch script files for Window directly.
-
-### **nuwriter_ddr_download_and_run.bat**
-
-Download rtthread.bin binary file into DDR. The address is 0x80400000.
-
-### **nuwriter_sd_programming.bat**
-
-Program header, DDR timing setting and rtthread.bin binary file into SD card or EMMC.
-
-### **nuwriter_spinand_programming.bat**
-
-Program header, DDR timing setting and rtthread.bin binary file into SPI NAND flash.
-
-### **nuwriter_nand_programming.bat**
-
-Program header, DDR timing setting and rtthread.bin binary file into NAND flash.
-
-
-## **Bash Scripts for Linux**
-
-If your NuWriter_MA35 python running is ready, you can do following bash script files for Linux directly.
-If not, the **install_linux.sh** will help user to install related python module installation.
-
-```bash
-# ./install_linux.sh
-```
-
-### **nuwriter_ddr_download_and_run.sh**
-
-Download rtthread.bin binary file into DDR. The address is 0x80400000.
-
-### **nuwriter_sd_programming.sh**
-
-Program header, DDR timing setting and rtthread.bin binary file into SD card or EMMC.
-
-### **nuwriter_spinand_programming.sh**
-
-Program header, DDR timing setting and rtthread.bin binary file into SPI NAND flash.
-
-### **nuwriter_nand_programming.sh**
-
-Program header, DDR timing setting and rtthread.bin binary file into NAND flash.
-
-
-## **Troubleshoot**
-
-### **Fail to create symbolic folder**
-
-```bash
-Create symbolic folder conv failed
-```
-
-- To switch **Developer Mode** in Window. To enter [Settings], [Update & Security], [For developers], [Developer Mode] page, then set it **On**
-- Use **Administrator** permission to install python3, libusb and utilities.
-
-### **Use NuWriter_MA35.exe**
-
-Due to the python execution file size and saving network bandwidth, we just only release the python code in this repository. We also provide [NuWriter_MA35.exe](https://github.com/OpenNuvoton/MA35D1_NuWriter/blob/master/EXE/NuWriter_MA35.exe?raw=true) python execution. You can run the packaged app without installing a Python interpreter or any modules. You can use **NuWriter_MA35.exe** and do some modification.
-
-```bash
-To modify "py -3 nuwriter.py" to "NuWriter_MA35.exe"
-```
-
-For example, the **nuwriter_ddr_download_and_run.bat** modification is as following:
-
-```bash
-:forever_develop
-NuWriter_MA35.exe -a ddrimg\enc_ddr3_winbond_256mb.bin
-IF %ERRORLEVEL% EQU 0 (
-   NuWriter_MA35.exe -o execute -w ddr 0x80400000 ..\rtthread.bin
-)
-pause
-goto :forever_develop
-```
-
-## **See also**
-
-[NuWriter Repository](https://github.com/OpenNuvoton/MA35D1_NuWriter)

@@ -566,7 +566,7 @@ static rt_err_t nu_pdma_uart_rx_config(nu_uart_t psNuUart, uint8_t *pu8Buf, int3
         u32IdleTimeoutInUs = 1000000 * DEF_WAIT_TIME * (1 + psNuUart->dev.config.data_bits + (psNuUart->dev.config.stop_bits + 1)) / psNuUart->dev.config.baud_rate;
     }
 
-    LOG_I("[%s] Set idle time out %d us\n", psNuUart->name, u32IdleTimeoutInUs);
+    LOG_I("[%s] Set idle time out %d us", psNuUart->name, u32IdleTimeoutInUs);
 
     if (serial->config.bufsz == 0)
     {

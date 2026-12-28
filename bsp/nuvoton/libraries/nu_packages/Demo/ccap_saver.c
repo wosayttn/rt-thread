@@ -4,27 +4,38 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <rtconfig.h>
+
+#if defined(BSP_USING_CCAP) && defined(RT_USING_DFS) && defined(DFS_USING_POSIX)
+
 #include <rtthread.h>
-
-#if defined(BSP_USING_CCAP)
-
+#include <rthw.h>
+#include <stdint.h>
+#if defined(SOC_SERIES_MA35D1) || defined(USE_MA35_AARCH64) || defined(USE_MA35_RTP)
+#include "drv_common.h"
+#endif
 #include "drv_ccap.h"
 #include <unistd.h>
 #include <fcntl.h>
 #include <dfs_file.h>
 
-#define DBG_ENABLE
-#define DBG_LEVEL DBG_LOG
-#define DBG_SECTION_NAME  "ccap.saver"
-#define DBG_COLOR
-#include <rtdbg.h>
+#undef LOG_TAG
+#define LOG_TAG                 "ccap.saver"
+#define DBG_TAG                 LOG_TAG
+#include "drv_log.h"
 
-#define THREAD_PRIORITY   5
-#define THREAD_STACK_SIZE 4096
-#define THREAD_TIMESLICE  5
+#define THREAD_PRIORITY         5
+#define THREAD_STACK_SIZE       4096
+#define THREAD_TIMESLICE        5
 
-#define DEF_FRAME_WIDTH   640
-#define DEF_FRAME_HEIGHT  480
+#define DEF_FRAME_WIDTH         640
+#define DEF_FRAME_HEIGHT        480
+
+#if defined(RT_ALIGN_SIZE) && (RT_ALIGN_SIZE > 64)
+#define CCAP_DMA_ALIGN          ((rt_size_t)RT_ALIGN_SIZE)
+#else
+#define CCAP_DMA_ALIGN          (64U)
+#endif
 
 typedef struct
 {
@@ -36,14 +47,36 @@ typedef ccap_grabber_param *ccap_grabber_param_t;
 
 typedef struct
 {
-    ccap_config    sCcapConfig;
-    uint32_t       u32CurFBPointer;
-    uint32_t       u32FrameEnd;
-    rt_sem_t       semFrameEnd;
+    ccap_config sCcapConfig;
+    uintptr_t   uCurFBPointer;
+    uint32_t    u32FrameEnd;
+    rt_sem_t    semFrameEnd;
 } ccap_grabber_context;
 typedef ccap_grabber_context *ccap_grabber_context_t;
 
-static void nu_ccap_event_hook(void *pvData, uint32_t u32EvtMask)
+static void ccap_saver_dcache_invalidate(const void *addr, size_t size)
+{
+#if defined(RT_USING_CACHE)
+    if ((addr == RT_NULL) || (size == 0U))
+    {
+        return;
+    }
+#if defined(UNCACHEABLE) && (UNCACHEABLE != 0UL)
+    if (((rt_ubase_t)addr & (rt_ubase_t)UNCACHEABLE) != 0U)
+    {
+        return;
+    }
+#endif
+    rt_hw_cpu_dcache_ops(RT_HW_CACHE_INVALIDATE,
+                         (void *)(uintptr_t)addr,
+                         (int)RT_ALIGN(size, CCAP_DMA_ALIGN));
+#else
+    RT_UNUSED(addr);
+    RT_UNUSED(size);
+#endif
+}
+
+static void nu_ccap_event_hook(void *pvData, rt_uint32_t u32EvtMask)
 {
     ccap_grabber_context_t psGrabberContext = (ccap_grabber_context_t)pvData;
 
@@ -90,7 +123,9 @@ static rt_device_t ccap_sensor_init(ccap_grabber_context_t psGrabberContext, cca
     /* Packet pipe for preview */
     psCcapConfig->sPipeInfo_Packet.u32Width    = DEF_FRAME_WIDTH;
     psCcapConfig->sPipeInfo_Packet.u32Height   = DEF_FRAME_HEIGHT;
-    psCcapConfig->sPipeInfo_Packet.pu8FarmAddr = rt_malloc_align(psCcapConfig->sPipeInfo_Packet.u32Height * psCcapConfig->sPipeInfo_Packet.u32Width * 2, 32);
+    psCcapConfig->sPipeInfo_Packet.pu8FarmAddr = rt_malloc_align(
+        RT_ALIGN(psCcapConfig->sPipeInfo_Packet.u32Height * psCcapConfig->sPipeInfo_Packet.u32Width * 2U, CCAP_DMA_ALIGN),
+        CCAP_DMA_ALIGN);
     if (psCcapConfig->sPipeInfo_Packet.pu8FarmAddr == RT_NULL)
     {
         LOG_E("Can't malloc");
@@ -100,16 +135,18 @@ static rt_device_t ccap_sensor_init(ccap_grabber_context_t psGrabberContext, cca
     psCcapConfig->sPipeInfo_Packet.u32PixFmt   = CCAP_PAR_OUTFMT_RGB565;
     psCcapConfig->u32Stride_Packet             = psCcapConfig->sPipeInfo_Packet.u32Width;
 
-    LOG_I("Packet.FarmAddr@0x%08X", psCcapConfig->sPipeInfo_Packet.pu8FarmAddr);
-    LOG_I("Packet.FarmWidth: %d", psCcapConfig->sPipeInfo_Packet.u32Width);
-    LOG_I("Packet.FarmHeight: %d", psCcapConfig->sPipeInfo_Packet.u32Height);
+    LOG_I("Packet.FarmAddr@%p", psCcapConfig->sPipeInfo_Packet.pu8FarmAddr);
+    LOG_I("Packet.FarmWidth: %u", (unsigned int)psCcapConfig->sPipeInfo_Packet.u32Width);
+    LOG_I("Packet.FarmHeight: %u", (unsigned int)psCcapConfig->sPipeInfo_Packet.u32Height);
 #endif
 
 #if defined(CCAP_CTL_PLNEN)
     /* Planar pipe for encoding */
     psCcapConfig->sPipeInfo_Planar.u32Width    = psCcapConfig->sPipeInfo_Packet.u32Width;
     psCcapConfig->sPipeInfo_Planar.u32Height   = psCcapConfig->sPipeInfo_Packet.u32Height;
-    psCcapConfig->sPipeInfo_Planar.pu8FarmAddr = rt_malloc_align(psCcapConfig->sPipeInfo_Planar.u32Height * psCcapConfig->sPipeInfo_Planar.u32Width * 2, 32);
+    psCcapConfig->sPipeInfo_Planar.pu8FarmAddr = rt_malloc_align(
+        RT_ALIGN(psCcapConfig->sPipeInfo_Planar.u32Height * psCcapConfig->sPipeInfo_Planar.u32Width * 2U, CCAP_DMA_ALIGN),
+        CCAP_DMA_ALIGN);
     if (psCcapConfig->sPipeInfo_Planar.pu8FarmAddr == RT_NULL)
     {
         LOG_E("Can't malloc");
@@ -119,9 +156,9 @@ static rt_device_t ccap_sensor_init(ccap_grabber_context_t psGrabberContext, cca
     psCcapConfig->sPipeInfo_Planar.u32PixFmt   = CCAP_PAR_PLNFMT_YUV422;
     psCcapConfig->u32Stride_Planar             = psCcapConfig->sPipeInfo_Planar.u32Width;
 
-    LOG_I("Planar.FarmAddr@0x%08X", psCcapConfig->sPipeInfo_Planar.pu8FarmAddr);
-    LOG_I("Planar.FarmWidth: %d", psCcapConfig->sPipeInfo_Planar.u32Width);
-    LOG_I("Planar.FarmHeight: %d", psCcapConfig->sPipeInfo_Planar.u32Height);
+    LOG_I("Planar.FarmAddr@%p", psCcapConfig->sPipeInfo_Planar.pu8FarmAddr);
+    LOG_I("Planar.FarmWidth: %u", (unsigned int)psCcapConfig->sPipeInfo_Planar.u32Width);
+    LOG_I("Planar.FarmHeight: %u", (unsigned int)psCcapConfig->sPipeInfo_Planar.u32Height);
 #endif
 
     /* open CCAP */
@@ -171,7 +208,7 @@ static rt_device_t ccap_sensor_init(ccap_grabber_context_t psGrabberContext, cca
                     || (psViewInfo == RT_NULL))
             {
                 LOG_E("Can't get suit mode for planner.");
-                goto exit_ccap_sensor_init;
+                goto fail_ccap_init;
             }
         }
     }
@@ -227,22 +264,38 @@ static rt_device_t ccap_sensor_init(ccap_grabber_context_t psGrabberContext, cca
     if (ret != RT_EOK)
     {
         LOG_E("Can't set pipes %s", psGrabberParam->devname_ccap);
-        goto fail_ccap_init;
+        goto fail_sensor_init;
     }
 
     return psDevCcap;
 
 fail_sensor_init:
 
-    if (psDevSensor)
+    if (psDevSensor != RT_NULL)
+    {
         rt_device_close(psDevSensor);
+    }
 
 fail_ccap_init:
 
-    if (psDevCcap)
+    if (psDevCcap != RT_NULL)
+    {
         rt_device_close(psDevCcap);
+    }
 
 exit_ccap_sensor_init:
+
+    if (psCcapConfig->sPipeInfo_Packet.pu8FarmAddr != RT_NULL)
+    {
+        rt_free_align(psCcapConfig->sPipeInfo_Packet.pu8FarmAddr);
+        psCcapConfig->sPipeInfo_Packet.pu8FarmAddr = RT_NULL;
+    }
+
+    if (psCcapConfig->sPipeInfo_Planar.pu8FarmAddr != RT_NULL)
+    {
+        rt_free_align(psCcapConfig->sPipeInfo_Planar.pu8FarmAddr);
+        psCcapConfig->sPipeInfo_Planar.pu8FarmAddr = RT_NULL;
+    }
 
     psDevCcap = psDevSensor = RT_NULL;
 
@@ -263,27 +316,36 @@ static int ccap_save_frame(char *szFilename, const void *data, size_t size)
     int fd;
     int wrote_size = 0;
 
-    fd = open(szFilename, O_WRONLY | O_CREAT);
+    if ((szFilename == RT_NULL) || (data == RT_NULL) || (size == 0U))
+    {
+        return -1;
+    }
+
+    ccap_saver_dcache_invalidate(data, size);
+
+    fd = open(szFilename, O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (fd < 0)
     {
         LOG_E("Could not open %s for writing.", szFilename);
         goto exit_ccap_save_planar_frame;
     }
 
-    if ((wrote_size = write(fd, data, size)) != size)
+    if ((wrote_size = (int)write(fd, data, size)) != (int)size)
     {
-        LOG_E("Could not write to %s (%d != %d).", szFilename, wrote_size, size);
+        LOG_E("Could not write to %s (%d != %lu).", szFilename, wrote_size, (unsigned long)size);
         goto exit_ccap_save_planar_frame;
     }
 
-    wrote_size = size;
+    wrote_size = (int)size;
 
     LOG_I("Output %s", szFilename);
 
 exit_ccap_save_planar_frame:
 
     if (fd >= 0)
+    {
         close(fd);
+    }
 
     return wrote_size;
 }
@@ -311,6 +373,15 @@ static void ccap_grabber(void *parameter)
         LOG_E("Can't init %s and %s", psGrabberParam->devname_ccap, psGrabberParam->devname_sensor);
         goto exit_ccap_grabber;
     }
+
+    ccap_saver_dcache_invalidate(
+        sGrabberContext.sCcapConfig.sPipeInfo_Packet.pu8FarmAddr,
+        (size_t)sGrabberContext.sCcapConfig.sPipeInfo_Packet.u32Width *
+        (size_t)sGrabberContext.sCcapConfig.sPipeInfo_Packet.u32Height * 2U);
+    ccap_saver_dcache_invalidate(
+        sGrabberContext.sCcapConfig.sPipeInfo_Planar.pu8FarmAddr,
+        (size_t)sGrabberContext.sCcapConfig.sPipeInfo_Planar.u32Width *
+        (size_t)sGrabberContext.sCcapConfig.sPipeInfo_Planar.u32Height * 2U);
 
     /* Start to capture */
     if (rt_device_control(psDevCcap, CCAP_CMD_START_CAPTURE, RT_NULL) != RT_EOK)
@@ -377,9 +448,24 @@ static void ccap_grabber(void *parameter)
 
 exit_ccap_grabber:
 
-    ccap_sensor_fini(rt_device_find(psGrabberParam->devname_ccap), rt_device_find(psGrabberParam->devname_sensor));
+    if (psDevCcap != RT_NULL)
+    {
+        (void)rt_device_control(psDevCcap, CCAP_CMD_STOP_CAPTURE, RT_NULL);
+        ccap_sensor_fini(psDevCcap, rt_device_find(psGrabberParam->devname_sensor));
+    }
 
-    return;
+    if (sGrabberContext.sCcapConfig.sPipeInfo_Packet.pu8FarmAddr != RT_NULL)
+    {
+        rt_free_align(sGrabberContext.sCcapConfig.sPipeInfo_Packet.pu8FarmAddr);
+    }
+    if (sGrabberContext.sCcapConfig.sPipeInfo_Planar.pu8FarmAddr != RT_NULL)
+    {
+        rt_free_align(sGrabberContext.sCcapConfig.sPipeInfo_Planar.pu8FarmAddr);
+    }
+    if (sGrabberContext.semFrameEnd != RT_NULL)
+    {
+        (void)rt_sem_delete(sGrabberContext.semFrameEnd);
+    }
 }
 
 static void ccap_grabber_create(ccap_grabber_param_t psGrabberParam)

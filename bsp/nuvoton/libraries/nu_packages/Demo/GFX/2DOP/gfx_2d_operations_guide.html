@@ -1,0 +1,2545 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MA35 Family Vivante GC520L 2D GPU 硬體操作與動作原理解析指南</title>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-primary: #0a0e17;
+            --bg-secondary: #111827;
+            --bg-card: rgba(17, 24, 39, 0.75);
+            --bg-card-hover: rgba(30, 41, 59, 0.85);
+            --border-color: rgba(255, 255, 255, 0.08);
+            --border-highlight: rgba(6, 182, 212, 0.4);
+            
+            --text-primary: #f8fafc;
+            --text-secondary: #94a3b8;
+            --text-muted: #64748b;
+            
+            --accent-cyan: #06b6d4;
+            --accent-blue: #3b82f6;
+            --accent-purple: #8b5cf6;
+            --accent-green: #10b981;
+            --accent-amber: #f59e0b;
+            --accent-red: #ef4444;
+            
+            --grad-primary: linear-gradient(135deg, #06b6d4 0%, #3b82f6 50%, #8b5cf6 100%);
+            --grad-card: linear-gradient(180deg, rgba(255, 255, 255, 0.03) 0%, rgba(255, 255, 255, 0) 100%);
+            --grad-glow: radial-gradient(circle at 50% 0%, rgba(6, 182, 212, 0.15), transparent 70%);
+            
+            --radius-sm: 8px;
+            --radius-md: 12px;
+            --radius-lg: 18px;
+            --radius-xl: 24px;
+            
+            --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.4);
+            --shadow-lg: 0 12px 32px -4px rgba(0, 0, 0, 0.6);
+            --shadow-glow: 0 0 25px rgba(6, 182, 212, 0.25);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background-color: var(--bg-primary);
+            color: var(--text-primary);
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            line-height: 1.65;
+            overflow-x: hidden;
+            background-image: 
+                radial-gradient(at 0% 0%, rgba(6, 182, 212, 0.08) 0px, transparent 50%),
+                radial-gradient(at 100% 100%, rgba(139, 92, 246, 0.08) 0px, transparent 50%),
+                linear-gradient(rgba(255, 255, 255, 0.015) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255, 255, 255, 0.015) 1px, transparent 1px);
+            background-size: 100% 100%, 100% 100%, 32px 32px, 32px 32px;
+        }
+
+        /* Container Layout */
+        .app-container {
+            display: flex;
+            min-height: 100vh;
+        }
+
+        /* Sidebar Navigation */
+        .sidebar {
+            width: 300px;
+            background: rgba(13, 19, 33, 0.85);
+            backdrop-filter: blur(20px);
+            border-right: 1px solid var(--border-color);
+            position: fixed;
+            top: 0;
+            bottom: 0;
+            left: 0;
+            overflow-y: auto;
+            z-index: 100;
+            display: flex;
+            flex-direction: column;
+            padding: 24px 16px;
+        }
+
+        .sidebar-brand {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 0 8px 24px 8px;
+            border-bottom: 1px solid var(--border-color);
+            margin-bottom: 20px;
+        }
+
+        .brand-badge {
+            background: var(--grad-primary);
+            color: white;
+            font-family: 'Outfit', sans-serif;
+            font-weight: 900;
+            font-size: 14px;
+            padding: 6px 10px;
+            border-radius: var(--radius-sm);
+            box-shadow: 0 0 15px rgba(6, 182, 212, 0.5);
+            letter-spacing: 0.5px;
+        }
+
+        .brand-text h1 {
+            font-family: 'Outfit', sans-serif;
+            font-size: 16px;
+            font-weight: 700;
+            color: var(--text-primary);
+            letter-spacing: -0.2px;
+        }
+
+        .brand-text p {
+            font-size: 11px;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            font-weight: 600;
+        }
+
+        .nav-section-title {
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 1.2px;
+            color: var(--text-muted);
+            font-weight: 700;
+            padding: 12px 12px 6px 12px;
+        }
+
+        .nav-menu {
+            list-style: none;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .nav-item a {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 10px 14px;
+            color: var(--text-secondary);
+            text-decoration: none;
+            font-size: 13.5px;
+            font-weight: 500;
+            border-radius: var(--radius-md);
+            transition: all 0.2s ease;
+            border-left: 3px solid transparent;
+        }
+
+        .nav-item a:hover {
+            background: rgba(255, 255, 255, 0.04);
+            color: var(--text-primary);
+            transform: translateX(3px);
+        }
+
+        .nav-item.active a {
+            background: rgba(6, 182, 212, 0.1);
+            color: var(--accent-cyan);
+            border-left: 3px solid var(--accent-cyan);
+            font-weight: 600;
+        }
+
+        .nav-item .op-num {
+            font-family: 'Fira Code', monospace;
+            font-size: 11px;
+            font-weight: 600;
+            padding: 2px 6px;
+            border-radius: 4px;
+            background: rgba(255, 255, 255, 0.06);
+            color: var(--accent-cyan);
+        }
+
+        /* Main Content Area */
+        .main-content {
+            margin-left: 300px;
+            flex: 1;
+            padding: 40px 48px 100px 48px;
+            max-width: 1400px;
+        }
+
+        /* Hero Banner */
+        .hero {
+            position: relative;
+            background: var(--grad-card);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-xl);
+            padding: 40px 48px;
+            margin-bottom: 48px;
+            overflow: hidden;
+            box-shadow: var(--shadow-lg);
+        }
+
+        .hero::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 3px;
+            background: var(--grad-primary);
+        }
+
+        .hero-chip-tags {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 16px;
+        }
+
+        .chip-tag {
+            font-size: 11px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+            padding: 4px 10px;
+            border-radius: 20px;
+            background: rgba(6, 182, 212, 0.12);
+            color: var(--accent-cyan);
+            border: 1px solid rgba(6, 182, 212, 0.3);
+        }
+
+        .chip-tag.purple {
+            background: rgba(139, 92, 246, 0.12);
+            color: var(--accent-purple);
+            border-color: rgba(139, 92, 246, 0.3);
+        }
+
+        .chip-tag.green {
+            background: rgba(16, 185, 129, 0.12);
+            color: var(--accent-green);
+            border-color: rgba(16, 185, 129, 0.3);
+        }
+
+        .hero h2 {
+            font-family: 'Outfit', sans-serif;
+            font-size: 32px;
+            font-weight: 800;
+            letter-spacing: -0.5px;
+            margin-bottom: 12px;
+            background: linear-gradient(135deg, #ffffff 0%, #cbd5e1 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .hero p {
+            font-size: 15px;
+            color: var(--text-secondary);
+            max-width: 860px;
+            line-height: 1.7;
+        }
+
+        /* Architecture Section Cards */
+        .arch-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+            gap: 20px;
+            margin-bottom: 48px;
+        }
+
+        .arch-card {
+            background: var(--bg-card);
+            backdrop-filter: blur(16px);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-lg);
+            padding: 24px;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .arch-card:hover {
+            border-color: var(--border-highlight);
+            transform: translateY(-4px);
+            box-shadow: var(--shadow-glow);
+        }
+
+        .arch-card-icon {
+            width: 44px;
+            height: 44px;
+            border-radius: var(--radius-md);
+            background: rgba(6, 182, 212, 0.15);
+            color: var(--accent-cyan);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+            margin-bottom: 16px;
+        }
+
+        .arch-card h3 {
+            font-family: 'Outfit', sans-serif;
+            font-size: 18px;
+            font-weight: 700;
+            margin-bottom: 8px;
+            color: var(--text-primary);
+        }
+
+        .arch-card p {
+            font-size: 13.5px;
+            color: var(--text-secondary);
+            line-height: 1.6;
+        }
+
+        /* Operations Section */
+        .section-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 32px;
+            padding-bottom: 16px;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .section-header h2 {
+            font-family: 'Outfit', sans-serif;
+            font-size: 24px;
+            font-weight: 800;
+            color: var(--text-primary);
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .section-header .section-count {
+            font-size: 12px;
+            font-weight: 700;
+            background: rgba(255, 255, 255, 0.08);
+            padding: 4px 10px;
+            border-radius: 12px;
+            color: var(--text-secondary);
+        }
+
+        /* Detailed Operation Item Block */
+        .op-block {
+            background: var(--bg-card);
+            backdrop-filter: blur(20px);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-xl);
+            margin-bottom: 36px;
+            overflow: hidden;
+            box-shadow: var(--shadow-sm);
+            scroll-margin-top: 30px;
+            transition: border-color 0.3s ease;
+        }
+
+        .op-block:hover {
+            border-color: rgba(255, 255, 255, 0.15);
+        }
+
+        .op-header {
+            padding: 24px 32px;
+            background: linear-gradient(90deg, rgba(255, 255, 255, 0.02) 0%, transparent 100%);
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 16px;
+        }
+
+        .op-title-group {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .op-badge {
+            font-family: 'Outfit', sans-serif;
+            font-weight: 800;
+            font-size: 14px;
+            padding: 6px 14px;
+            border-radius: var(--radius-md);
+            background: var(--grad-primary);
+            color: white;
+            letter-spacing: 0.5px;
+            box-shadow: 0 4px 12px rgba(6, 182, 212, 0.3);
+        }
+
+        .op-title-text h3 {
+            font-family: 'Outfit', sans-serif;
+            font-size: 20px;
+            font-weight: 700;
+            color: var(--text-primary);
+        }
+
+        .op-title-text p {
+            font-size: 13px;
+            color: var(--text-muted);
+            font-family: 'Fira Code', monospace;
+        }
+
+        .op-api-tag {
+            font-family: 'Fira Code', monospace;
+            font-size: 12px;
+            padding: 6px 12px;
+            border-radius: var(--radius-sm);
+            background: rgba(6, 182, 212, 0.08);
+            color: var(--accent-cyan);
+            border: 1px solid rgba(6, 182, 212, 0.25);
+        }
+
+        .op-body {
+            padding: 32px;
+            display: flex;
+            flex-direction: column;
+            gap: 24px;
+        }
+
+        .op-text-col {
+            width: 100%;
+        }
+
+        .op-text-col h4 {
+            font-family: 'Outfit', sans-serif;
+            font-size: 15px;
+            font-weight: 700;
+            color: var(--accent-cyan);
+            margin-bottom: 10px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .op-text-col p {
+            font-size: 14px;
+            color: var(--text-secondary);
+            line-height: 1.7;
+            margin-bottom: 18px;
+        }
+
+        .op-text-col ul {
+            list-style: none;
+            padding: 0;
+            margin: 0 0 18px 0;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .op-text-col li {
+            font-size: 13.5px;
+            color: var(--text-secondary);
+            position: relative;
+            padding-left: 20px;
+            line-height: 1.75;
+            display: block;
+        }
+
+        .op-text-col li::before {
+            content: "▹";
+            position: absolute;
+            left: 2px;
+            top: 0;
+            color: var(--accent-cyan);
+            font-weight: 700;
+            font-size: 13px;
+            line-height: 1.75;
+        }
+
+        .op-text-col li strong {
+            color: var(--text-primary);
+            font-weight: 600;
+        }
+
+        .op-text-col code {
+            font-family: 'Fira Code', monospace;
+            font-size: 12px;
+            color: var(--accent-cyan);
+            background: rgba(6, 182, 212, 0.08);
+            border: 1px solid rgba(6, 182, 212, 0.2);
+            padding: 1px 6px;
+            border-radius: 4px;
+            white-space: nowrap;
+        }
+
+        /* Register & Architecture Flow Visuals */
+        .reg-flow-box {
+            background: rgba(10, 14, 23, 0.8);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-lg);
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            overflow-x: auto;
+        }
+
+        .reg-flow-header {
+            font-family: 'Outfit', sans-serif;
+            font-size: 13px;
+            font-weight: 700;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .reg-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 12.5px;
+        }
+
+        .reg-table th {
+            text-align: left;
+            padding: 8px 10px;
+            color: var(--text-muted);
+            border-bottom: 1px solid var(--border-color);
+            font-weight: 600;
+        }
+
+        .reg-table td {
+            padding: 8px 10px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+            color: var(--text-secondary);
+        }
+
+        .reg-table code {
+            font-family: 'Fira Code', monospace;
+            color: var(--accent-cyan);
+            font-size: 11.5px;
+            background: rgba(6, 182, 212, 0.08);
+            padding: 2px 6px;
+            border-radius: 4px;
+        }
+
+        .reg-table code.val {
+            color: var(--accent-purple);
+            background: rgba(139, 92, 246, 0.08);
+        }
+
+        /* Feature Breakdown Accordions & Tables */
+        .feature-details {
+            background: rgba(15, 23, 42, 0.6);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-md);
+            margin-top: 10px;
+            overflow: hidden;
+        }
+        .feature-summary {
+            padding: 10px 14px;
+            font-size: 12.5px;
+            font-weight: 600;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: rgba(255, 255, 255, 0.02);
+            color: var(--text-primary);
+            user-select: none;
+            transition: all 0.2s ease;
+        }
+        .feature-summary:hover {
+            background: rgba(255, 255, 255, 0.05);
+            color: var(--accent-cyan);
+        }
+        .feature-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 11.5px;
+        }
+        .feature-table th {
+            background: rgba(0, 0, 0, 0.3);
+            padding: 8px 10px;
+            text-align: left;
+            color: var(--text-muted);
+            font-size: 11px;
+            border-bottom: 1px solid var(--border-color);
+        }
+        .feature-table td {
+            padding: 5px 10px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+            color: var(--text-secondary);
+        }
+        .status-tag {
+            display: inline-block;
+            font-size: 10px;
+            font-weight: 700;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-family: 'Fira Code', monospace;
+        }
+        .status-tag.yes {
+            background: rgba(16, 185, 129, 0.15);
+            color: #34d399;
+            border: 1px solid rgba(16, 185, 129, 0.3);
+        }
+        .status-tag.no {
+            background: rgba(100, 116, 139, 0.12);
+            color: #64748b;
+            border: 1px solid rgba(100, 116, 139, 0.2);
+        }
+
+        /* Code Block Styling */
+        .code-container {
+            background: #090d16;
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-md);
+            overflow: hidden;
+            font-family: 'Fira Code', monospace;
+            font-size: 12.5px;
+        }
+
+        .code-header {
+            background: rgba(255, 255, 255, 0.03);
+            padding: 8px 14px;
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            color: var(--text-muted);
+            font-size: 11px;
+        }
+
+        .code-content {
+            padding: 14px;
+            overflow-x: auto;
+            color: #e2e8f0;
+            line-height: 1.5;
+            white-space: pre;
+        }
+
+        .keyword { color: #f43f5e; font-weight: 600; }
+        .type { color: #06b6d4; }
+        .func { color: #38bdf8; }
+        .num { color: #a855f7; }
+        .macro { color: #f59e0b; }
+        .comment { color: #64748b; font-style: italic; }
+
+        /* Formula Box */
+        .formula-box {
+            background: rgba(139, 92, 246, 0.08);
+            border: 1px solid rgba(139, 92, 246, 0.25);
+            border-radius: var(--radius-md);
+            padding: 12px 16px;
+            font-family: 'Fira Code', monospace;
+            font-size: 13px;
+            color: #ddd6fe;
+            margin: 12px 0;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .formula-box .f-icon {
+            font-size: 18px;
+            color: var(--accent-purple);
+        }
+
+        /* Mode Matrix Grid (For Porter Duff) */
+        .mode-matrix {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+            gap: 10px;
+            margin-top: 14px;
+        }
+
+        .mode-card {
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-sm);
+            padding: 10px 12px;
+            font-size: 12px;
+        }
+
+        .mode-card .m-title {
+            font-weight: 700;
+            color: var(--accent-cyan);
+            margin-bottom: 4px;
+            font-family: 'Outfit', sans-serif;
+            font-size: 13px;
+        }
+
+        .mode-card .m-desc {
+            color: var(--text-muted);
+            font-size: 11.5px;
+        }
+
+        /* Interactive Visual Demo Preview Mockup */
+        .visual-preview {
+            background: #000000;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: var(--radius-md);
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            overflow: hidden;
+            min-height: 160px;
+        }
+
+        .visual-swatch-row {
+            display: flex;
+            gap: 12px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        .swatch-box {
+            width: 48px;
+            height: 48px;
+            border-radius: 6px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 10px;
+            font-weight: 700;
+            color: rgba(255, 255, 255, 0.9);
+            box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+            border: 1px solid rgba(255,255,255,0.15);
+        }
+
+        /* Operation Image Output Styling */
+        .op-img-container {
+            margin-top: 18px;
+            background: rgba(15, 23, 42, 0.6);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: var(--radius-md);
+            padding: 14px;
+            text-align: center;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
+            grid-column: 1 / -1;
+        }
+
+        .op-img-container .img-caption {
+            font-size: 12px;
+            color: var(--text-muted);
+            margin-top: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .op-img-container .img-caption span {
+            color: var(--accent-cyan);
+            font-weight: 600;
+        }
+
+        .crc-badge {
+            font-family: 'Fira Code', monospace;
+            font-size: 11px;
+            font-weight: 600;
+            padding: 2px 7px;
+            border-radius: 4px;
+            background: rgba(16, 185, 129, 0.15);
+            color: #10b981;
+            border: 1px solid rgba(16, 185, 129, 0.35);
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            margin-left: 8px;
+        }
+
+        .op-img {
+            max-width: 100%;
+            height: auto;
+            border-radius: 8px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            display: block;
+            margin: 0 auto;
+            cursor: none;
+            transition: box-shadow 0.25s ease;
+        }
+
+        .op-img:hover {
+            box-shadow: 0 8px 30px rgba(6, 182, 212, 0.3);
+        }
+
+        #gfx-magnifier {
+            position: fixed;
+            width: 180px;
+            height: 180px;
+            margin: 0;
+            padding: 0;
+            border-radius: 50%;
+            pointer-events: none;
+            display: none;
+            z-index: 9999;
+            border: 2px solid rgba(6, 182, 212, 0.9);
+            box-shadow:
+                0 10px 36px rgba(0, 0, 0, 0.55),
+                inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+            background-repeat: no-repeat;
+            background-color: #0a0e17;
+        }
+
+        .full-lcd-card {
+            margin: 28px 0 36px 0;
+            background: rgba(15, 23, 42, 0.7);
+            border: 1px solid rgba(6, 182, 212, 0.3);
+            border-radius: var(--radius-lg);
+            padding: 20px;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+        }
+
+        .full-lcd-card h3 {
+            font-size: 18px;
+            color: var(--accent-cyan);
+            margin-bottom: 6px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .full-lcd-card p {
+            color: var(--text-muted);
+            font-size: 13px;
+            margin-bottom: 16px;
+        }
+
+        .full-lcd-compare {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+            align-items: start;
+        }
+
+        .full-lcd-compare figure {
+            margin: 0;
+            background: rgba(15, 23, 42, 0.6);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: var(--radius-md);
+            padding: 12px;
+            text-align: center;
+        }
+
+        .full-lcd-compare figcaption {
+            font-size: 12px;
+            color: var(--text-muted);
+            margin-top: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .full-lcd-compare figcaption strong {
+            color: var(--accent-cyan);
+            font-weight: 600;
+        }
+
+        @media (max-width: 900px) {
+            .full-lcd-compare {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* Footer */
+        .footer {
+            margin-top: 80px;
+            padding-top: 32px;
+            border-top: 1px solid var(--border-color);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            color: var(--text-muted);
+            font-size: 13px;
+        }
+
+        .footer a {
+            color: var(--accent-cyan);
+            text-decoration: none;
+        }
+
+        /* Smooth Scrolling */
+        html {
+            scroll-behavior: smooth;
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: var(--bg-primary);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #1e293b;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #334155;
+        }
+    </style>
+</head>
+<body>
+
+<div class="app-container">
+    <!-- Sidebar Navigation -->
+    <aside class="sidebar">
+        <div class="sidebar-brand">
+            <div class="brand-badge">MA35 Family</div>
+            <div class="brand-text">
+                <h1>GC520L 2D GPU</h1>
+                <p>Bare-Metal Driver Guide</p>
+            </div>
+        </div>
+
+        <div class="nav-section-title">核心系統架構</div>
+        <ul class="nav-menu">
+            <li class="nav-item"><a href="#arch"><span class="op-num">⚙️</span> 硬體架構與匯流排</a></li>
+            <li class="nav-item"><a href="#fe-pipeline"><span class="op-num">📡</span> FE 指令流管線</a></li>
+        </ul>
+
+        <div class="nav-section-title">2D Operations 說明</div>
+        <ul class="nav-menu">
+            <li class="nav-item"><a href="#op1"><span class="op-num">01</span> 硬體特徵與能力查詢</a></li>
+            <li class="nav-item"><a href="#op2"><span class="op-num">02</span> 快速表面清除 (Clear)</a></li>
+            <li class="nav-item"><a href="#op3"><span class="op-num">03</span> 1:1 直接點陣貼圖 (BitBLT)</a></li>
+            <li class="nav-item"><a href="#op4"><span class="op-num">04</span> 色彩空間雙向轉換 (YUV ↔ RGB)</a></li>
+            <li class="nav-item"><a href="#op5"><span class="op-num">05</span> 硬體雙向拉伸縮放 (2X放大 / 0.5X縮小)</a></li>
+            <li class="nav-item"><a href="#op6"><span class="op-num">06</span> ROI 裁切、旋轉/翻轉與視窗剪裁</a></li>
+            <li class="nav-item"><a href="#op7"><span class="op-num">07</span> 色彩混合與複合運算套件</a></li>
+            <li class="nav-item"><a href="#op8"><span class="op-num">08</span> 全局透明度調製 (Global Alpha)</a></li>
+            <li class="nav-item"><a href="#op9"><span class="op-num">09</span> 硬體空間抖色 (Dither)</a></li>
+            <li class="nav-item"><a href="#op10"><span class="op-num">10</span> 多圖層一次性合成</a></li>
+            <li class="nav-item"><a href="#op11"><span class="op-num">11</span> 高速記憶體區塊拷貝</a></li>
+            <li class="nav-item"><a href="#op12"><span class="op-num">12</span> 硬體中斷機制與驗證</a></li>
+            <li class="nav-item"><a href="#op13"><span class="op-num">13</span> 管線同步機制 (Flush vs Finish)</a></li>
+            <li class="nav-item"><a href="#op14"><span class="op-num">14</span> CPU 快取維護 (Cache Op)</a></li>
+            <li class="nav-item"><a href="#op15"><span class="op-num">15</span> 記憶體管理正交測試 (Alloc / Free)</a></li>
+            <li class="nav-item"><a href="#op16"><span class="op-num">16</span> Vivante GC520 硬體向量畫線 (COMMAND_LINE)</a></li>
+            <li class="nav-item"><a href="#op17"><span class="op-num">17</span> 硬體色彩鍵去背 (Color Key)</a></li>
+            <li class="nav-item"><a href="#op18"><span class="op-num">18</span> 硬體筆刷與圖樣平鋪 (Pattern & Brush)</a></li>
+            <li class="nav-item"><a href="#op19"><span class="op-num">19</span> 1-bit 單色 / 8-bit 抗鋸齒字型貼圖與零拷貝串流 Session (ROP4 & A8)</a></li>
+            <li class="nav-item"><a href="#verify"><span class="op-num">自檢</span> LCD 回讀與 CRC32 自檢</a></li>
+        </ul>
+
+        <div style="margin-top: 20px; padding: 12px; background: rgba(6, 182, 212, 0.08); border: 1px solid rgba(6, 182, 212, 0.3); border-radius: var(--radius-md); text-align: center;">
+            <a href="gfx_command_buffer_guide.html" style="color: var(--accent-cyan); text-decoration: none; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 8px;">
+                <span>⚡</span> GC520L Command Buffer 手冊 ➔
+            </a>
+        </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="main-content">
+        <!-- Hero Section -->
+        <section class="hero">
+            <div class="hero-chip-tags">
+                <span class="chip-tag">Nuvoton MA35 Family</span>
+                <span class="chip-tag purple">Vivante GC520L 2D Core</span>
+                <span class="chip-tag green">AArch64 Bare-Metal</span>
+            </div>
+            <h2>Vivante GC520L 2D 繪圖引擎操作原理與技術手冊</h2>
+            <p>
+                本手冊詳細解構 MA35 Family 晶片搭載的 Vivante GC520L 硬體 2D GPU 在裸機（Bare-Metal）AArch64 環境下的運作機制，
+                包含前端指令串流（Front-End Command Streamer）、2D 繪圖引擎（Drawing Engine）、DMA 記憶體排程、色彩空間轉換與 Porter-Duff 複合渲染原理。
+            </p>
+        </section>
+
+        <!-- System Architecture Overview -->
+        <section id="arch">
+            <div class="section-header">
+                <h2><span>⚙️</span> 核心系統與硬體架構</h2>
+            </div>
+            <div class="arch-grid">
+                <div class="arch-card">
+                    <div class="arch-card-icon">🧠</div>
+                    <h3>Dual Cortex-A35 & MMU</h3>
+                    <p>
+                        主控處理器透過非快取別名位址（<code>0x180000000ULL ~ 0x18FFFFFFFULL</code>）向 DDR 配置 GPU 專用繪圖緩衝區與指令緩衝區（Command Buffer），並在送交前執行 <code>dsb sy</code> 同步屏障。
+                    </p>
+                </div>
+                <div class="arch-card" id="fe-pipeline">
+                    <div class="arch-card-icon">⚡</div>
+                    <h3>GC520L FE & 2D DE 核心</h3>
+                    <p>
+                        GPU 包含 Front-End (FE) 指令剖析器與 2D Drawing Engine (DE)。FE 讀取連續 32-bit 命令字（<code>LOAD_STATE</code>, <code>START_DE</code>, <code>STALL</code>, <code>END</code>），驅動底層硬體光柵化引擎。
+                    </p>
+                </div>
+                <div class="arch-card">
+                    <div class="arch-card-icon">🖥️</div>
+                    <h3>DCUltra 顯示控制器</h3>
+                    <p>
+                        整合 1024x600 LCD RGB 介面，以 51MHz VPLL 像素時脈直接自 DDR <code>0x88000000</code> 進行 Scanout 輸出，搭配 AXI 高優先權通道確保零畫面撕裂。
+                    </p>
+                </div>
+            </div>
+
+            <!-- Full LCD Visual Verification Screen -->
+            <div class="full-lcd-card">
+                <h3><span>🖥️</span> 1024x600 LCD 全螢幕 Framebuffer 渲染實測總覽</h3>
+                <p>MA35 Family 硬體 GC520L 2D GPU 直接輸出至 DDR <code>0x88000000</code>，經 DCUltra 控制器以 51MHz VPLL 掃描顯示，19 項運算與正交記憶體自檢全數硬體加速實測：</p>
+                <div class="full-lcd-compare">
+                    <figure>
+                        <img src="img/full_lcd_screen.png" alt="1024x600 LCD 總圖（示意）" class="op-img" />
+                        <figcaption><strong>總圖（示意）</strong> <span>img/full_lcd_screen.png</span></figcaption>
+                    </figure>
+                    <figure>
+                        <img src="img/captured_fb.png" alt="1024x600 LCD 實機擷取 framebuffer" class="op-img" />
+                        <figcaption><strong>實機擷取</strong> <span>img/captured_fb.png</span> <span class="crc-badge">CRC 0x15278F7E</span></figcaption>
+                    </figure>
+                </div>
+
+                <!-- Layout Region Map -->
+                <div style="margin-top: 24px; background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: var(--radius-lg); padding: 22px 26px; box-shadow: var(--shadow-sm);">
+                    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; border-bottom: 1px solid var(--border-color); padding-bottom: 12px;">
+                        <h4 style="color: var(--accent-cyan); font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px;">
+                            <span>🗺️</span> 1024x600 LCD 實體畫面區域佈局與 19 大測試套件對照表
+                        </h4>
+                        <span style="font-size: 12px; color: var(--text-muted); font-family: 'Fira Code', monospace;">Resolution: 1024 × 600 @ 32bpp</span>
+                    </div>
+
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; font-size: 13px;">
+                        <!-- Op 02 -->
+                        <div style="background: rgba(30, 41, 59, 0.6); padding: 14px 16px; border-radius: var(--radius-md); border-left: 4px solid #ef4444; transition: all 0.2s;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                                <strong style="color: #f8fafc; font-size: 14px;">Op 02：快速清屏與半透明填色</strong>
+                                <span style="font-family: 'Fira Code', monospace; font-size: 11px; background: rgba(239, 68, 68, 0.15); color: #fca5a5; padding: 2px 8px; border-radius: 4px;">x:30..216, y:25..229</span>
+                            </div>
+                            <p style="color: var(--text-secondary); font-size: 12px; margin: 0; line-height: 1.5;">6 區塊純硬體快速清屏調色盤 + 7th Tile 棋盤底圖 4 級透明度 (25%, 50%, 75%, 100%) 混合填色</p>
+                        </div>
+
+                        <!-- Op 03 -->
+                        <div style="background: rgba(30, 41, 59, 0.6); padding: 14px 16px; border-radius: var(--radius-md); border-left: 4px solid #10b981; transition: all 0.2s;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                                <strong style="color: #f8fafc; font-size: 14px;">Op 03：1:1 Direct BitBLT</strong>
+                                <span style="font-family: 'Fira Code', monospace; font-size: 11px; background: rgba(16, 185, 129, 0.15); color: #6ee7b7; padding: 2px 8px; border-radius: 4px;">x:250, y:55</span>
+                            </div>
+                            <p style="color: var(--text-secondary); font-size: 12px; margin: 0; line-height: 1.5;">64x64 來源點陣直接雙表面 DMA SRCCOPY 複製（含翡翠綠框標示）</p>
+                        </div>
+
+                        <!-- Op 04 -->
+                        <div style="background: rgba(30, 41, 59, 0.6); padding: 14px 16px; border-radius: var(--radius-md); border-left: 4px solid #f59e0b; transition: all 0.2s;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                                <strong style="color: #f8fafc; font-size: 14px;">Op 04：YUV ↔ RGB 色彩轉換套件</strong>
+                                <span style="font-family: 'Fira Code', monospace; font-size: 11px; background: rgba(245, 158, 11, 0.15); color: #fde68a; padding: 2px 8px; border-radius: 4px;">x:345..704, y:25..139</span>
+                            </div>
+                            <ul style="color: var(--text-secondary); font-size: 12px; margin: 6px 0 0 16px; padding: 0; line-height: 1.6;">
+                                <li>8 種 YUV 格式硬體解碼色塊 (<code>NV12</code>, <code>YV12</code>, <code>YUYV</code> 等)</li>
+                                <li>ITU-R BT.601 SMPTE 8 色彩條 & 2D U-V 連續色度光譜</li>
+                                <li>中性灰階亮度漸層 (Y: 16..235) 與 RGB565 目標格式</li>
+                            </ul>
+                        </div>
+
+                        <!-- Op 05 -->
+                        <div style="background: rgba(30, 41, 59, 0.6); padding: 14px 16px; border-radius: var(--radius-md); border-left: 4px solid #8b5cf6; transition: all 0.2s;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                                <strong style="color: #f8fafc; font-size: 14px;">Op 05：雙線性拉伸縮放套件</strong>
+                                <span style="font-family: 'Fira Code', monospace; font-size: 11px; background: rgba(139, 92, 246, 0.15); color: #c4b5fd; padding: 2px 8px; border-radius: 4px;">x:740..1009, y:25..153</span>
+                            </div>
+                            <ul style="color: var(--text-secondary); font-size: 12px; margin: 6px 0 0 16px; padding: 0; line-height: 1.6;">
+                                <li><code>2.0X</code> 雙線性平滑放大 (64x64 ➔ 128x128)</li>
+                                <li><code>0.5X</code> / <code>0.75X</code> 任意比例空間縮小與 <code>1:1</code> 點陣參照</li>
+                            </ul>
+                        </div>
+
+                        <!-- Op 06 -->
+                        <div style="background: rgba(30, 41, 59, 0.6); padding: 14px 16px; border-radius: var(--radius-md); border-left: 4px solid #06b6d4; transition: all 0.2s;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                                <strong style="color: #f8fafc; font-size: 14px;">Op 06：裁切、旋轉與鏡射套件</strong>
+                                <span style="font-family: 'Fira Code', monospace; font-size: 11px; background: rgba(6, 182, 212, 0.15); color: #a5f3fc; padding: 2px 8px; border-radius: 4px;">x:30..216, y:215..403</span>
+                            </div>
+                            <ul style="color: var(--text-secondary); font-size: 12px; margin: 6px 0 0 16px; padding: 0; line-height: 1.6;">
+                                <li>6 向旋轉與翻轉 (0° / 90° / 180° / 270° / Flip-H / Flip-V)</li>
+                                <li>來源中心 ROI 裁切 (32x32) 與 48x48 目的硬體視窗剪裁</li>
+                            </ul>
+                        </div>
+
+                        <!-- Op 07 -->
+                        <div style="background: rgba(30, 41, 59, 0.6); padding: 14px 16px; border-radius: var(--radius-md); border-left: 4px solid #ec4899; transition: all 0.2s;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                                <strong style="color: #f8fafc; font-size: 14px;">Op 07：16 種色彩混合全矩陣</strong>
+                                <span style="font-family: 'Fira Code', monospace; font-size: 11px; background: rgba(236, 72, 153, 0.15); color: #fbcfe8; padding: 2px 8px; border-radius: 4px;">x:250..466, y:220..442</span>
+                            </div>
+                            <p style="color: var(--text-secondary); font-size: 12px; margin: 0; line-height: 1.5;">完整 12 種 Porter-Duff 複合混合 + 4 種加法/預乘/反除旗標模式</p>
+                        </div>
+
+                        <!-- Op 08 -->
+                        <div style="background: rgba(30, 41, 59, 0.6); padding: 14px 16px; border-radius: var(--radius-md); border-left: 4px solid #3b82f6; transition: all 0.2s;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                                <strong style="color: #f8fafc; font-size: 14px;">Op 08：全域透明度調製階梯</strong>
+                                <span style="font-family: 'Fira Code', monospace; font-size: 11px; background: rgba(59, 130, 246, 0.15); color: #bfdbfe; padding: 2px 8px; border-radius: 4px;">x:510..717, y:220..285</span>
+                            </div>
+                            <p style="color: var(--text-secondary); font-size: 12px; margin: 0; line-height: 1.5;">8×8 深色棋盤格（<code>0xFF1E293B</code> / <code>0xFF334155</code>）+ 青色 SRC_OVER 25% / 50% / 75% / 100%</p>
+                        </div>
+
+                        <!-- Op 09 -->
+                        <div style="background: rgba(30, 41, 59, 0.6); padding: 14px 16px; border-radius: var(--radius-md); border-left: 4px solid #14b8a6; transition: all 0.2s;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                                <strong style="color: #f8fafc; font-size: 14px;">Op 09：8x8 硬體抖動擴散 (Dither)</strong>
+                                <span style="font-family: 'Fira Code', monospace; font-size: 11px; background: rgba(20, 184, 166, 0.15); color: #99f6e4; padding: 2px 8px; border-radius: 4px;">x:505..719, y:315..379</span>
+                            </div>
+                            <p style="color: var(--text-secondary); font-size: 12px; margin: 0; line-height: 1.5;">32bpp 原圖 vs 16bpp 無抖色（色帶截斷） vs 16bpp 硬體平滑抖色</p>
+                        </div>
+
+                        <!-- Op 10 & 11 -->
+                        <div style="background: rgba(30, 41, 59, 0.6); padding: 14px 16px; border-radius: var(--radius-md); border-left: 4px solid #eab308; transition: all 0.2s;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                                <strong style="color: #f8fafc; font-size: 14px;">Op 10 & 11：多圖層合成 & DMA 拷貝</strong>
+                                <span style="font-family: 'Fira Code', monospace; font-size: 11px; background: rgba(234, 179, 8, 0.15); color: #fef08a; padding: 2px 8px; border-radius: 4px;">x:520..710, y:435</span>
+                            </div>
+                            <p style="color: var(--text-secondary); font-size: 12px; margin: 0; line-height: 1.5;">3 圖層單指令並行合成 + GC520L 純硬體 DMA 高速區塊拷貝</p>
+                        </div>
+
+                        <!-- Op 16 -->
+                        <div style="background: rgba(30, 41, 59, 0.6); padding: 14px 16px; border-radius: var(--radius-md); border-left: 4px solid #06b6d4; transition: all 0.2s;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                                <strong style="color: #f8fafc; font-size: 14px;">Op 16：硬體向量畫線 (COMMAND_LINE)</strong>
+                                <span style="font-family: 'Fira Code', monospace; font-size: 11px; background: rgba(6, 182, 212, 0.15); color: #a5f3fc; padding: 2px 8px; border-radius: 4px;">x:830..926, y:215..311</span>
+                            </div>
+                            <p style="color: var(--text-secondary); font-size: 12px; margin: 0; line-height: 1.5;">正交十字網格線、12 向等角度星芒光束、旋轉菱形向量線框</p>
+                        </div>
+
+                        <!-- Op 17 -->
+                        <div style="background: rgba(30, 41, 59, 0.6); padding: 14px 16px; border-radius: var(--radius-md); border-left: 4px solid #f43f5e; transition: all 0.2s;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                                <strong style="color: #f8fafc; font-size: 14px;">Op 17：硬體色彩鍵去背 (PE_TRANSPARENCY)</strong>
+                                <span style="font-family: 'Fira Code', monospace; font-size: 11px; background: rgba(244, 63, 94, 0.15); color: #fecdd3; padding: 2px 8px; border-radius: 4px;">x:830..926, y:335..431</span>
+                            </div>
+                            <p style="color: var(--text-secondary); font-size: 12px; margin: 0; line-height: 1.5;">來源洋紅色（<code>0xFF00FF</code>）硬體穿透 + 目的孔隙選擇性保護寫入</p>
+                        </div>
+
+                        <!-- Op 18 -->
+                        <div style="background: rgba(30, 41, 59, 0.6); padding: 14px 16px; border-radius: var(--radius-md); border-left: 4px solid #10b981; transition: all 0.2s;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                                <strong style="color: #f8fafc; font-size: 14px;">Op 18：8x8 筆刷與圖樣平鋪套件</strong>
+                                <span style="font-family: 'Fira Code', monospace; font-size: 11px; background: rgba(16, 185, 129, 0.15); color: #6ee7b7; padding: 2px 8px; border-radius: 4px;">x:830..926, y:455..551</span>
+                            </div>
+                            <p style="color: var(--text-secondary); font-size: 12px; margin: 0; line-height: 1.5;">8×8 彩色平鋪 (PatBlt)、8×8 單色網底 (Hatching)、帶圖樣向量線條</p>
+                        </div>
+
+                        <!-- Op 19 -->
+                        <div style="background: rgba(30, 41, 59, 0.6); padding: 14px 16px; border-radius: var(--radius-md); border-left: 4px solid #8b5cf6; transition: all 0.2s;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                                <strong style="color: #f8fafc; font-size: 14px;">Op 19：1-bit 單色 / 8-bit 抗鋸齒字型貼圖與零拷貝串流 Session 管線</strong>
+                                <span style="font-family: 'Fira Code', monospace; font-size: 11px; background: rgba(139, 92, 246, 0.15); color: #c084fc; padding: 2px 8px; border-radius: 4px;">x:932..1015, y:455..550</span>
+                            </div>
+                            <p style="color: var(--text-secondary); font-size: 12px; margin: 0; line-height: 1.5;">GC520L PE 2.0 單色/A8擴展、透明/實心ROP4、4-API零拷貝串流Session (begin/append/finish/abort)</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Operations Section -->
+        <section id="operations">
+            <div class="section-header">
+                <h2><span>🎨</span> 2D Operation 功能細節與原理</h2>
+                <span class="section-count">19 核心功能 + 正交自檢機制</span>
+            </div>
+
+            <!-- OP 1 -->
+            <div class="op-block" id="op1">
+                <div class="op-header">
+                    <div class="op-title-group">
+                        <div class="op-badge">Op 01</div>
+                        <div class="op-title-text">
+                            <h3>硬體特徵與能力查詢 (Hardware Feature Query)</h3>
+                            <p>Query Chip ID, Silicon Revision & Hardware IP Capabilities</p>
+                        </div>
+                    </div>
+                    <div class="op-api-tag">gfx_query_feature()</div>
+                </div>
+                <div class="op-body">
+                    <div class="op-text-col">
+                        <h4>動作原理</h4>
+                        <p>
+                            透過 MMIO 暫存器讀取 GC520L 的硬體特徵碼（<code>HI_ChipIdentity</code> @ <code>0x00018</code> 與 <code>HI_ChipFeature</code> @ <code>0x0001C</code>；<code>HI_ChipRev</code> 在 <code>0x00024</code>），
+                            取得晶片矽智財（Silicon IP）出廠時固化的硬體支援能力，包括硬體縮放器、色彩空間轉換矩陣、旋轉器與多來源合成器等。
+                        </p>
+                        <h4>核心能力旗標</h4>
+                        <ul>
+                            <li><code>GFX_SCALING</code>：支援任意比例雙線性濾波縮放</li>
+                            <li><code>GFX_ROTATION</code>：支援 0°/90°/180°/270° 無損硬體旋轉</li>
+                            <li><code>GFX_SRC_YUV</code>：支援 YUV420P / NV12 / YUYV 硬體解碼</li>
+                            <li><code>GFX_MULTI_SOURCE_BLT</code>：支援最高 8 圖層單指令並行合成</li>
+                        </ul>
+                    </div>
+                    <div class="reg-flow-box">
+                        <div class="reg-flow-header">
+                            <span>暫存器讀取對應</span>
+                            <span>MMIO Read</span>
+                        </div>
+                        <table class="reg-table">
+                            <thead><tr><th>暫存器名稱</th><th>位址</th><th>實機讀取值 (MA35 Family GC520L)</th></tr></thead>
+                            <tbody>
+                                <tr><td>HI_ChipIdentity</td><td><code>0x40280018</code></td><td><code class="val">0x14010000</code></td></tr>
+                                <tr><td>HI_ChipFeature (chipFeatures)</td><td><code>0x4028001C</code></td><td><code class="val">0xE02C7ECB (2D/FastClear/Scaler/CSC)</code></td></tr>
+                                <tr><td>HI_ChipModel</td><td><code>0x40280020</code></td><td><code class="val">0x00000520 (GC520 IP)</code></td></tr>
+                                <tr><td>HI_ChipRev</td><td><code>0x40280024</code></td><td><code class="val">0x00005341</code></td></tr>
+                                <tr><td>HI_MinorFeature0</td><td><code>0x40280034</code></td><td><code class="val">0xE9399EFF (PE2.0 / 8K / A8Target)</code></td></tr>
+                                <tr><td>HI_MinorFeature1</td><td><code>0x40280074</code></td><td><code class="val">0xFE1FB2DB (2D Dither / Mirror / UV Swizzle)</code></td></tr>
+                                <tr><td>HI_MinorFeature2</td><td><code>0x40280084</code></td><td><code class="val">0xCEFF0080 (4-Source Multi-Blit / FilterBlit+)</code></td></tr>
+                                <tr><td>HI_MinorFeature3</td><td><code>0x40280088</code></td><td><code class="val">0x10000005 (8-Source Multi-Blit EX / Rotation Stall Fix)</code></td></tr>
+                                <tr><td>HI_ProductId</td><td><code>0x402800A8</code></td><td><code class="val">0x00005202 (NUM=520 TYPE=0 GRADE=2)</code></td></tr>
+                                <tr><td>HI_ClockControl</td><td><code>0x40280000</code></td><td><code class="val">0x00070901 (500MHz)</code></td></tr>
+                            </tbody>
+                        </table>
+
+                        <!-- Collapsible Feature Bitset Breakdowns -->
+                        <details class="feature-details" open>
+                            <summary class="feature-summary">
+                                <span>📋 HI_ChipFeature (0x0001C = 0xE02C7ECB) 主要特性位元表</span>
+                                <span style="font-size: 11px; color: var(--accent-cyan);">展開/收合</span>
+                            </summary>
+                            <table class="feature-table">
+                                <thead><tr><th>Bit</th><th>Feature Name</th><th>Status</th><th>Description</th></tr></thead>
+                                <tbody>
+                                    <tr><td>00</td><td><code>FAST_CLEAR</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Fast surface clear available</td></tr>
+                                    <tr><td>01</td><td><code>SPECIAL_ANTI_ALIASING</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Special AA (FSAA) support</td></tr>
+                                    <tr><td>02</td><td><code>PIPE_3D</code></td><td><span class="status-tag no">NO (0)</span></td><td>3D pipeline is present</td></tr>
+                                    <tr><td>03</td><td><code>DXT_TEXTURE_COMPRESS</code></td><td><span class="status-tag yes">YES (1)</span></td><td>DXT texture compression decode</td></tr>
+                                    <tr><td>04</td><td><code>DEBUG_MODE</code></td><td><span class="status-tag no">NO (0)</span></td><td>Debug registers present</td></tr>
+                                    <tr><td>05</td><td><code>Z_COMPRESSION</code></td><td><span class="status-tag no">NO (0)</span></td><td>Depth and color buffer compression</td></tr>
+                                    <tr><td>06</td><td><code>YUV420_SCALER</code></td><td><span class="status-tag yes">YES (1)</span></td><td>YUV 4:2:0 support in filter blit / CSC</td></tr>
+                                    <tr><td>07</td><td><code>MSAA</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Multi-Sample Anti-Aliasing</td></tr>
+                                    <tr><td>08</td><td><code>DC</code></td><td><span class="status-tag no">NO (0)</span></td><td>Integrated display controller</td></tr>
+                                    <tr><td>09</td><td><code>PIPE_2D</code></td><td><span class="status-tag yes">YES (1)</span></td><td>2D drawing engine is present</td></tr>
+                                    <tr><td>10</td><td><code>ETC1_TEXTURE_COMPRESS</code></td><td><span class="status-tag yes">YES (1)</span></td><td>ETC1 texture compression decode</td></tr>
+                                    <tr><td>11</td><td><code>FAST_SCALER</code></td><td><span class="status-tag yes">YES (1)</span></td><td>HD / bilinear hardware scaler present</td></tr>
+                                    <tr><td>12</td><td><code>HIGH_DYNAMIC_RANGE</code></td><td><span class="status-tag yes">YES (1)</span></td><td>High dynamic range (HDR) support</td></tr>
+                                    <tr><td>13</td><td><code>YUV420_TILER</code></td><td><span class="status-tag yes">YES (1)</span></td><td>YUV 4:2:0 tiler memory layout support</td></tr>
+                                    <tr><td>14</td><td><code>MODULE_CG</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Module-level clock gating available</td></tr>
+                                    <tr><td>15</td><td><code>MIN_AREA</code></td><td><span class="status-tag no">NO (0)</span></td><td>Optimized for minimum die area</td></tr>
+                                    <tr><td>16</td><td><code>NO_EARLY_Z</code></td><td><span class="status-tag no">NO (0)</span></td><td>No early-Z rejection unit</td></tr>
+                                    <tr><td>17</td><td><code>NO_422_TEXTURE</code></td><td><span class="status-tag no">NO (0)</span></td><td>No 4:2:2 YUV input (0 = 4:2:2 supported)</td></tr>
+                                    <tr><td>18</td><td><code>BUFFER_INTERLEAVING</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Supports buffer interleaving</td></tr>
+                                    <tr><td>19</td><td><code>BYTE_WRITE_2D</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Supports byte write in 2D engine</td></tr>
+                                    <tr><td>20</td><td><code>NO_SCALER</code></td><td><span class="status-tag no">NO (0)</span></td><td>No 2D scaler (0 = Scaler present)</td></tr>
+                                    <tr><td>21</td><td><code>YUY2_AVERAGING</code></td><td><span class="status-tag yes">YES (1)</span></td><td>YUY2 averaging support in resolve</td></tr>
+                                    <tr><td>22</td><td><code>HALF_PE_CACHE</code></td><td><span class="status-tag no">NO (0)</span></td><td>Pixel engine cache is half size</td></tr>
+                                    <tr><td>23</td><td><code>HALF_TX_CACHE</code></td><td><span class="status-tag no">NO (0)</span></td><td>Texture cache is half size</td></tr>
+                                    <tr><td>24</td><td><code>YUY2_RENDER_TARGET</code></td><td><span class="status-tag no">NO (0)</span></td><td>YUY2 render target / resolve support</td></tr>
+                                    <tr><td>25</td><td><code>MEM32</code></td><td><span class="status-tag no">NO (0)</span></td><td>32-bit physical memory addressing</td></tr>
+                                    <tr><td>26</td><td><code>PIPE_VG</code></td><td><span class="status-tag no">NO (0)</span></td><td>OpenVG vector engine present</td></tr>
+                                    <tr><td>27</td><td><code>VGTS</code></td><td><span class="status-tag no">NO (0)</span></td><td>OpenVG vector tessellator present</td></tr>
+                                    <tr><td>28</td><td><code>FE20</code></td><td><span class="status-tag no">NO (0)</span></td><td>Front-End 2.0 command streamer</td></tr>
+                                    <tr><td>29</td><td><code>BYTE_WRITE_3D</code></td><td><span class="status-tag yes">YES (1)</span></td><td>3D pixel engine byte write capability</td></tr>
+                                    <tr><td>30</td><td><code>RS_YUV_TARGET</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Supports resolving into YUV target</td></tr>
+                                    <tr><td>31</td><td><code>32_BIT_INDICES</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Supports 32-bit indexed draw</td></tr>
+                                </tbody>
+                            </table>
+                        </details>
+
+                        <details class="feature-details">
+                            <summary class="feature-summary">
+                                <span>📋 HI_MinorFeature0 (0x00034 = 0xE9399EFF) 次級特性 0</span>
+                                <span style="font-size: 11px; color: var(--accent-cyan);">展開/收合</span>
+                            </summary>
+                            <table class="feature-table">
+                                <thead><tr><th>Bit</th><th>Feature Name</th><th>Status</th><th>Description</th></tr></thead>
+                                <tbody>
+                                    <tr><td>00</td><td><code>FLIP_Y</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Y-axis vertical flipping in resolve</td></tr>
+                                    <tr><td>01</td><td><code>DUAL_RETURN_BUS</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Dual return bus from HI to clients</td></tr>
+                                    <tr><td>02</td><td><code>ENDIANNESS_CONFIG</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Configurable endianness support</td></tr>
+                                    <tr><td>03</td><td><code>TEXTURE_8K</code></td><td><span class="status-tag yes">YES (1)</span></td><td>8Kx8K texture dimension support</td></tr>
+                                    <tr><td>04</td><td><code>CORRECT_TEX_CONVERTER</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Texture converter correction</td></tr>
+                                    <tr><td>05</td><td><code>SPECIAL_MSAA_LOD</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Special LOD calculation with MSAA</td></tr>
+                                    <tr><td>06</td><td><code>FAST_CLEAR_FLUSH</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Fast clear cache auto-flush</td></tr>
+                                    <tr><td>07</td><td><code>2DPE20</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Pixel Engine 2.0 (PE 2.0) present</td></tr>
+                                    <tr><td>08</td><td><code>CORRECT_AUTO_DISABLE</code></td><td><span class="status-tag no">NO (0)</span></td><td>Correct auto-disable counter</td></tr>
+                                    <tr><td>09</td><td><code>RENDERTARGET_8K</code></td><td><span class="status-tag yes">YES (1)</span></td><td>8Kx8K render target buffer support</td></tr>
+                                    <tr><td>10</td><td><code>2BITPERTILE</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Two status bits per tile</td></tr>
+                                    <tr><td>11</td><td><code>SEPARATE_TILE_STATUS</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Separate tile status in interleaved mode</td></tr>
+                                    <tr><td>12</td><td><code>SUPER_TILED</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Super-tile memory layout support</td></tr>
+                                    <tr><td>13</td><td><code>VG_20</code></td><td><span class="status-tag no">NO (0)</span></td><td>OpenVG 2.0 vector pipe updates</td></tr>
+                                    <tr><td>14</td><td><code>TS_EXTENDED_COMMANDS</code></td><td><span class="status-tag no">NO (0)</span></td><td>Extended commands for VG tessellator</td></tr>
+                                    <tr><td>15</td><td><code>COMPRESSION_FIFO_FIXED</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Compression FIFO bug fix applied</td></tr>
+                                    <tr><td>16</td><td><code>HAS_SIGN_FLOOR_CEIL</code></td><td><span class="status-tag yes">YES (1)</span></td><td>SIGN, FLOOR, CEIL shader instructions</td></tr>
+                                    <tr><td>17</td><td><code>VG_FILTER</code></td><td><span class="status-tag no">NO (0)</span></td><td>OpenVG filter unit available</td></tr>
+                                    <tr><td>18</td><td><code>VG_21</code></td><td><span class="status-tag no">NO (0)</span></td><td>OpenVG 2.1 minor pipeline updates</td></tr>
+                                    <tr><td>19</td><td><code>SHADER_HAS_W</code></td><td><span class="status-tag yes">YES (1)</span></td><td>W-coordinate interpolation to shader</td></tr>
+                                    <tr><td>20</td><td><code>HAS_SQRT_TRIG</code></td><td><span class="status-tag yes">YES (1)</span></td><td>SQRT, SIN, COS hardware instructions</td></tr>
+                                    <tr><td>21</td><td><code>MORE_MINOR_FEATURES</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Chip has Minor Feature 1/2/3 registers</td></tr>
+                                    <tr><td>22</td><td><code>MC20</code></td><td><span class="status-tag no">NO (0)</span></td><td>Memory controller 2.0 with split paths</td></tr>
+                                    <tr><td>23</td><td><code>MSAA_SIDEBAND</code></td><td><span class="status-tag no">NO (0)</span></td><td>MSAA data routed to sideband FIFO</td></tr>
+                                    <tr><td>24</td><td><code>BUG_FIXES0</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Hardware silicon bug fixes set 0</td></tr>
+                                    <tr><td>25</td><td><code>VAA</code></td><td><span class="status-tag no">NO (0)</span></td><td>Coverage anti-aliasing support</td></tr>
+                                    <tr><td>26</td><td><code>BYPASS_IN_MSAA</code></td><td><span class="status-tag no">NO (0)</span></td><td>Shader bypass mode with MSAA enabled</td></tr>
+                                    <tr><td>27</td><td><code>HZ</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Hierarchical Z-buffer (HZ) support</td></tr>
+                                    <tr><td>28</td><td><code>NEW_TEXTURE</code></td><td><span class="status-tag no">NO (0)</span></td><td>New texture sampling unit</td></tr>
+                                    <tr><td>29</td><td><code>2D_A8_TARGET</code></td><td><span class="status-tag yes">YES (1)</span></td><td>2D engine supports A8 alpha target</td></tr>
+                                    <tr><td>30</td><td><code>CORRECT_STENCIL</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Correct stencil behavior in depth only</td></tr>
+                                    <tr><td>31</td><td><code>ENHANCE_VR</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Enhanced video rasterizer (VR)</td></tr>
+                                </tbody>
+                            </table>
+                        </details>
+
+                        <details class="feature-details">
+                            <summary class="feature-summary">
+                                <span>📋 HI_MinorFeature1 (0x00074 = 0xFE1FB2DB) 次級特性 1</span>
+                                <span style="font-size: 11px; color: var(--accent-cyan);">展開/收合</span>
+                            </summary>
+                            <table class="feature-table">
+                                <thead><tr><th>Bit</th><th>Feature Name</th><th>Status</th><th>Description</th></tr></thead>
+                                <tbody>
+                                    <tr><td>00</td><td><code>RSUV_SWIZZLE</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Resolve UV chroma swizzle support</td></tr>
+                                    <tr><td>01</td><td><code>V2_COMPRESSION</code></td><td><span class="status-tag yes">YES (1)</span></td><td>V2 memory compression support</td></tr>
+                                    <tr><td>02</td><td><code>VG_DOUBLE_BUFFER</code></td><td><span class="status-tag no">NO (0)</span></td><td>Double buffering support for VG</td></tr>
+                                    <tr><td>03</td><td><code>EXTRA_EVENT_STATES</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Extra event interrupt states</td></tr>
+                                    <tr><td>04</td><td><code>NO_STRIPING_NEEDED</code></td><td><span class="status-tag yes">YES (1)</span></td><td>No striping needed on memory paths</td></tr>
+                                    <tr><td>05</td><td><code>TEXTURE_STRIDE</code></td><td><span class="status-tag no">NO (0)</span></td><td>Texture stride and addressing support</td></tr>
+                                    <tr><td>06</td><td><code>BUG_FIXES3</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Hardware silicon bug fixes set 3</td></tr>
+                                    <tr><td>07</td><td><code>AUTO_DISABLE</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Correct auto-disable counter</td></tr>
+                                    <tr><td>08</td><td><code>AUTO_RESTART_TS</code></td><td><span class="status-tag no">NO (0)</span></td><td>Auto-restart tessellation unit</td></tr>
+                                    <tr><td>09</td><td><code>DISABLE_PE_GATING</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Disable pixel engine clock gating</td></tr>
+                                    <tr><td>10</td><td><code>L2_WINDOWING</code></td><td><span class="status-tag no">NO (0)</span></td><td>L2 cache windowing support</td></tr>
+                                    <tr><td>11</td><td><code>HALF_FLOAT</code></td><td><span class="status-tag no">NO (0)</span></td><td>16-bit half-precision float (FP16)</td></tr>
+                                    <tr><td>12</td><td><code>PIXEL_DITHER</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Pixel-level hardware color dithering</td></tr>
+                                    <tr><td>13</td><td><code>TWO_STENCIL_REFERENCE</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Two stencil reference values support</td></tr>
+                                    <tr><td>14</td><td><code>EXTENDED_PIXEL_FORMAT</code></td><td><span class="status-tag no">NO (0)</span></td><td>Extended pixel format support</td></tr>
+                                    <tr><td>15</td><td><code>CORRECT_MIN_MAX_DEPTH</code></td><td><span class="status-tag yes">YES (1)</span></td><td>EEZ and HZ depth calculation correct</td></tr>
+                                    <tr><td>16</td><td><code>2D_DITHER</code></td><td><span class="status-tag yes">YES (1)</span></td><td>2D hardware dither & filter+alpha</td></tr>
+                                    <tr><td>17</td><td><code>BUG_FIXES5</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Hardware silicon bug fixes set 5</td></tr>
+                                    <tr><td>18</td><td><code>NEW_2D</code></td><td><span class="status-tag yes">YES (1)</span></td><td>2D mirror extension (H/V flip blit)</td></tr>
+                                    <tr><td>19</td><td><code>NEW_FP</code></td><td><span class="status-tag yes">YES (1)</span></td><td>New floating point arithmetic unit</td></tr>
+                                    <tr><td>20</td><td><code>TEXTURE_HALIGN</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Configurable texture horizontal align</td></tr>
+                                    <tr><td>21</td><td><code>NON_POWER_OF_TWO</code></td><td><span class="status-tag no">NO (0)</span></td><td>Enhanced non-power-of-two texture</td></tr>
+                                    <tr><td>22</td><td><code>LINEAR_TEXTURE_SUPPORT</code></td><td><span class="status-tag no">NO (0)</span></td><td>Linear texture layout memory support</td></tr>
+                                    <tr><td>23</td><td><code>HALTI0</code></td><td><span class="status-tag no">NO (0)</span></td><td>Halti 0 texture and vertex features</td></tr>
+                                    <tr><td>24</td><td><code>CORRECT_OVERFLOW_VG</code></td><td><span class="status-tag no">NO (0)</span></td><td>Correct overflow handling in OpenVG</td></tr>
+                                    <tr><td>25</td><td><code>NEGATIVE_LOG_FIX</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Negative logarithm calculation fix</td></tr>
+                                    <tr><td>26</td><td><code>RESOLVE_OFFSET</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Resolve with offset address support</td></tr>
+                                    <tr><td>27</td><td><code>OK_TO_GATE_AXI_CLOCK</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Automatic AXI clock gating support</td></tr>
+                                    <tr><td>28</td><td><code>MMU_VERSION</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Hardware MMU memory translation unit</td></tr>
+                                    <tr><td>29</td><td><code>WIDE_LINE</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Wide line primitive rasterization</td></tr>
+                                    <tr><td>30</td><td><code>BUG_FIXES6</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Hardware silicon bug fixes set 6</td></tr>
+                                    <tr><td>31</td><td><code>FC_FLUSH_STALL</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Fast clear flush stall synchronization</td></tr>
+                                </tbody>
+                            </table>
+                        </details>
+
+                        <details class="feature-details">
+                            <summary class="feature-summary">
+                                <span>📋 HI_MinorFeature2 (0x00084 = 0xCEFF0080) 次級特性 2</span>
+                                <span style="font-size: 11px; color: var(--accent-cyan);">展開/收合</span>
+                            </summary>
+                            <table class="feature-table">
+                                <thead><tr><th>Bit</th><th>Feature Name</th><th>Status</th><th>Description</th></tr></thead>
+                                <tbody>
+                                    <tr><td>00</td><td><code>LINE_LOOP</code></td><td><span class="status-tag no">NO (0)</span></td><td>Line loop primitive rendering</td></tr>
+                                    <tr><td>01</td><td><code>LOGIC_OP</code></td><td><span class="status-tag no">NO (0)</span></td><td>Logic raster operations (ROP)</td></tr>
+                                    <tr><td>02</td><td><code>SEAMLESS_CUBE_MAP</code></td><td><span class="status-tag no">NO (0)</span></td><td>Seamless cube map texture filtering</td></tr>
+                                    <tr><td>03</td><td><code>SUPERTILED_TEXTURE</code></td><td><span class="status-tag no">NO (0)</span></td><td>Super-tiled texture memory acceleration</td></tr>
+                                    <tr><td>04</td><td><code>LINEAR_PE</code></td><td><span class="status-tag no">NO (0)</span></td><td>Linear pixel engine rasterization</td></tr>
+                                    <tr><td>05</td><td><code>RECT_PRIMITIVE</code></td><td><span class="status-tag no">NO (0)</span></td><td>Rectangle primitive hardware render</td></tr>
+                                    <tr><td>06</td><td><code>COMPOSITION</code></td><td><span class="status-tag no">NO (0)</span></td><td>Integrated composition engine present</td></tr>
+                                    <tr><td>07</td><td><code>CORRECT_AUTO_DISABLE_CNT</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Correct auto-disable counter logic</td></tr>
+                                    <tr><td>08</td><td><code>PE_SWIZZLE</code></td><td><span class="status-tag no">NO (0)</span></td><td>Pixel engine color channel swizzle</td></tr>
+                                    <tr><td>09</td><td><code>END_EVENT</code></td><td><span class="status-tag no">NO (0)</span></td><td>Draw end event interrupt trigger</td></tr>
+                                    <tr><td>10</td><td><code>S1S8</code></td><td><span class="status-tag no">NO (0)</span></td><td>Extended stencil format support</td></tr>
+                                    <tr><td>11</td><td><code>HALTI1</code></td><td><span class="status-tag no">NO (0)</span></td><td>Halti 1 extended texture state block</td></tr>
+                                    <tr><td>12</td><td><code>RGB888</code></td><td><span class="status-tag no">NO (0)</span></td><td>RGB888 24-bit compact format support</td></tr>
+                                    <tr><td>13</td><td><code>TX__YUV_ASSEMBLER</code></td><td><span class="status-tag no">NO (0)</span></td><td>Texture YUV hardware assembler</td></tr>
+                                    <tr><td>14</td><td><code>DYNAMIC_FREQ_SCALING</code></td><td><span class="status-tag no">NO (0)</span></td><td>Dynamic frequency scaling (DFS)</td></tr>
+                                    <tr><td>15</td><td><code>TX_FILTER</code></td><td><span class="status-tag no">NO (0)</span></td><td>Extended texture filter state unit</td></tr>
+                                    <tr><td>16</td><td><code>FULL_DIRECTFB</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Full DirectFB acceleration compatibility</td></tr>
+                                    <tr><td>17</td><td><code>2D_TILING</code></td><td><span class="status-tag yes">YES (1)</span></td><td>2D tiling layout & single-pass filter</td></tr>
+                                    <tr><td>18</td><td><code>THREAD_WALKER_IN_PS</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Pixel shader thread walker engine</td></tr>
+                                    <tr><td>19</td><td><code>TILE_FILLER</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Hardware fast tile filler unit</td></tr>
+                                    <tr><td>20</td><td><code>YUV_STANDARD</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Standard YUV color matrix conversion</td></tr>
+                                    <tr><td>21</td><td><code>2D_MULTI_SOURCE_BLIT</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Up to 4-source multi-layer blit (Op 10)</td></tr>
+                                    <tr><td>22</td><td><code>YUV_CONVERSION</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Dedicated hardware YUV conversion unit</td></tr>
+                                    <tr><td>23</td><td><code>FLUSH_FIXED_2D</code></td><td><span class="status-tag yes">YES (1)</span></td><td>2D pipeline flush synchronization fix</td></tr>
+                                    <tr><td>24</td><td><code>INTERLEAVER</code></td><td><span class="status-tag no">NO (0)</span></td><td>Multi-channel interleaver engine</td></tr>
+                                    <tr><td>25</td><td><code>MIXED_STREAMS</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Mixed command streamer support</td></tr>
+                                    <tr><td>26</td><td><code>2D_420_L2CACHE</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Dedicated 2D YUV420 L2 cache controller</td></tr>
+                                    <tr><td>27</td><td><code>BUG_FIXES7</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Hardware silicon bug fixes set 7</td></tr>
+                                    <tr><td>28</td><td><code>2D_NO_INDEX8_BRUSH</code></td><td><span class="status-tag no">NO (0)</span></td><td>2D brush index8 mode optimization</td></tr>
+                                    <tr><td>29</td><td><code>TEXTURE_TILED_READ</code></td><td><span class="status-tag no">NO (0)</span></td><td>Texture tiled read status support</td></tr>
+                                    <tr><td>30</td><td><code>DECOMPRESS_Z16</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Z16 depth decompression support</td></tr>
+                                    <tr><td>31</td><td><code>BUG_FIXES8</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Indexed triangle strip bug fix</td></tr>
+                                </tbody>
+                            </table>
+                        </details>
+
+                        <details class="feature-details">
+                            <summary class="feature-summary">
+                                <span>📋 HI_MinorFeature3 (0x00088 = 0x10000005) 次級特性 3</span>
+                                <span style="font-size: 11px; color: var(--accent-cyan);">展開/收合</span>
+                            </summary>
+                            <table class="feature-table">
+                                <thead><tr><th>Bit</th><th>Feature Name</th><th>Status</th><th>Description</th></tr></thead>
+                                <tbody>
+                                    <tr><td>00</td><td><code>ROTATION_STALL_FIX</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Rotation stall silicon fix</td></tr>
+                                    <tr><td>01</td><td><code>OCL_ONLY</code></td><td><span class="status-tag no">NO (0)</span></td><td>OpenCL-only product configuration</td></tr>
+                                    <tr><td>02</td><td><code>2D_MULTI_SOURCE_BLT_EX</code></td><td><span class="status-tag yes">YES (1)</span></td><td>8 instead of 4 multi-source blit sources (Op 10 BLOCK8)</td></tr>
+                                    <tr><td>03</td><td><code>INSTRUCTION_CACHE</code></td><td><span class="status-tag no">NO (0)</span></td><td>Shader instruction cache</td></tr>
+                                    <tr><td>04</td><td><code>GEOMETRY_SHADER</code></td><td><span class="status-tag no">NO (0)</span></td><td>Geometry shader unit</td></tr>
+                                    <tr><td>05</td><td><code>TEX_COMPRESSION_SUPERTILED</code></td><td><span class="status-tag no">NO (0)</span></td><td>Supertiled texture compression</td></tr>
+                                    <tr><td>06</td><td><code>GENERICS</code></td><td><span class="status-tag no">NO (0)</span></td><td>Generic shader attributes</td></tr>
+                                    <tr><td>07</td><td><code>BUG_FIXES9</code></td><td><span class="status-tag no">NO (0)</span></td><td>Hardware silicon bug fixes set 9</td></tr>
+                                    <tr><td>08</td><td><code>FAST_MSAA</code></td><td><span class="status-tag no">NO (0)</span></td><td>Fast MSAA path</td></tr>
+                                    <tr><td>09</td><td><code>WCLIP</code></td><td><span class="status-tag no">NO (0)</span></td><td>W-clipping</td></tr>
+                                    <tr><td>10</td><td><code>BUG_FIXES10</code></td><td><span class="status-tag no">NO (0)</span></td><td>Hardware silicon bug fixes set 10</td></tr>
+                                    <tr><td>11</td><td><code>UNIFIED_SAMPLERS</code></td><td><span class="status-tag no">NO (0)</span></td><td>Unified sampler architecture</td></tr>
+                                    <tr><td>12</td><td><code>BUG_FIXES11</code></td><td><span class="status-tag no">NO (0)</span></td><td>Hardware silicon bug fixes set 11</td></tr>
+                                    <tr><td>13</td><td><code>PERFORMANCE_COUNTERS</code></td><td><span class="status-tag no">NO (0)</span></td><td>Performance counter block</td></tr>
+                                    <tr><td>14</td><td><code>HAS_FAST_TRANSCENDENTALS</code></td><td><span class="status-tag no">NO (0)</span></td><td>Fast transcendental shader ops</td></tr>
+                                    <tr><td>15</td><td><code>BUG_FIXES12</code></td><td><span class="status-tag no">NO (0)</span></td><td>Hardware silicon bug fixes set 12</td></tr>
+                                    <tr><td>16</td><td><code>BUG_FIXES13</code></td><td><span class="status-tag no">NO (0)</span></td><td>Hardware silicon bug fixes set 13</td></tr>
+                                    <tr><td>17</td><td><code>DE_ENHANCEMENTS1</code></td><td><span class="status-tag no">NO (0)</span></td><td>Drawing engine enhancements 1</td></tr>
+                                    <tr><td>18</td><td><code>ACE</code></td><td><span class="status-tag no">NO (0)</span></td><td>ACE color engine</td></tr>
+                                    <tr><td>19</td><td><code>TX_ENHANCEMENTS1</code></td><td><span class="status-tag no">NO (0)</span></td><td>Texture unit enhancements 1</td></tr>
+                                    <tr><td>20</td><td><code>SH_ENHANCEMENTS1</code></td><td><span class="status-tag no">NO (0)</span></td><td>Shader enhancements 1</td></tr>
+                                    <tr><td>21</td><td><code>SH_ENHANCEMENTS2</code></td><td><span class="status-tag no">NO (0)</span></td><td>Shader enhancements 2</td></tr>
+                                    <tr><td>22</td><td><code>PE_ENHANCEMENTS1</code></td><td><span class="status-tag no">NO (0)</span></td><td>Pixel engine enhancements 1</td></tr>
+                                    <tr><td>23</td><td><code>2D_FC_SOURCE</code></td><td><span class="status-tag no">NO (0)</span></td><td>2D fast-clear source</td></tr>
+                                    <tr><td>24</td><td><code>BUG_FIXES_14</code></td><td><span class="status-tag no">NO (0)</span></td><td>Hardware silicon bug fixes set 14</td></tr>
+                                    <tr><td>25</td><td><code>POWER_OPTIMIZATIONS_0</code></td><td><span class="status-tag no">NO (0)</span></td><td>Power optimizations set 0</td></tr>
+                                    <tr><td>26</td><td><code>NEW_HZ</code></td><td><span class="status-tag no">NO (0)</span></td><td>New hierarchical Z</td></tr>
+                                    <tr><td>27</td><td><code>PE_DITHER_FIX</code></td><td><span class="status-tag no">NO (0)</span></td><td>Pixel engine dither fix</td></tr>
+                                    <tr><td>28</td><td><code>DE_ENHANCEMENTS3</code></td><td><span class="status-tag yes">YES (1)</span></td><td>Drawing engine enhancements 3</td></tr>
+                                    <tr><td>29</td><td><code>SH_ENHANCEMENTS3</code></td><td><span class="status-tag no">NO (0)</span></td><td>Shader enhancements 3</td></tr>
+                                    <tr><td>30</td><td><code>SH_ENHANCEMENTS4</code></td><td><span class="status-tag no">NO (0)</span></td><td>Shader enhancements 4</td></tr>
+                                    <tr><td>31</td><td><code>TX_ENHANCEMENTS2</code></td><td><span class="status-tag no">NO (0)</span></td><td>Texture unit enhancements 2</td></tr>
+                                </tbody>
+                            </table>
+                        </details>
+                    </div>
+                    <div class="op-img-container">
+                        <img src="img/op1_feature_query.png" alt="Op 1 Feature Query Preview" class="op-img" />
+                        <div class="img-caption"><span>實測結果圖</span>：GC520L 矽智財識別與 4 大硬體加速模組特徵查詢 (100% 支援)</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- OP 2 -->
+            <div class="op-block" id="op2">
+                <div class="op-header">
+                    <div class="op-title-group">
+                        <div class="op-badge">Op 02</div>
+                        <div class="op-title-text">
+                            <h3>快速表面清除 (Fast Surface Clear & Solid Fill)</h3>
+                            <p>High-Bandwidth DMA Hardware Solid Color Block Fill</p>
+                        </div>
+                    </div>
+                    <div class="op-api-tag">gfx_fill()</div>
+                </div>
+                <div class="op-body">
+                    <div class="op-text-col">
+                        <h4>動作原理</h4>
+                        <p>
+                            利用 GC520L 2D Drawing Engine 的純硬體填色（Solid Color Fill）管線。CPU 完全無需介入像素運算，只需發射 <code>LOAD_STATE</code> 命令載入填色色彩與幾何座標，
+                            GPU 的 Destination DMA 即會以 64-bit/128-bit 突發傳輸（Burst Write）極速覆寫 DDR，頻寬效率高達 CPU 軟體 memset 的 8 倍以上。
+                            當啟用 <code>GFX_GLOBAL_ALPHA</code> 或 <code>GFX_BLEND</code> 時，<code>gfx_fill()</code> 自動調度 PE 2.0 混合管線進行半透明色塊填色 (Translucent Blended Fill)。
+                        </p>
+                        <h4>應用場景</h4>
+                        <ul>
+                            <li>UI 視窗背景色初始化、畫布換頁清除（Double Buffering Clear）</li>
+                            <li>色塊元件、按鈕、分隔線與矩形背景填充</li>
+                            <li>半透明遮罩、陰影與全域透明度色塊疊加 (Global Alpha Tinting)</li>
+                        </ul>
+                    </div>
+                    <div class="reg-flow-box">
+                        <div class="reg-flow-header">
+                            <span>FE 指令與 2D DE 狀態配置</span>
+                            <span>LOAD_STATE Stream</span>
+                        </div>
+                        <table class="reg-table">
+                            <thead><tr><th>DE 狀態暫存器</th><th>State Offset</th><th>設定內容</th></tr></thead>
+                            <tbody>
+                                <tr><td>DEST_ADDRESS</td><td><code>0x048A</code> (<code>0x01228</code>)</td><td><code class="val">Target DDR Physical Addr</code></td></tr>
+                                <tr><td>DEST_STRIDE</td><td><code>0x048B</code> (<code>0x0122C</code>)</td><td><code class="val">width * 4 (Byte Stride)</code></td></tr>
+                                <tr><td>CLEAR_COLOR</td><td><code>0x04B0</code> (<code>0x012C0</code>)</td><td><code class="val">ARGB8888 32-bit Color</code></td></tr>
+                                <tr><td>CLIP_TOP_LEFT / CLIP_BOTTOM_RIGHT</td><td><code>0x0498/0x0499</code> (<code>0x01260/0x01264</code>)</td><td><code class="val">Packed Y&lt;&lt;16|X clip window (非 DEST_RECT)</code></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="op-img-container">
+                        <img src="img/op2_clear_palette.png" alt="Op 2 Clear Palette Preview" class="op-img" />
+                        <div class="img-caption"><span>實測結果圖</span>：6 色高飽和度調色盤表面清除與 7th Tile 棋盤底圖 4 級透明度 (25%, 50%, 75%, 100%) 全域透明填色驗證 <span class="crc-badge">Golden CRC32: 0xE05939DF</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- OP 3 -->
+            <div class="op-block" id="op3">
+                <div class="op-header">
+                    <div class="op-title-group">
+                        <div class="op-badge">Op 03</div>
+                        <div class="op-title-text">
+                            <h3>1:1 直接點陣貼圖 (Direct 1:1 BitBLT)</h3>
+                            <p>Memory-to-Memory DMA Bit Block Transfer with ROP3</p>
+                        </div>
+                    </div>
+                    <div class="op-api-tag">gfx_blt()</div>
+                </div>
+                <div class="op-body">
+                    <div class="op-text-col">
+                        <h4>動作原理</h4>
+                        <p>
+                            經典 2D Bit Block Transfer。GC520L 透過 Source DMA 通道自來源記憶體讀取點陣圖，並透過 Destination DMA 寫入目標 Framebuffer。
+                            配置標準光柵操作碼 <code>ROP 0x0030CCCC (SRCCOPY)</code>，同時設定硬體對齊與跨距（Stride），支援任意點陣寬高與非連續記憶體排布。
+                        </p>
+                        <h4>硬體限制與零記憶體配置原則 (憲章原則 VII)</h4>
+                        <ul>
+                            <li><strong>嚴格 16-Byte Stride 硬體約束</strong>：GC520L AXI DMA 讀取引擎要求來源跨距必須 16 位元組對齊（<code>(stride &amp; 0x0F) == 0</code>）。</li>
+                            <li><strong>零隱性配置 (Zero-Allocation)</strong>：核心 <code>gfx_blt()</code> 與 <code>gfx_multi_blt_ex()</code> 嚴禁在驅動內部偷偷呼叫 <code>gfx_alloc()</code> 分配暫存區，若傳入未對齊跨距直接回傳 <code>-1</code> 拒絕執行，避免即時繪圖流水線產生不可預期的記憶體分配與同步阻塞等待。</li>
+                            <li><strong>顯式暫存搬移輔助函式</strong>：若應用層（如裁切緩衝區、外部解碼圖元）具非對齊跨距，由中介層主動呼叫 <code>gfx_surface_alloc_staging()</code>、<code>gfx_surface_copy_staging()</code> 或便利函式 <code>gfx_surface_stage()</code> 進行受控的暫存搬移與 D-Cache 清洗。</li>
+                            <li>支援跨圖層直接貼入 LCD Framebuffer（即時顯示）</li>
+                        </ul>
+                    </div>
+                    <div class="code-container">
+                        <div class="code-header">
+                            <span>C 驅動呼叫範例</span>
+                            <span>libgfx API</span>
+                        </div>
+                        <div class="code-content"><span class="type">gfx_surface_t</span> src, dst;
+<span class="comment">/* 配置來源與目標表面 */</span>
+src.<span class="func">planes</span>[<span class="num">0</span>] = src_paddr;  src.<span class="func">format</span> = <span class="macro">GFX_ARGB8888</span>;
+dst.<span class="func">planes</span>[<span class="num">0</span>] = LCD_FB_PADDR; dst.<span class="func">format</span> = <span class="macro">GFX_ARGB8888</span>;
+<span class="comment">/* 呼叫純硬體 2D Blit */</span>
+<span class="func">gfx_blt</span>(handle, &src, &dst);
+<span class="func">gfx_finish</span>(handle);</div>
+                    </div>
+                    <div class="op-img-container">
+                        <img src="img/op3_direct_blit.png" alt="Op 3 Direct BitBLT Preview" class="op-img" />
+                        <div class="img-caption"><span>實測結果圖</span>：64x64 來源點陣圖透過 DMA 以 ROP3 (0x0030CCCC) 1:1 直送 Framebuffer <span class="crc-badge">Golden CRC32: 0x1377A7EA</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- OP 4 -->
+            <div class="op-block" id="op4">
+                <div class="op-header">
+                    <div class="op-title-group">
+                        <div class="op-badge">Op 04</div>
+                        <div class="op-title-text">
+                            <h3>色彩空間雙向轉換 (Bidirectional Color Space Conversion: YUV ↔ RGB 全色域 8 種格式)</h3>
+                            <p>Hardware CSC Engine: 100% GPU DMA Decode to 32bpp sRGB (Packed 4:2:2 & Planar 4:2:0)</p>
+                        </div>
+                    </div>
+                    <div class="op-api-tag">YUYV / YVYU / UYVY / VYUY / NV12 / NV21 / I420 / YV12</div>
+                </div>
+                <div class="op-body">
+                    <div class="op-text-col">
+                        <h4>動作原理</h4>
+                        <p>
+                            視訊串流、多媒體播放與相機感光元件普遍採用各種 YUV 格式。
+                            GC520L 2D 繪圖引擎硬體整合專屬 <strong>CSC (Color Space Conversion)</strong> 矩陣單元，支援業界所有主流 8 種 YUV 格式硬體解碼與全方位 YUV ↔ RGB 雙向色彩空間轉換測試：
+                        </p>
+                        <ul>
+                            <li><strong>Packed 4:2:2 (16bpp)</strong>：<code>GFX_YUYV</code>、<code>GFX_YVYU</code>、<code>GFX_UYVY</code>、<code>GFX_VYUY</code> 單平面交錯格式。</li>
+                            <li><strong>Semi-Planar 4:2:0 (12bpp)</strong>：<code>GFX_NV12</code> (Y + UV交錯)、<code>GFX_NV21</code> (Y + VU交錯) 雙平面格式。</li>
+                            <li><strong>Planar 4:2:0 (12bpp)</strong>：<code>GFX_I420</code> (YU12: Y + U + V)、<code>GFX_YV12</code> (Y + V + U) 三平面獨立格式。</li>
+                            <li><strong>Format word</strong>：低 16 bit 為 DE_FORMAT；bit[17:16] 為 DE_SWIZZLE（<code>GFX_RGBA8888</code> 會程式化 RGBA）。YUV 別名 <code>GFX_NV21</code> / <code>GFX_YVYU</code> 另設 bit18 UV_SWIZZLE_VU。LCD / sample 的 A8R8G8B8 緩衝區使用 <code>GFX_ARGB8888</code>（swizzle 0）。可用 <code>gfx_set_swizzle()</code> 只改通道順序。</li>
+                        </ul>
+                        <p>GPU DMA 在讀取來源緩衝區的同時，硬體以單週期全速將 YUV 像素轉換為 32bpp ARGB8888 或 16bpp RGB565 格式輸出，無須任何 CPU 介入運算。</p>
+                        <div class="formula-box">
+                            <span class="f-icon">∑</span>
+                            <span>R = 1.164(Y-16) + 1.596(V-128)<br>G = 1.164(Y-16) - 0.813(V-128) - 0.391(U-128)<br>B = 1.164(Y-16) + 2.018(U-128)</span>
+                        </div>
+
+                        <h4>YUV ↔ RGB 雙向色彩空間測試套件 (6 大核心維度)</h4>
+                        <ul>
+                            <li><strong>Case 4.1：8 種 YUV 格式全格式硬體轉換</strong> — 實時解碼至 LCD 畫面對應色塊矩陣，嚴格比對 Golden CRC32。</li>
+                            <li><strong>Case 4.2：ITU-R BT.601 標準 SMPTE 8 色彩條測試</strong> — 在 YUV Domain 建立標準 White, Yellow, Cyan, Green, Magenta, Red, Blue, Black 八色條，硬體即時解碼還原 100% 精準 RGB 色彩。</li>
+                            <li><strong>Case 4.3：YUV 2D 色度空間 (U-V Plane) 與 亮度階調 (Luma Ramp) 連續光譜</strong> — 覆蓋 U/V [16..240] 全色度網格與 Y [16..235] 階調線性漸層。</li>
+                            <li><strong>Case 4.4：多元 RGB 目標深度轉換</strong> — 驗證 YUV 直轉 32bpp ARGB8888 與 16bpp RGB565 目標格式。</li>
+                            <li><strong>Case 4.5：極限 YUV 域值夾切與邊界保護</strong> — 驗證超黑 (Y:0 U:0 V:0) 與超白 (Y:255 U:255 V:255) 硬體飽和度 Clamp 防溢位機制。</li>
+                            <li><strong>Case 4.6：RGB565 轉 ARGB8888 硬體格式轉換</strong> — 16-bit RGB 拓展至 32-bit ARGB (4-Quadrant 純紅/綠/藍/白)，驗證硬體逐位拓展、全不透明 Alpha (0xFF) 與 Golden CRC32 (<code>0x4E9C5077</code>)。</li>
+                        </ul>
+                    </div>
+                    <div class="reg-flow-box">
+                        <div class="reg-flow-header">
+                            <span>硬體 8 種 YUV 色彩格式暫存器與 Golden CRC32 總表</span>
+                            <span>AQDE_SRC_CONFIG (0x0120C)</span>
+                        </div>
+                        <table class="reg-table">
+                            <thead><tr><th>硬體格式</th><th>類別</th><th>Format Code</th><th>暫存器設定</th><th>Golden CRC32</th></tr></thead>
+                            <tbody>
+                                <tr><td><strong>YUYV</strong> (YUY2 4:2:2)</td><td>Packed 4:2:2</td><td><code>0x07</code></td><td><code class="val">SRC_CONFIG = 0x07000007</code></td><td><code>0x9D17B360</code></td></tr>
+                                <tr><td><strong>YVYU</strong> (4:2:2)</td><td>Packed 4:2:2</td><td><code>0x07</code></td><td><code class="val">SRC_CONFIG = 0x07000007</code></td><td><code>0x1A226233</code></td></tr>
+                                <tr><td><strong>UYVY</strong> (4:2:2)</td><td>Packed 4:2:2</td><td><code>0x08</code></td><td><code class="val">SRC_CONFIG = 0x08000008</code></td><td><code>0x9D17B360</code></td></tr>
+                                <tr><td><strong>VYUY</strong> (4:2:2)</td><td>Packed 4:2:2</td><td><code>0x08</code></td><td><code class="val">SRC_CONFIG = 0x08000008</code></td><td><code>0x1A226233</code></td></tr>
+                                <tr><td><strong>NV12</strong> (Semi-Planar)</td><td>Semi-Planar 4:2:0</td><td><code>0x11</code></td><td><code class="val">SRC_CONFIG = 0x11000011</code></td><td><code>0x1CADA66C</code></td></tr>
+                                <tr><td><strong>NV21</strong> (Semi-Planar)</td><td>Semi-Planar 4:2:0</td><td><code>0x11</code></td><td><code class="val">SRC_CONFIG = 0x11000011</code></td><td><code>0x1CADA66C</code></td></tr>
+                                <tr><td><strong>I420</strong> (Planar YU12)</td><td>Planar 4:2:0</td><td><code>0x0F</code></td><td><code class="val">SRC_CONFIG = 0x0F00000F</code></td><td><code>0x1CADA66C</code></td></tr>
+                                <tr><td><strong>YV12</strong> (Planar YVU)</td><td>Planar 4:2:0</td><td><code>0x0F</code></td><td><code class="val">SRC_CONFIG = 0x0F00000F</code></td><td><code>0x1CADA66C</code></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="op-img-container">
+                        <img src="img/op4_csc_yuv.png" alt="Op 4 CSC YUV Preview" class="op-img" />
+                        <div class="img-caption"><span>實測結果圖</span>：GC520L 純硬體 CSC 引擎即時執行 YUV ↔ RGB 雙向色彩空間轉換，涵蓋 8 種 YUV 格式、BT.601 SMPTE 8 色彩條與 2D 色度光譜 <span class="crc-badge">All 5 Suites Verified: 100% PASS</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- OP 5 -->
+            <div class="op-block" id="op5">
+                <div class="op-header">
+                    <div class="op-title-group">
+                        <div class="op-badge">Op 05</div>
+                        <div class="op-title-text">
+                            <h3>硬體雙向拉伸縮放 (Bidirectional Stretch BLT: 2X 放大 & 0.5X 縮小)</h3>
+                            <p>Hardware Dual-Axis Bilinear Interpolation: 2X Upscale (128x128), 0.5X Downscale (32x32) & 0.75X Arbitrary Scale (48x48)</p>
+                        </div>
+                    </div>
+                    <div class="op-api-tag">gfx_blt() (Bidirectional Stretch)</div>
+                </div>
+                <div class="op-body">
+                    <div class="op-text-col">
+                        <h4>動作原理與雙向縮放測試套件</h4>
+                        <p>
+                            當來源矩形（<code>src.rect</code>）與目標矩形（<code>dst.rect</code>）的寬高維度不一致時，
+                            GC520L 的縮放器（Scaler Module）會自動計算水平步進比率（<code>HORI_FACTOR = (src_w &lt;&lt; 16) / dst_w</code>）與垂直步進比率（<code>VERT_FACTOR</code>），
+                            並由專屬 OPF 雙線性濾鏡單元以硬體計算相鄰 4 點像素內插，支援雙向極速縮放：
+                        </p>
+                        <ul>
+                            <li><strong>Case 5.1：2X 雙線性放大 (64x64 ➔ 128x128)</strong> — 水平與垂直維度各擴展 2 倍，平滑消除邊緣鋸齒（Golden CRC32: <code>0x68E6DABC</code>）。</li>
+                            <li><strong>Case 5.2：0.5X 空間縮小 (64x64 ➔ 32x32)</strong> — 縮小 1 倍至 1/2 尺寸，硬體自動進行空間重取樣，保留高頻紋理特徵（Golden CRC32: <code>0xFCDF5426</code>）。</li>
+                            <li><strong>Case 5.3：0.75X 任意比例縮放 (64x64 ➔ 48x48)</strong> — 驗證非整數倍非均勻任意比例縮放能力（Golden CRC32: <code>0xB7663DF4</code>）。</li>
+                            <li><strong>1:1 原尺寸對照 (64x64 @ x:955, y:75)</strong> — 於 LCD 畫面上同屏提供原始點陣圖供肉眼對比縮放品質。</li>
+                        </ul>
+                    </div>
+                    <div class="reg-flow-box">
+                        <div class="reg-flow-header">
+                            <span>硬體濾鏡縮放暫存器與 Golden CRC32 總表</span>
+                            <span>Scale Factor & Filter Kernel</span>
+                        </div>
+                        <table class="reg-table">
+                            <thead><tr><th>縮放測試項目</th><th>輸入尺寸 ➔ 輸出尺寸</th><th>比例因子 (Factor)</th><th>Golden CRC32</th></tr></thead>
+                            <tbody>
+                                <tr><td><strong>Case 5.1: 2X 放大</strong></td><td>64x64 ➔ 128x128</td><td><code class="val">H: 0x00008000, V: 0x00008000 (0.5x Step)</code></td><td><code>0x68E6DABC</code></td></tr>
+                                <tr><td><strong>Case 5.2: 0.5X 縮小</strong></td><td>64x64 ➔ 32x32</td><td><code class="val">H: 0x00020000, V: 0x00020000 (2.0x Step)</code></td><td><code>0xFCDF5426</code></td></tr>
+                                <tr><td><strong>Case 5.3: 0.75X 縮放</strong></td><td>64x64 ➔ 48x48</td><td><code class="val">H: 0x00015555, V: 0x00015555 (1.33x Step)</code></td><td><code>0xB7663DF4</code></td></tr>
+                                <tr><td><strong>OPF Bilinear Kernel</strong></td><td>77-Dword Table</td><td><code class="val">AQDE_KERNEL_H / V (0x0A00 / 0x0A80)</code></td><td><span class="status-tag yes">HARDWARE</span></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="op-img-container">
+                        <img src="img/op5_stretch_scaling.png" alt="Op 5 Stretch Scaling Preview" class="op-img" />
+                        <div class="img-caption"><span>實測結果圖</span>：GC520L 純硬體雙線性插值單元即時執行 2X 放大 (128x128)、0.5X 縮小 (32x32) 與 0.75X 任意縮放 (48x48) <span class="crc-badge">All Scaling Cases Passed</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- OP 6 -->
+            <div class="op-block" id="op6">
+                <div class="op-header">
+                    <div class="op-title-group">
+                        <div class="op-badge">Op 06</div>
+                        <div class="op-title-text">
+                            <h3>ROI 局部裁切、四向旋轉、水平/垂直翻轉與硬體視窗剪裁 (Cropping, Rotation, Flip & Clipping)</h3>
+                            <p>Zero-Copy Hardware Coordinate Swizzling, Source ROI Extraction & Destination Window Clipping</p>
+                        </div>
+                    </div>
+                    <div class="op-api-tag">ROTATION / FLIP / ROI_CROP / HW_CLIP</div>
+                </div>
+                <div class="op-body">
+                    <div class="op-text-col">
+                        <h4>動作原理與三大測試套件</h4>
+                        <p>
+                            GC520L 2D GPU 具備極速的硬體座標轉置與剪裁管線，完全無需 CPU 介入搬移記憶體：
+                        </p>
+                        <ul>
+                            <li><strong>Case 6.1：四向旋轉與水平/垂直鏡射翻轉</strong> — Destination DMA 透過硬體步進位址轉置（Address Swizzling），以 1:1 完整 64x64 尺寸瞬間完成 0°、90°、180°、270°、Flip-H、Flip-V 輸出（90° Golden CRC32: <code>0x57D0F093</code>）。</li>
+                            <li><strong>Case 6.2：來源局部 ROI 裁切 (Source ROI Cropping)</strong> — Source DMA 藉由 <code>AQDE_SRC_ORIGIN (0x01210 / dword 0x0484)</code> 與 <code>AQDE_SRC_SIZE (0x01214 / dword 0x0485)</code>，直接從 64x64 原圖擷取中心 32x32 核心區（白色箭頭與 4 色象限交界），完全跳過周邊像素（Golden CRC32: <code>0x32EE3BD4</code>）。</li>
+                            <li><strong>Case 6.3：目標硬體視窗剪裁 (Destination Hardware Clipping)</strong> — 透過 <code>AQDE_CLIP_TOP_LEFT (0x01260 / dword 0x0498)</code> 與 <code>AQDE_CLIP_BOTTOM_RIGHT (0x01264 / dword 0x0499)</code> 設定 48x48 遮罩光圈視窗，硬體自動夾切阻斷視窗外的任何像素寫入（Golden CRC32: <code>0x86DC7613</code>）。</li>
+                        </ul>
+                    </div>
+                    <div class="reg-flow-box">
+                        <div class="reg-flow-header">
+                            <span>硬體旋轉、裁切與剪裁暫存器與 Golden CRC32 總表</span>
+                            <span>Swizzling, ROI Origin & Hardware Clipping</span>
+                        </div>
+                        <table class="reg-table">
+                            <thead><tr><th>測試子項目</th><th>硬體暫存器</th><th>暫存器設定值</th><th>Golden CRC32</th></tr></thead>
+                            <tbody>
+                                <tr><td><strong>Case 6.1: 90° 順時針旋轉</strong></td><td><code>AQDE_ROT_ANGLE (0x012BC)</code></td><td><code class="val">0xFFFFFCE6 (Bits[2:0]=0x6)</code></td><td><code>0x57D0F093</code></td></tr>
+                                <tr><td><strong>Case 6.1: 180° 倒置旋轉</strong></td><td><code>AQDE_ROT_ANGLE (0x012BC)</code></td><td><code class="val">0xFFFFFCE5 (Bits[2:0]=0x5)</code></td><td><span class="status-tag yes">HARDWARE</span></td></tr>
+                                <tr><td><strong>Case 6.1: 270° 逆時針旋轉</strong></td><td><code>AQDE_ROT_ANGLE (0x012BC)</code></td><td><code class="val">0xFFFFFCE4 (Bits[2:0]=0x4)</code></td><td><span class="status-tag yes">HARDWARE</span></td></tr>
+                                <tr><td><strong>Case 6.1: Flip-H 水平鏡射</strong></td><td><code>AQDE_ROT_ANGLE (0x012BC)</code></td><td><code class="val">0xFFFFFCE1 (Bits[2:0]=0x1)</code></td><td><span class="status-tag yes">HARDWARE</span></td></tr>
+                                <tr><td><strong>Case 6.1: Flip-V 垂直鏡射</strong></td><td><code>AQDE_ROT_ANGLE (0x012BC)</code></td><td><code class="val">0xFFFFFCE2 (Bits[2:0]=0x2)</code></td><td><span class="status-tag yes">HARDWARE</span></td></tr>
+                                <tr><td><strong>Case 6.2: 來源局部 ROI 裁切</strong></td><td><code>SRC_ORIGIN (0x01210) / SRC_SIZE (0x01214)</code></td><td><code class="val">Origin: (16, 16), Size: (32, 32)</code></td><td><code>0x32EE3BD4</code></td></tr>
+                                <tr><td><strong>Case 6.3: 目標硬體視窗剪裁</strong></td><td><code>CLIP_TOP_LEFT / BOTTOM_RIGHT</code></td><td><code class="val">TL: (140, 355), BR: (188, 403)</code></td><td><code>0x86DC7613</code></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="op-img-container">
+                        <img src="img/op6_crop_rotate.png" alt="Op 6 Crop & Rotate Preview" class="op-img" />
+                        <div class="img-caption"><span>實測結果圖</span>：GC520L 純硬體零拷貝執行 6 向旋轉翻轉 (64x64)、來源中心局部 ROI 裁切 (32x32) 與目標硬體視窗剪裁 (48x48) <span class="crc-badge">All Crop/Rotate/Clip: PASS</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- OP 7 -->
+            <div class="op-block" id="op7">
+                <div class="op-header">
+                    <div class="op-title-group">
+                        <div class="op-badge">Op 07</div>
+                        <div class="op-title-text">
+                            <h3>GC520L 完整 12 種 Porter-Duff 複合運算與進階混合套件 (16 Modes)</h3>
+                            <p>Full 12 Classical Porter-Duff Compositing Operators, Additive Blending & Hardware Pipeline Suite</p>
+                        </div>
+                    </div>
+                    <div class="op-api-tag">gfx_enable(GFX_BLEND) / AQDE_ALPHA_CONTROL</div>
+                </div>
+                <div class="op-body">
+                    <div class="op-text-col">
+                        <h4>動作原理與完整 Porter-Duff 複合數學模型</h4>
+                        <p>
+                            Vivante GC520L 2D GPU 純硬體支援完整的 <strong>12 種經典 Porter-Duff 複合運算子（Classical Porter-Duff Rules, 1984）</strong>。Porter-Duff 複合運算並非僅限於 RGB 混色，而是同時對色彩（Color）與幾何涵蓋率（Alpha）進行嚴謹聯立運算，其完整 Porter-Duff 複合數學模型為：
+                        </p>
+                        <div class="formula-box" style="display: flex; flex-direction: column; gap: 10px; font-family: 'Fira Code', monospace; padding: 16px 20px;">
+                            <div style="display: flex; align-items: center; gap: 10px;">
+                                <span class="f-icon" style="color: #38bdf8;">🎨</span>
+                                <span style="color: #f8fafc; font-weight: 600; font-size: 1.05rem;">Color_out = (Color_src × Fs) + (Color_dst × Fd)</span>
+                                <span style="color: #94a3b8; font-size: 0.85rem; margin-left: auto;">[C_o = C_s · F_s + C_d · F_d]</span>
+                            </div>
+                            <div style="display: flex; align-items: center; gap: 10px; border-top: 1px dashed rgba(148, 163, 184, 0.2); padding-top: 8px;">
+                                <span class="f-icon" style="color: #ec4899;">📐</span>
+                                <span style="color: #f8fafc; font-weight: 600; font-size: 1.05rem;">Alpha_out = (Alpha_src × Fs) + (Alpha_dst × Fd)</span>
+                                <span style="color: #94a3b8; font-size: 0.85rem; margin-left: auto;">[A_o = A_s · F_s + A_d · F_d]</span>
+                            </div>
+                        </div>
+                        <p>
+                            在此聯立模型中，<i>F</i><sub>s</sub>（來源因子）與 <i>F</i><sub>d</sub>（目標因子）同時作用於色彩通道與 Alpha 通道。例如在 <strong>SRC_IN</strong>（遮罩）模式下，<i>F</i><sub>s</sub> = <i>A</i><sub>d</sub>, <i>F</i><sub>d</sub> = 0，故輸出色彩與 Alpha 分別為 <i>C</i><sub>o</sub> = <i>C</i><sub>s</sub> &middot; <i>A</i><sub>d</sub> 與 <i>A</i><sub>o</sub> = <i>A</i><sub>s</sub> &middot; <i>A</i><sub>d</sub>；在 <strong>DST_OUT</strong>（挖洞）模式下，<i>F</i><sub>s</sub> = 0, <i>F</i><sub>d</sub> = 1 &minus; <i>A</i><sub>s</sub>，故輸出為 <i>C</i><sub>o</sub> = <i>C</i><sub>d</sub> &middot; (1 &minus; <i>A</i><sub>s</sub>) 與 <i>A</i><sub>o</sub> = <i>A</i><sub>d</sub> &middot; (1 &minus; <i>A</i><sub>s</sub>)。
+                        </p>
+                        <div class="mode-matrix">
+                            <div class="mode-card"><div class="m-title">基礎複合 (1~4)</div><div class="m-desc">CLEAR (清除清空)、SRC (純覆蓋)、DST (保持目標)、SRC_OVER (標準直透覆蓋)</div></div>
+                            <div class="mode-card"><div class="m-title">遮罩與底層 (5~8)</div><div class="m-desc">DST_OVER (底層置底)、SRC_IN (來源限制遮罩)、DST_IN (目標形狀遮罩)、SRC_OUT (來源反向鏤空)</div></div>
+                            <div class="mode-card"><div class="m-title">幾何幾何裁切 (9~12)</div><div class="m-desc">DST_OUT (目標反向挖洞)、SRC_ATOP (來源貼合目標)、DST_ATOP (目標貼合來源)、XOR (互斥區域合成)</div></div>
+                            <div class="mode-card"><div class="m-title">加法與管線旗標 (13~16)</div><div class="m-desc">ADD / PLUS (發光特效相加)、SRC_OVER 預乘輸入、PRE_MULTIPLIED (前乘旗標)、DEMULTIPLY_OUT (反前乘旗標)</div></div>
+                        </div>
+                    </div>
+                    <div class="reg-flow-box">
+                        <div class="reg-flow-header">
+                            <span>16 種色彩混合與 Porter-Duff 複合模式暫存器配置與實測色彩總表 (AQDE_ALPHA_CONTROL_1: 0x01280)</span>
+                            <span>12 Porter-Duff Rules + 4 Extended Modes & Verified CRCs</span>
+                        </div>
+                        <table class="reg-table">
+                            <thead><tr><th>運算模式</th><th>來源色彩 (Src)</th><th>目標色彩 (Dst)</th><th>Src 因子 (Fs)</th><th>Dst 因子 (Fd)</th><th>疊合實測值</th><th>Golden CRC32</th></tr></thead>
+                            <tbody>
+                                <tr style="background: rgba(30, 41, 59, 0.4);"><td colspan="7" style="color: #38bdf8; font-weight: 700;">【標準 Porter-Duff 12 大複合運算子 (Classical Porter-Duff 12 Operators)】</td></tr>
+                                <tr><td><strong>1. CLEAR</strong></td><td>Amber (50% Premul)</td><td>Blue (100%)</td><td><code>0 (GFX_ZERO)</code></td><td><code>0 (GFX_ZERO)</code></td><td><code class="val">0x00000000 (Clear)</code></td><td><code>0x6B06A25E</code></td></tr>
+                                <tr><td><strong>2. SRC</strong></td><td>Cyan (100%)</td><td>Yellow (100%)</td><td><code>1 (GFX_ONE)</code></td><td><code>0 (GFX_ZERO)</code></td><td><code class="val">0xFF00FFFF (Pure Cyan)</code></td><td><code>0x49AC6A35</code></td></tr>
+                                <tr><td><strong>3. DST</strong></td><td>Red (100%)</td><td>Yellow (100%)</td><td><code>0 (GFX_ZERO)</code></td><td><code>1 (GFX_ONE)</code></td><td><code class="val">0xFFFFFF00 (Keep Yellow)</code></td><td><code>0x9812352D</code></td></tr>
+                                <tr><td><strong>4. SRC_OVER (Normal)</strong></td><td>Yellow (50% Premul)</td><td>Blue (100%)</td><td><code>1 (GFX_ONE)</code></td><td><code>1 - As (0x3)</code></td><td><code class="val">0xFF80807E (Olive Green)</code></td><td><code>0x49E5135C</code></td></tr>
+                                <tr><td><strong>5. DST_OVER</strong></td><td>Yellow (50% Premul)</td><td>Blue (50%)</td><td><code>1 - Ad (0x5)</code></td><td><code>1 (GFX_ONE)</code></td><td><code class="val">0xBF8080FF (Indigo)</code></td><td><code>0x910B566A</code></td></tr>
+                                <tr><td><strong>6. SRC_IN (Masking)</strong></td><td>Cyan (100%)</td><td>Yellow (50%)</td><td><code>Ad (0x4)</code></td><td><code>0 (GFX_ZERO)</code></td><td><code class="val">0x8000FF00 (Mask Cyan)</code></td><td><code>0xF15CEF8C</code></td></tr>
+                                <tr><td><strong>7. DST_IN (Masking)</strong></td><td>Cyan (50% Premul)</td><td>Amber (100%)</td><td><code>0 (GFX_ZERO)</code></td><td><code>As (0x2)</code></td><td><code class="val">0x807B4F05 (Soft Amber)</code></td><td><code>0x7CD56039</code></td></tr>
+                                <tr><td><strong>8. SRC_OUT (Cutout)</strong></td><td>Amber (50% Premul)</td><td>Purple (50%)</td><td><code>1 - Ad (0x5)</code></td><td><code>0 (GFX_ZERO)</code></td><td><code class="val">0x3F373200 (Cutout Amber)</code></td><td><code>0xCC3211B6</code></td></tr>
+                                <tr><td><strong>9. DST_OUT (Cutout)</strong></td><td>Red (50% Premul)</td><td>Bright Yellow (100%)</td><td><code>0 (GFX_ZERO)</code></td><td><code>1 - As (0x3)</code></td><td><code class="val">0x7F7E7E00 (Cutout Yellow)</code></td><td><code>0xA7E8CE15</code></td></tr>
+                                <tr><td><strong>10. SRC_ATOP</strong></td><td>Emerald Green (50%)</td><td>Amber (100%)</td><td><code>Ad (0x4)</code></td><td><code>1 - As (0x3)</code></td><td><code class="val">0xFF818808 (Lime Gold)</code></td><td><code>0xDB885232</code></td></tr>
+                                <tr><td><strong>11. DST_ATOP</strong></td><td>Cyan (50% Premul)</td><td>Amber (50%)</td><td><code>1 - Ad (0x5)</code></td><td><code>As (0x2)</code></td><td><code class="val">0x807B726A (Golden Teal)</code></td><td><code>0xF6EB0C0E</code></td></tr>
+                                <tr><td><strong>12. XOR</strong></td><td>Yellow (50% Premul)</td><td>Blue (50%)</td><td><code>1 - Ad (0x5)</code></td><td><code>1 - As (0x3)</code></td><td><code class="val">0x7F80807E (Lavender Mix)</code></td><td><code>0xA569AA1B</code></td></tr>
+                                <tr style="background: rgba(30, 41, 59, 0.4);"><td colspan="7" style="color: #f59e0b; font-weight: 700;">【進階加法混合與硬體管線旗標 (Extended Additive & Pipeline Modes)】</td></tr>
+                                <tr><td><strong>13. ADD / PLUS (Additive Glow)</strong></td><td>Red (50% Premul)</td><td>Blue (100%)</td><td><code>1 (GFX_ONE)</code></td><td><code>1 (GFX_ONE)</code></td><td><code class="val">0xFF8000FF (Magenta Glow)</code></td><td><code>0x6D614707</code></td></tr>
+                                <tr><td><strong>14. SRC_OVER (Premul Input)</strong></td><td>Premul Red (50%)</td><td>Blue (100%)</td><td><code>1 (GFX_ONE)</code></td><td><code>1 - As (0x3)</code></td><td><code class="val">0xFF80007E (Purple)</code></td><td><code>0x551DE7B7</code></td></tr>
+                                <tr><td><strong>15. PRE_MULTIPLIED_FLAG</strong></td><td>Premul Green (50%)</td><td>Blue (100%)</td><td><code>1 | PREMUL</code></td><td><code>1 - As (0x3)</code></td><td><code class="val">0xFF00807E (Teal)</code></td><td><code>0x268DDBC1</code></td></tr>
+                                <tr><td><strong>16. DEMULTIPLY_OUT_FLAG</strong></td><td>Premul Blue (50%)</td><td>Red (100%)</td><td><code>1 | DEMUL</code></td><td><code>1 - As (0x3)</code></td><td><code class="val">0xFF7E0080 (Purple)</code></td><td><code>0x470C0FDD</code></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="op-img-container">
+                        <img src="img/op7_blend_modes.png" alt="Op 7 Alpha Blend Modes Preview" class="op-img" />
+                        <div class="img-caption"><span>實測結果圖</span>：GC520L 純硬體執行完整 12 種 Porter-Duff 複合模型 + 4 種加法與管線旗標模式（4x4 全矩陣）實測，與實體 LCD 顯示畫面 100% 完全一致 <span class="crc-badge">All 16 Modes Passed</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- OP 8 -->
+            <div class="op-block" id="op8">
+                <div class="op-header">
+                    <div class="op-title-group">
+                        <div class="op-badge">Op 08</div>
+                        <div class="op-title-text">
+                            <h3>全局透明度調製 (Global Alpha Modulation)</h3>
+                            <p>Uniform Surface-Level Alpha Scaling for Smooth Transitions & Dual-Mode Pipeline</p>
+                        </div>
+                    </div>
+                    <div class="op-api-tag">gfx_enable(GFX_GLOBAL_ALPHA)</div>
+                </div>
+                <div class="op-body">
+                    <div class="op-text-col">
+                        <h4>動作原理與雙模式混合管線</h4>
+                        <p>
+                            在像素自身的 Alpha 通道之上，額外乘以一層全域常數因子（<code>surf.global_alpha = 0 ~ 255</code>）。
+                            硬體計算有效 Alpha 公式為：
+                        </p>
+                        <div class="formula-box">
+                            <span class="f-icon">✨</span>
+                            <span>A_effective = (A_pixel × Global_Alpha) / 255</span>
+                        </div>
+                        <p>
+                            常用於整個 UI 視窗、按鈕對話框、提示訊息的淡入淡出（Fade In / Fade Out）動畫效果。Vivante GC520L PE 2.0 支援兩種混合模式：
+                        </p>
+                        <ul>
+                            <li><strong>模式一：標準直通透明度 (Straight-Alpha / Unassociated Mode)</strong>：來源像素未經預乘，混合管線依據 <i>C</i><sub>out</sub> = <i>C</i><sub>src</sub> &times; <i>A</i><sub>eff</sub> + <i>C</i><sub>dst</sub> &times; (1 &minus; <i>A</i><sub>eff</sub>) 執行線性混色。</li>
+                            <li><strong>模式二：硬體加速預乘透明度 (Hardware Premultiplied Alpha Mode)</strong>：透過 <code>COLOR_MULTIPLY_MODES (0x012D0)</code> 之 <code>SRC_GLOBAL_PREMULTIPLY_ALPHA</code> 硬體預乘電路加速，適用於已預乘紋理與快速覆蓋層。</li>
+                        </ul>
+                    </div>
+                    <div class="reg-flow-box">
+                        <div class="reg-flow-header">
+                            <span>全局透明度暫存器與 4 階透明條實測色值表</span>
+                            <span>PE Alpha Control & Measured RGB Comparison</span>
+                        </div>
+                        <table class="reg-table">
+                            <thead><tr><th>狀態暫存器</th><th>Offset</th><th>設定值 / 功能說明</th></tr></thead>
+                            <tbody>
+                                <tr><td>SRC_GLOBAL_COLOR</td><td><code>0x04B2</code> (<code>0x012C8</code>)</td><td><code class="val">(global_alpha &lt;&lt; 24), 8-bit in [31:24]</code></td></tr>
+                                <tr><td>ALPHA_CONTROL_0</td><td><code>0x049F</code> (<code>0x0127C</code>)</td><td><code class="val">Bit0 Alpha Enable, Bit23:16 Global Alpha (0~255)</code></td></tr>
+                                <tr><td>ALPHA_CONTROL_1</td><td><code>0x04A0</code> (<code>0x01280</code>)</td><td><code class="val">Bit9:8 GLOBAL_SRC_ALPHA_MODE (2 = SCALED)</code></td></tr>
+                                <tr><td>COLOR_MULTIPLY_MODES</td><td><code>0x04B4</code> (<code>0x012D0</code>)</td><td><code class="val">Bit9:8 SRC_GLOBAL_PREMULTIPLY (1 = ALPHA), Bit0 SRC_PREMUL (1)</code></td></tr>
+                            </tbody>
+                        </table>
+                        <table class="reg-table" style="margin-top: 10px;">
+                            <thead><tr><th>透明階梯 (Alpha)</th><th>Tile A (#1E293B) 實測 RGB</th><th>Tile B (#334155) 實測 RGB</th><th>對比 Δ(B - A)</th><th>視覺狀態</th></tr></thead>
+                            <tbody>
+                                <tr><td><code>Bar 0 (25%, a=64)</code></td><td><code>(17, 68, 89)</code> [#114459]</td><td><code>(25, 77, 99)</code> [#194D63]</td><td><code>(8, 9, 10)</code></td><td><code class="val" style="color: #38bdf8;">高透光率，深色背景清晰可辨 (MATCH)</code></td></tr>
+                                <tr><td><code>Bar 1 (50%, a=128)</code></td><td><code>(11, 104, 128)</code> [#0B6880]</td><td><code>(14, 107, 131)</code> [#0E6B83]</td><td><code>(3, 3, 3)</code></td><td><code class="val" style="color: #38bdf8;">半透明半覆蓋，棋盤格微透 (MATCH)</code></td></tr>
+                                <tr><td><code>Bar 2 (75%, a=192)</code></td><td><code>(9, 144, 171)</code> [#0990AB]</td><td><code>(11, 147, 174)</code> [#0B93AE]</td><td><code>(2, 3, 3)</code></td><td><code class="val" style="color: #38bdf8;">青色主導，背景棋盤格近乎隱沒 (MATCH)</code></td></tr>
+                                <tr><td><code>Bar 3 (100%, a=255)</code></td><td><code>(6, 182, 212)</code> [#06B6D4]</td><td><code>(6, 182, 212)</code> [#06B6D4]</td><td><code>(0, 0, 0)</code></td><td><code class="val" style="color: #10b981;">100% 實心青色覆蓋，完全無底色穿透 (PASS)</code></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="op-img-container">
+                        <img src="img/op8_global_alpha.png" alt="Op 8 Global Alpha Preview" class="op-img" />
+                        <div class="img-caption"><span>實測結果圖</span>：與 LCD DISPLAY 相同的 8×8 深色棋盤格上疊加青色全域透明度（25%、50%、75%、100%） <span class="crc-badge">CRC32: 0x60CBC991 (PASS)</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- OP 9 -->
+            <div class="op-block" id="op9">
+                <div class="op-header">
+                    <div class="op-title-group">
+                        <div class="op-badge">Op 09</div>
+                        <div class="op-title-text">
+                            <h3>硬體空間抖色 (Hardware Dithering: 32bpp→16bpp)</h3>
+                            <p>Ordered Spatial Error Diffusion Eliminating Color Banding</p>
+                        </div>
+                    </div>
+                    <div class="op-api-tag">gfx_enable(GFX_DITHER)</div>
+                </div>
+                <div class="op-body">
+                    <div class="op-text-col">
+                        <h4>動作原理</h4>
+                        <p>
+                            當 32-bit (ARGB8888, 8-bit per channel) 圖像降轉為 16-bit (RGB565, 5/6/5-bit) 時，直接截斷（Truncation）會造成明顯的色階斷層（Color Banding）。
+                            GC520L PE 2.0 空間有序抖色由 <code>PE_DITHER_LOW/HIGH</code>（0x012E8 / 0x012EC，word 0x04BA / 0x04BB）載入 Bayer 4×4（<code>0x6E4CA280</code> / <code>0x5D7FB391</code>）。寫入 <code>0xFFFFFFFF</code> 關閉抖色。DEST_CONFIG bit 8 是 TILED，不是 dither；PATTERN 0x048E/0x048F 是圖樣暫存器。<br>
+                            <strong>LCD 三方塊並列呈現</strong>：範例程式在 LCD 面板 <code>(505, 315)</code>、<code>(580, 315)</code> 與 <code>(655, 315)</code> 一字排開繪製<strong>32bpp 原始漸層 (Source)</strong>、<strong>16bpp 無抖色截斷 (Non-Dithered)</strong> 與<strong>16bpp 硬體空間抖色 (Dithered)</strong>，三者並列讓使用者肉眼直接對比真實效果。
+                        </p>
+                    </div>
+                    <div class="reg-flow-box">
+                        <div class="reg-flow-header">
+                            <span>抖色引擎硬體控制與 LCD 螢幕三方塊並列位置</span>
+                            <span>Dither Matrix Config & LCD 3-Tile Layout</span>
+                        </div>
+                        <table class="reg-table">
+                            <thead><tr><th>設定項目 / 螢幕區塊</th><th>影響通道 / 座標</th><th>效果</th></tr></thead>
+                            <tbody>
+                                <tr><td>Red Dither (8→5 bit)</td><td>3 Bits Truncation</td><td><code class="val">消除紅色階斷層</code></td></tr>
+                                <tr><td>Green Dither (8→6 bit)</td><td>2 Bits Truncation</td><td><code class="val">人眼最敏感綠色平滑</code></td></tr>
+                                <tr><td>Blue Dither (8→5 bit)</td><td>3 Bits Truncation</td><td><code class="val">消除暗部藍色條紋</code></td></tr>
+                                <tr><td><strong>LCD 原始真彩色 (Source)</strong></td><td><code>(505, 315)</code></td><td><code class="val">32bpp ARGB8888 原始平滑漸層參考組</code></td></tr>
+                                <tr><td><strong>LCD 無抖色方塊 (Truncated)</strong></td><td><code>(580, 315)</code></td><td><code class="val">關閉 GFX_DITHER (16bpp 直接截斷，清晰呈現色階斷層)</code></td></tr>
+                                <tr><td><strong>LCD 抖色方塊 (Dithered)</strong></td><td><code>(655, 315)</code></td><td><code class="val">開啟 GFX_DITHER (16bpp 空間有序矩陣散佈，平滑連續)</code></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="op-img-container">
+                        <img src="img/op9_dithering.png" alt="Op 9 Hardware Dither Preview" class="op-img" />
+                        <div class="img-caption"><span>實測結果圖</span>：32bpp 原始圖 (505, 315) ｜ 16bpp 無抖色斷層 (580, 315) ｜ 16bpp 硬體空間抖色 (655, 315) 三方塊 LCD 實測並列對照 <span class="crc-badge">Dithered CRC32: 0x7115D190</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- OP 10 -->
+            <div class="op-block" id="op10">
+                <div class="op-header">
+                    <div class="op-title-group">
+                        <div class="op-badge">Op 10</div>
+                        <div class="op-title-text">
+                            <h3>多圖層一次性合成 (Multi-Source Layer Composition & Variable Block Size)</h3>
+                            <p>Single DMA Command Stream Pipelined Multi-Layer Blit with Custom Block Tuning & Rotation</p>
+                        </div>
+                    </div>
+                    <div class="op-api-tag">gfx_multi_blt() / gfx_multi_blt_ex()</div>
+                </div>
+                <div class="op-body">
+                    <div class="op-text-col">
+                        <h4>動作原理</h4>
+                        <p>
+                            在複雜 GUI 介面中（例如背景圖層 + 動態 UI 控制項 + 浮動游標），傳統方式需要呼叫多次單一 Blit 並頻繁等待中斷與暫存 DRAM 讀寫。
+                            <code>gfx_multi_blt_ex</code> 支援將最高 8 個來源表面打包入單一 Command Streamer 佇列中，並提供進階硬體調優參數：
+                        </p>
+                        <ul>
+                            <li><strong>自定義區塊大小 (Variable Block Size)</strong>：支援 <code>block_w</code> (16..512px) 與 <code>block_h</code> (1..128 lines)，透過 GPU 內部 SRAM 暫存保證「各來源像素讀取一次、目標像素寫入一次」，消除多餘 DRAM 頻寬。</li>
+                            <li><strong>記憶體排程走訪 (Tile/Block Walk Direction)</strong>：提供水平優先 (<code>GFX_WALK_RIGHT_BOTTOM</code>) 與垂直優先 (<code>GFX_WALK_BOTTOM_RIGHT</code>)，與 90°/270° 旋轉軸向對齊以大幅降低 DRAM 跨 Row 換頁開銷。</li>
+                            <li><strong>多圖層獨立旋轉與翻轉</strong>：每層來源表面可透過 <code>sp[i]->s.rot</code> 設定獨立旋轉 (90°/180°/270°) 或鏡像 (<code>GFX_FLIP_H</code> / <code>GFX_FLIP_V</code>)，目標輸出畫布可由 <code>sp[0]->d.rot</code> 設定整體旋轉。</li>
+                        </ul>
+                    </div>
+                    <div class="code-container">
+                        <div class="code-header">
+                            <span>多圖層指令發射 (進階區塊與旋轉調優)</span>
+                            <span>Batch Command Stream &amp; Block Tuning</span>
+                        </div>
+                        <div class="code-content"><span class="type">gfx_surface_pair_t</span> *sp[<span class="num">3</span>];
+<span class="comment">/* Layer 0: 背景 (無旋轉), Layer 1: 圖示 (水平翻轉), Layer 2: 指針 */</span>
+sp[<span class="num">0</span>]->s.planes[<span class="num">0</span>] = bg_paddr;  sp[<span class="num">0</span>]->s.rot = GFX_ROTATION_0;
+sp[<span class="num">1</span>]->s.planes[<span class="num">0</span>] = icon_paddr; sp[<span class="num">1</span>]->s.rot = GFX_FLIP_H;
+sp[<span class="num">2</span>]->s.planes[<span class="num">0</span>] = ui_paddr;   sp[<span class="num">2</span>]->s.rot = GFX_ROTATION_0;
+sp[<span class="num">0</span>]->d.rot = GFX_ROTATION_90; <span class="comment">/* 目標畫布 90° 旋轉 */</span>
+
+<span class="type">gfx_multi_blt_cfg_t</span> cfg = {
+    .block_w  = <span class="num">GFX_BLOCK_W_32</span>,
+    .block_h  = <span class="num">GFX_BLOCK_H_64</span>,
+    .walk_dir = <span class="num">GFX_WALK_BOTTOM_RIGHT</span> <span class="comment">/* 垂直走訪對齊 90° 旋轉 */</span>
+};
+<span class="comment">/* 單一指令串流批次發射合成 */</span>
+<span class="func">gfx_multi_blt_ex</span>(handle, sp, <span class="num">3</span>, &amp;cfg);</div>
+                    </div>
+                    <div class="op-img-container">
+                        <img src="img/op10_multi_blt.png" alt="Op 10 Multi Blt Preview" class="op-img" />
+                        <div class="img-caption"><span>實測結果圖</span>：單一指令串流佇列一次性批次合成 3 層方向性非對稱圖層，左為標準合成 (0°)，右為 90° 旋轉 + 垂直走訪合成 <span class="crc-badge">Golden CRC32: 0x9BF3DDF5 / 0x713AEC81</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- OP 11 -->
+            <div class="op-block" id="op11">
+                <div class="op-header">
+                    <div class="op-title-group">
+                        <div class="op-badge">Op 11</div>
+                        <div class="op-title-text">
+                            <h3>高速記憶體區塊拷貝 (Hardware Fast Buffer Copy)</h3>
+                            <p>DMA Memory-to-Memory Accelerated Copy Bypassing CPU</p>
+                        </div>
+                    </div>
+                    <div class="op-api-tag">gfx_memcpy()</div>
+                </div>
+                <div class="op-body">
+                    <div class="op-text-col">
+                        <h4>動作原理</h4>
+                        <p>
+                            針對通用記憶體緩衝區（如圖形資源載入、紋理切換），傳統 CPU <code>memcpy</code> 會佔用處理器週期並污染 L1/L2 D-Cache。
+                            <code>gfx_memcpy</code> 巧妙將記憶體區塊映射為虛擬 2D 矩陣表面，利用 2D GPU 的 64-bit/128-bit AXI 總線 DMA 突發傳輸直接在 DDR 間搬移資料，
+                            使 CPU 能全速處理其他應用邏輯。
+                        </p>
+                        <h4>Case 11.6: 顯式 Staging 輔助函式與未對齊跨距驗證</h4>
+                        <p>
+                            針對非 16-byte 對齊跨距的應用層表面，本測試展示顯式 Staging 輔助函式的標準用法：
+                        </p>
+                        <ul>
+                            <li><strong>負向驗證 (Negative Rejection)</strong>：傳入 14×14 ARGB8888 未對齊表面（跨距 56B），<code>gfx_blt()</code> 即刻回傳 <code>-1</code>，不消耗任何內部暫存區。</li>
+                            <li><strong>顯式 Staging 與貼圖</strong>：透過 <code>gfx_surface_stage()</code> 分配 16B 對齊跨距（64B）之暫存緩衝區並自動完成列搬移與 D-Cache 清洗，成功執行 GPU DMA Blit。</li>
+                        </ul>
+                    </div>
+                    <div class="code-container">
+                        <div class="code-header">
+                            <span>顯式 Staging 輔助函式範例</span>
+                            <span>Explicit Staging APIs</span>
+                        </div>
+                        <div class="code-content"><span class="type">struct gfx_surface</span> staged_surf;
+<span class="comment">/* 1. 一鍵完成 16B 對齊緩衝區配置、列搬移、補零與 D-Cache 清洗 */</span>
+<span class="type">struct gfx_buf</span> *buf = <span class="func">gfx_surface_stage</span>(&amp;unaligned_src, cpu_pixels, &amp;staged_surf);
+<span class="keyword">if</span> (buf) {
+    <span class="comment">/* 2. 純非同步硬體 Blit，零內部配置、零同步阻塞 */</span>
+    <span class="func">gfx_blt</span>(handle, &amp;staged_surf, &amp;dst);
+    <span class="func">gfx_finish</span>(handle);
+    <span class="comment">/* 3. 顯式釋放暫存緩衝區 */</span>
+    <span class="func">gfx_surface_free_staging</span>(buf);
+}</div>
+                    </div>
+                    <div class="reg-flow-box">
+                        <div class="reg-flow-header">
+                            <span>效能優勢比較</span>
+                            <span>Performance Comparison</span>
+                        </div>
+                        <table class="reg-table">
+                            <thead><tr><th>指標</th><th>CPU memcpy</th><th>GC520L gfx_memcpy</th></tr></thead>
+                            <tbody>
+                                <tr><td>CPU 佔用率</td><td>100% (Blocking)</td><td><code class="val">0% (非同步 DMA)</code></td></tr>
+                                <tr><td>L1/L2 快取污染</td><td>嚴重 (大量 Flush)</td><td><code class="val">無 (直接走 DDR AXI)</code></td></tr>
+                                <tr><td>總線頻寬利用</td><td>受限於 CPU 載入存儲</td><td><code class="val">100% 總線突發 (Burst)</code></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="op-img-container">
+                        <img src="img/op11_fast_copy.png" alt="Op 11 Fast Buffer Copy Preview" class="op-img" />
+                        <div class="img-caption"><span>實測結果圖</span>：AXI 128-bit 突發 DMA 記憶體區塊直接拷貝 <span class="crc-badge">5 Test Cases All Passed</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Op 12: Hardware Interrupt Verification -->
+            <div class="op-block" id="op12">
+                <div class="op-header">
+                    <div class="op-title-group">
+                        <div class="op-badge">Op 12</div>
+                        <div class="op-title-text">
+                            <h3>硬體中斷機制與非同步驗證 (GFX_IRQn = 59)</h3>
+                            <p>ARM GICv2 Interrupt Handling & Vivante GPU Event Signaling</p>
+                        </div>
+                    </div>
+                    <div class="op-api-tag">IRQ_SetHandler(59)</div>
+                </div>
+                <div class="op-body">
+                    <div class="op-text-col">
+                        <h4>動作原理</h4>
+                        <p>
+                            Vivante GC520L 支援完整的硬體中斷驅動機制。透過在指令串流尾端發射 <code>EVENT</code> Token（寫入狀態 <code>0x0E01</code>），
+                            當 Pixel Engine 完成所有像素運算並將資料寫回 DDR 後，GPU 硬體即向 ARM GIC 觸發中斷脈衝（<code>GFX_IRQn = 59</code>）：
+                        </p>
+                        <ul>
+                            <li><strong>中斷致能</strong>：寫入 <code>AQIntrEnbl (0x40280014) = 0xFFFFFFFF</code> 開啟內部所有 32 條中斷向量。</li>
+                            <li><strong>事件發射</strong>：發射 <code>LOAD_STATE(0x0E01) = (1 &lt;&lt; 6) | 1</code> (Event 1 @ Pixel Engine)。</li>
+                            <li><strong>中斷確認與清除</strong>：在 ISR 中讀取 <code>AQIntrAcknowledge (0x40280010)</code>，硬體自動清除中斷源並回傳 <code>0x00000002</code>。</li>
+                        </ul>
+                    </div>
+                    <div class="reg-flow-box">
+                        <div class="reg-flow-header">
+                            <span>硬體中斷暫存器映射 (GICv2 IRQ 59)</span>
+                            <span>Registers Breakdown</span>
+                        </div>
+                        <table class="reg-table">
+                            <thead><tr><th>暫存器名稱</th><th>位址</th><th>設定值 / 狀態</th></tr></thead>
+                            <tbody>
+                                <tr><td>AQIntrEnbl</td><td><code>0x40280014</code></td><td><code class="val">0xFFFFFFFF (All IRQs Enabled)</code></td></tr>
+                                <tr><td>AQIntrAcknowledge</td><td><code>0x40280010</code></td><td><code class="val">0x00000002 (Event 1 Triggered)</code></td></tr>
+                                <tr><td>State: PE_EVENT</td><td><code>0x03804 (0x0E01)</code></td><td><code>(1 &lt;&lt; 6) | 1 (PE Event 1)</code></td></tr>
+                                <tr><td>ARM GIC IRQn</td><td><code>IRQ 59</code></td><td><code class="val">GFX_IRQHandler Fired</code></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="op-img-container">
+                        <img src="img/op12_interrupt.png" alt="Op 12 Hardware Interrupt Preview" class="op-img" />
+                        <div class="img-caption"><span>實測結果圖</span>：GPU Pixel Engine Event 1 觸發 ARM GICv2 (IRQ 59) 進入 AArch64 中斷服務常式 <span class="crc-badge">IRQ Ack = 0x00000002</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- OP 13 -->
+            <div class="op-block" id="op13">
+                <div class="op-header">
+                    <div class="op-title-group">
+                        <div class="op-badge">OP 13</div>
+                        <div class="op-title-text">
+                            <h3>管線同步機制 (Pipeline Synchronization: Flush vs Finish)</h3>
+                            <p>Non-blocking Asynchronous Dispatch vs Synchronous Blocking Wait</p>
+                        </div>
+                    </div>
+                    <div class="op-api-tag">gfx_flush() / gfx_finish()</div>
+                </div>
+                <div class="op-body">
+                    <div class="op-text-col">
+                        <h4>動作原理</h4>
+                        <p>
+                            2D 圖形管線支援兩種同步機制以滿足不同效能需求：
+                        </p>
+                        <ul>
+                            <li><strong>非阻塞非同步模式 (<code>gfx_flush</code>)</strong>：將指令寫入硬體 Front-End (FE) 啟動 DMA 後立即返回（耗時 &lt; 1µs），CPU 可在背景同時執行音訊解碼、網路封包處理或下一幀 UI 邏輯。</li>
+                            <li><strong>同步阻塞模式 (<code>gfx_finish</code>)</strong>：發送指令並輪詢 <code>FE_STATUS</code> 暫存器等待 2D 引擎完成所有渲染（Idle），確保 CPU 隨後讀取 Buffer 或切換 Framebuffer 時資料絕對一致。</li>
+                        </ul>
+                    </div>
+                    <div class="reg-flow-box">
+                        <div class="reg-flow-header">
+                            <span>管線同步機制特性對比</span>
+                            <span>Pipeline Sync Methods Comparison</span>
+                        </div>
+                        <table class="reg-table">
+                            <thead><tr><th>模式 / API</th><th>返回時機</th><th>CPU / GPU 狀態</th><th>適用場景</th></tr></thead>
+                            <tbody>
+                                <tr><td><strong>非阻塞 (<code>gfx_flush</code>)</strong></td><td>啟動 FE DMA 後立即返回</td><td><code class="val">CPU/GPU 平行並行運作</code></td><td>遊戲渲染、LVGL 管線、音訊解碼並行</td></tr>
+                                <tr><td><strong>同步阻塞 (<code>gfx_finish</code>)</strong></td><td>等待 GPU 2D 完全閒置</td><td><code class="val">保證 Buffer 100% 渲染完成</code></td><td>CRC32 檢查、截圖回讀、循序繪製</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- OP 14 -->
+            <div class="op-block" id="op14">
+                <div class="op-header">
+                    <div class="op-title-group">
+                        <div class="op-badge">OP 14</div>
+                        <div class="op-title-text">
+                            <h3>CPU 快取維護與一致性管理 (Cache Maintenance)</h3>
+                            <p>ARM Cortex-A35 L1/L2 D-Cache Operations: Clean, Flush & Invalidate</p>
+                        </div>
+                    </div>
+                    <div class="op-api-tag">gfx_cache_op()</div>
+                </div>
+                <div class="op-body">
+                    <div class="op-text-col">
+                        <h4>動作原理</h4>
+                        <p>
+                            當使用可快取記憶體（Cacheable Buffer）進行 CPU 與 GPU 共享繪圖時，需透過 <code>gfx_cache_op()</code> 維護快取一致性（Cache Coherency）：
+                        </p>
+                        <ul>
+                            <li><strong><code>GFX_CACHE_CLEAN</code> (Clean)</strong>：將 CPU 快取中的髒資料（Dirty Cache Lines）寫回 DDR，確保 GPU 啟動 DMA 讀取時獲得 CPU 最新的寫入內容。</li>
+                            <li><strong><code>GFX_CACHE_FLUSH</code> (Clean & Invalidate)</strong>：將快取髒資料寫回 DDR 並將該 Cache Line 標記為無效。</li>
+                            <li><strong><code>GFX_GLOBAL_INVALIDATE</code> (Invalidate)</strong>：將 CPU 快取行作廢，強制 CPU 下次讀取時直接從 DDR 抓取 GPU 最新繪製的像素資料。</li>
+                        </ul>
+                    </div>
+                    <div class="reg-flow-box">
+                        <div class="reg-flow-header">
+                            <span>快取模式與執行指令</span>
+                            <span>Cache Operation Modes & Instructions</span>
+                        </div>
+                        <table class="reg-table">
+                            <thead><tr><th>列舉模式</th><th>底層 AArch64 指令</th><th>主要用途</th></tr></thead>
+                            <tbody>
+                                <tr><td><code>GFX_CACHE_CLEAN</code></td><td><code>DC CVAC (Clean by VA)</code></td><td><code class="val">CPU 寫入後 ➔ GPU 讀取前</code></td></tr>
+                                <tr><td><code>GFX_CACHE_FLUSH</code></td><td><code>DC CIVAC (Clean & Inval)</code></td><td><code class="val">緩衝區重置與切換</code></td></tr>
+                                <tr><td><code>GFX_GLOBAL_INVALIDATE</code></td><td><code>DC IVAC (Inval by VA)</code></td><td><code class="val">GPU 繪製後 ➔ CPU 讀取前</code></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- OP 15 -->
+            <div class="op-block" id="op15">
+                <div class="op-header">
+                    <div class="op-title-group">
+                        <div class="op-badge">OP 15</div>
+                        <div class="op-title-text">
+                            <h3>記憶體管理正交測試 (Memory Orthogonal Test: Alloc / Free)</h3>
+                            <p>Full-Matrix Verification: Cacheability x Multi-Scale Sizes x Boundary & Concurrency</p>
+                        </div>
+                    </div>
+                    <div class="op-api-tag">gfx_alloc() / gfx_free()</div>
+                </div>
+                <div class="op-body">
+                    <div class="op-text-col">
+                        <h4>動作原理</h4>
+                        <p>
+                            針對圖形驅動記憶體池進行全正交矩陣驗證（Orthogonal Array Testing）：
+                        </p>
+                        <ul>
+                            <li><strong>正交維度一：快取特性 (Cacheability)</strong>：非快取別名 (<code>0x181xxxxxx</code>) 與 1:1 快取虛擬位址 (<code>0x81xxxxxx</code>)。</li>
+                            <li><strong>正交維度二：多尺度尺寸 (Multi-Scale Sizes)</strong>：64B (單一快取行)、4KB (分頁大小)、64KB (大型圖磚)。</li>
+                            <li><strong>正交維度三：對齊與邊界 (Alignment & Boundary)</strong>：64-byte 硬體對齊、無效參數 (0, 負數, NULL 釋放) 容錯性。</li>
+                            <li><strong>正交維度四：並行配置與槽位重用 (Concurrency & Reuse)</strong>：多 Buffer 同步存活無重疊，釋放後槽位立即重複回收。</li>
+                        </ul>
+                    </div>
+                    <div class="reg-flow-box">
+                        <div class="reg-flow-header">
+                            <span>正交測試矩陣與檢驗指標</span>
+                            <span>Orthogonal Test Matrix</span>
+                        </div>
+                        <table class="reg-table">
+                            <thead><tr><th>測試案例</th><th>快取模式</th><th>區塊大小</th><th>檢驗項目</th></tr></thead>
+                            <tbody>
+                                <tr><td><code>Case 15.1.1~3</code></td><td>Non-Cacheable (0)</td><td>64B / 4KB / 64KB</td><td><code class="val">64B 對齊 + 0x181xxxxxx + 寫讀校驗</code></td></tr>
+                                <tr><td><code>Case 15.2.1~3</code></td><td>Cacheable (1)</td><td>64B / 4KB / 64KB</td><td><code class="val">64B 對齊 + 0x81xxxxxx + Clean 維護</code></td></tr>
+                                <tr><td><code>Case 15.3</code></td><td>Boundary Check</td><td>0, -128, NULL</td><td><code class="val">安全回傳 NULL / -1 (無當機)</code></td></tr>
+                                <tr><td><code>Case 15.4</code></td><td>Multi-Alloc / Reuse</td><td>Mixed Sizes</td><td><code class="val">多塊並行不重疊 + 槽位回收重用</code></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Op 16 Block -->
+            <div class="op-block" id="op16">
+                <div class="op-header">
+                    <div class="op-title-group">
+                        <div class="op-badge" style="background: linear-gradient(135deg, #06b6d4 0%, #3b82f6 100%);">Op 16</div>
+                        <div class="op-title-text">
+                            <h3>Vivante GC520 純硬體向量畫線與幾何線框 (COMMAND_LINE)</h3>
+                            <p>Hardware Vector Line Rasterizer: Orthogonal H/V Lines, Multi-Octant Starburst & Wireframe Meshes</p>
+                        </div>
+                    </div>
+                    <div class="op-api-tag">gfx_draw_lines()</div>
+                </div>
+                <div class="op-body">
+                    <div class="op-text-col">
+                        <h4>動作原理與硬體暫存器配置</h4>
+                        <p>
+                            MA35 Family 內建之 Vivante GC520L 2D GPU 具備底層硬體向量光柵化引擎（Hardware Line Rasterizer）。
+                            透過將目標設定暫存器 <code>DEST_CONFIG (0x01234)</code> 之 <code>COMMAND</code> 欄位（Bits[15:12]）設為 <code>0x1 (COMMAND_LINE)</code>，
+                            GPU 將把前端指令串流 <code>VIV_FE_DRAW_2D (0x04)</code> 中提供之座標視為起點與終點座標對 <code>(X1, Y1) ➔ (X2, Y2)</code>，
+                            並以超高速硬體線段渲染器完成直線光柵化，完全不佔用 CPU 週期：
+                        </p>
+                        <ul>
+                            <li><strong>目標命令模式 (COMMAND_LINE)</strong>：<code>DEST_CONFIG</code> Bit[15:12] = <code>0x1</code>，配合 <code>FORMAT = 0x06 (ARGB8888)</code> 與 <code>SWIZZLE = ARGB</code>。</li>
+                            <li><strong>來源單色解包 (Monochrome Format)</strong>：<code>SRC_CONFIG (0x0120C)</code> 設為 <code>0x0A01000A</code>（Monochrome 來源、記憶體位置、PACKED8），由 <code>SRC_COLOR_FG</code> 與 <code>SRC_COLOR_BG</code> 載入 32-bit 線條色彩。</li>
+                            <li><strong>光柵化運算子 (ROP4 Mode)</strong>：<code>ROP (0x0125C)</code> 設為 <code>0x0030CCCC (SRCCOPY)</code>，精準覆蓋目標像素。</li>
+                            <li><strong>前端指令封裝 (FE DRAW_2D)</strong>：發送 <code>GFX_CMD_START_DE_HEADER(count)</code>，其後緊隨對齊 Dummy 與每條直線的 <code>[Y1:X1]</code>、<code>[Y2:X2]</code> 緊湊 32-bit 座標對。</li>
+                        </ul>
+                    </div>
+                    <div class="reg-flow-box">
+                        <div class="reg-flow-header">
+                            <span>硬體畫線暫存器與測試案例</span>
+                            <span>Registers & Vector Test Cases</span>
+                        </div>
+                        <table class="reg-table">
+                            <thead><tr><th>測試案例</th><th>圖形類型</th><th>線段座標 / 規格</th><th>GPU 狀態與色彩</th></tr></thead>
+                            <tbody>
+                                <tr><td><code>Case 16.1</code></td><td>軸對齊正交線 (H/V)</td><td>水平 y=14,22,30 / 垂直 x=14,22,30</td><td><code class="val">紅/綠/藍/琥珀/青/紫 1px</code></td></tr>
+                                <tr><td><code>Case 16.2</code></td><td>多象限星芒射線 (12-Ray)</td><td>中心 (60, 60), 半徑 R=26, 30° 步進</td><td><code class="val">青/洋紅交替射線 (8 象限覆蓋)</code></td></tr>
+                                <tr><td><code>Case 16.3</code></td><td>幾何菱形向量線框</td><td>頂點 (60,34)➔(86,60)➔(60,86)➔(34,60)</td><td><code class="val">琥珀金封閉幾何多邊形</code></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="op-img-container">
+                        <img src="img/op16_line_drawing.png" alt="Op 16 Vivante GC520 Hardware Line Drawing" class="op-img">
+                        <div class="img-caption">
+                            <span>硬體實測結果：</span> Vivante GC520 純硬體向量畫線卡片 (96x96 RGBA8888)
+                            <div class="crc-badge">CRC32: 0x4515E5D3 (PASS)</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Op 17 Block -->
+            <div class="op-block" id="op17">
+                <div class="op-header">
+                    <div class="op-title-group">
+                        <div class="op-badge" style="background: linear-gradient(135deg, #f43f5e 0%, #fb7185 100%);">Op 17</div>
+                        <div class="op-title-text">
+                            <h3>Vivante GC520 硬體色彩鍵去背與穿透 (Color Key Transparency)</h3>
+                            <p>Hardware Chroma Keying: Source Transparency (Sprite Cutout) & Destination Selective Protect</p>
+                        </div>
+                    </div>
+                    <div class="op-api-tag">gfx_blt_colorkey() / gfx_set_colorkey()</div>
+                </div>
+                <div class="op-body">
+                    <div class="op-text-col">
+                        <h4>動作原理與硬體暫存器配置</h4>
+                        <p>
+                            Vivante GC520L 內建像素引擎（Pixel Engine, PE）具備零 CPU 負擔的硬體色彩鍵（Color Key / Chroma Key）比對能力。
+                            透過設定 <code>PE_TRANSPARENCY (0x012D4)</code> 與色鍵比對暫存器，GPU 可在像素管線層級即時過濾特定色彩：
+                        </p>
+                        <ul>
+                            <li><strong>來源透明色鍵 (Source Color Key)</strong>：<code>PE_TRANSPARENCY</code> Bits[1:0] 設為 <code>0x2 (KEY)</code>，並在 <code>SRC_COLOR_BG (0x01218)</code> 與 <code>SRC_COLOR_FG / SRC_COLOR_KEY_HIGH (0x012DC)</code> 設定色鍵值（如純洋紅 <code>0xFFFF00FF</code>）。當來源像素命中色鍵時，硬體直接跳過該像素不寫入，達成完美的 2D Sprite 去背。</li>
+                            <li><strong>目標透明色鍵 (Destination Color Key)</strong>：<code>PE_TRANSPARENCY</code> Bits[9:8] 設為 <code>0x2 (KEY)</code>，並由 <code>DEST_COLOR_KEY (0x012C4)</code> 與 <code>DEST_COLOR_KEY_HIGH (0x012E0)</code> 指定目標孔洞色，達成選擇性穿透覆寫與非目標區域保護。</li>
+                            <li><strong>色彩範圍比對 (Tolerance Range)</strong>：藉由設定 Low 與 High 雙暫存器，GPU 支援容許壓縮雜訊的區間色鍵匹配。</li>
+                        </ul>
+                    </div>
+                    <div class="reg-flow-box">
+                        <div class="reg-flow-header">
+                            <span>硬體 Color Key 暫存器與測試案例</span>
+                            <span>Registers & ColorKey Test Cases</span>
+                        </div>
+                        <table class="reg-table">
+                            <thead><tr><th>測試案例</th><th>測試模式</th><th>色鍵值與範圍</th><th>GPU 動作與視覺結果</th></tr></thead>
+                            <tbody>
+                                <tr><td><code>Case 17.1</code></td><td>無色鍵對照組 (Direct BLT)</td><td>Disabled (OPAQUE)</td><td><code class="val">實心洋紅遮蔽底圖 (36x36)</code></td></tr>
+                                <tr><td><code>Case 17.2</code></td><td>來源色鍵 (Source Key)</td><td><code>0xFFFF00FF</code> (洋紅)</td><td><code class="val">洋紅自動透通，青/金圖形浮現 (PASS)</code></td></tr>
+                                <tr><td><code>Case 17.3</code></td><td>目標色鍵 (Dest Key)</td><td><code>0xFF10B981</code> (綠孔洞)</td><td><code class="val">僅覆寫綠色孔洞，深藍底圖保護 (PASS)</code></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="op-img-container">
+                        <img src="img/op17_colorkey.png" alt="Op 17 Vivante GC520 Hardware Color Key" class="op-img">
+                        <div class="img-caption">
+                            <span>硬體實測結果：</span> Vivante GC520 硬體色彩鍵透明去背卡片 (96x96 RGBA8888)
+                            <div class="crc-badge">CRC32: 0xB575A865 (PASS)</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Op 18 Block -->
+            <div class="op-block" id="op18">
+                <div class="op-header">
+                    <div class="op-title-group">
+                        <div class="op-badge" style="background: linear-gradient(135deg, #10b981 0%, #06b6d4 100%);">Op 18</div>
+                        <div class="op-title-text">
+                            <h3>Vivante GC520 硬體筆刷與圖樣平鋪 (Pattern & Brush Suite)</h3>
+                            <p>Hardware 8x8 Color Pattern PatBlt, 8x8 Mono Mask Hatching & Patterned Vector Line Drawing</p>
+                        </div>
+                    </div>
+                    <div class="op-api-tag">gfx_patblt() / gfx_draw_lines_pattern()</div>
+                </div>
+                <div class="op-body">
+                    <div class="op-text-col">
+                        <h4>動作原理與硬體暫存器配置</h4>
+                        <p>
+                            Vivante GC520L 內建強大的 8×8 Pattern / Brush 處理引擎，能在零 CPU 介入下對任意區域或線段進行圖樣平鋪（Repeat Tiling）與三元光柵運算（ROP3 / ROP4）：
+                        </p>
+                        <ul>
+                            <li><strong>8×8 彩色圖樣筆刷 (Color Pattern Brush)</strong>：<code>PATTERN_CONFIG (0x0123C)</code> 設為 <code>TYPE_PATTERN (0x10)</code>，<code>PATTERN_ADDRESS (0x01238)</code> 指向 8×8 彩色記憶體緩衝區。GPU 硬體在光柵化時自動重複拼貼，支援 <code>PATCOPY (ROP = 0xF0)</code> 快速圖樣填滿。</li>
+                            <li><strong>8×8 單色遮罩筆刷 (Mono Mask Pattern)</strong>：透過 64-bit 遮罩暫存器 <code>PATTERN_MASK_LOW/HIGH (0x01248/0x0124C)</code> 配合 <code>PATTERN_FG_COLOR</code> (前景色) 與 <code>PATTERN_BG_COLOR</code> (背景色)，生成 45° 網點斜線（Hatching / Stipple）。</li>
+                            <li><strong>筆刷原點相位對齊 (Pattern Origin X/Y Offset)</strong>：<code>PATTERN_CONFIG</code> Bits[18:16] 與 Bits[22:20] 支援 0~7 像素相位偏移，確保視窗移動或重繪時無縫接合。</li>
+                            <li><strong>圖樣向量畫線 (Patterned Vector Lines)</strong>：結合 <code>COMMAND_LINE</code> 與 8×8 筆刷，硬體 Bresenham 走線時每個像素直接依 <code>(X % 8, Y % 8)</code> 取色，繪出紋理線條。</li>
+                        </ul>
+                    </div>
+                    <div class="reg-flow-box">
+                        <div class="reg-flow-header">
+                            <span>硬體 Pattern / Brush 暫存器與測試案例</span>
+                            <span>Registers & Pattern Test Cases</span>
+                        </div>
+                        <table class="reg-table">
+                            <thead><tr><th>測試案例</th><th>筆刷模式</th><th>暫存器規格 / 遮罩</th><th>GPU 動作與視覺結果</th></tr></thead>
+                            <tbody>
+                                <tr><td><code>Case 18.1</code></td><td>8×8 彩色圖樣筆刷 (PatBlt)</td><td><code>PATTERN_ADDRESS</code> + ROP <code>0xF0</code></td><td><code class="val">彩虹漸層 8×8 圖樣自動平鋪填滿 (36x36)</code></td></tr>
+                                <tr><td><code>Case 18.2</code></td><td>8×8 單色遮罩網點 (PatBlt)</td><td><code>Mask: 0x22448811</code> (45° 斜線)</td><td><code class="val">高對比青色/深藍 45° 剖面斜線 (PASS)</code></td></tr>
+                                <tr><td><code>Case 18.3</code></td><td>圖樣向量畫線 (Pattern Lines)</td><td><code>COMMAND_LINE</code> + 8×8 Brush</td><td><code class="val">GPU 硬體交叉紋理向量線段 (PASS)</code></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="op-img-container">
+                        <img src="img/op18_pattern.png" alt="Op 18 Vivante GC520 Hardware Pattern Brush" class="op-img">
+                        <div class="img-caption">
+                            <span>硬體實測結果：</span> Vivante GC520 硬體筆刷與圖樣平鋪套件 (Case 18.1~18.3 深度解析 + 實體 LCD 96x96 綠框整合卡片 @ (830, 455))
+                            <div class="crc-badge">CRC32: 0xADD3E5B0 (PASS)</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Op 19 Block -->
+            <div class="op-block" id="op19">
+                <div class="op-header">
+                    <div class="op-title-group">
+                        <div class="op-badge" style="background: linear-gradient(135deg, #8b5cf6 0%, #ec4899 100%);">Op 19</div>
+                        <div class="op-title-text">
+                            <h3>Vivante GC520 硬體 ROP4 1-bit 單色 / 8-bit 抗鋸齒字型貼圖與零拷貝串流 Session 管線</h3>
+                            <p>Hardware 1-bit Monochrome & 8-bit A8 Coverage Expansion, Transparent/Opaque ROP4, and 4-API Zero-Copy UI Streaming Session</p>
+                        </div>
+                    </div>
+                    <div class="op-api-tag">gfx_glyph_session_*()</div>
+                </div>
+                <div class="op-body">
+                    <div class="op-text-col">
+                        <h4>動作原理與硬體暫存器配置</h4>
+                        <p>
+                            Vivante GC520L 2D Drawing Engine (PE 2.0) 內建硬體單色擴展（Monochrome Expansion）、四元光柵運算（ROP4）以及 Alpha 混合管線，提供嵌入式 GUI 與 LVGL 中介軟體純硬體加速渲染字型：
+                        </p>
+                        <ul>
+                            <li><strong>單色來源格式設定 (DE_FORMAT_MONOCHROME)</strong>：<code>SRC_CONFIG (0x0120C)</code> 以 <code>GFX_PACK_SRC_CONFIG(0x0A)</code> 設定格式為 <code>0x0A00000A</code>。每個像素僅佔 1 bit，由 GPU 硬體即時擴展為 32-bit ARGB8888 像素。</li>
+                            <li><strong>透明背景字型 (Transparent Glyph Overlay)</strong>：設定 <code>VIVS_DE_ROP (0x0125C)</code> 為 <code>0x0030AACC</code>（ROP4：前景 <code>0xCC</code> 複製前景色 <code>SRC_COLOR_FG</code>，背景 <code>0xAA</code> 執行目標 NOP 保持不變），文字筆畫能以純硬體無瑕疵覆蓋於任何複雜 GUI 底圖上。</li>
+                            <li><strong>實心邊界字型 (Opaque Bounded Glyph)</strong>：設定 <code>VIVS_DE_ROP</code> 為 <code>0x0030CCCC</code>（ROP4：前景寫入 <code>SRC_COLOR_FG</code>，背景寫入 <code>SRC_COLOR_BG</code>），無需額外清屏即可在單次 Pass 中同時填色背景與繪製筆畫。</li>
+                            <li><strong>8-bit 抗鋸齒字型 (GFX_A8)</strong>：直接透過硬體 A8 格式 (<code>0x10000010</code>) 與 <code>SRC_GLOBAL_COLOR</code> 前景色調製，搭配 <code>SRC_PREMULTIPLY_ENABLE</code> 進行 <code>SRC_ALPHA</code> / <code>ONE_MINUS_SRC_ALPHA</code> 直通混合（公式：<code>C<sub>out</sub> = C<sub>src</sub> &times; &alpha; + C<sub>dst</sub> &times; (1 - &alpha;)</code>），消除文字鋸齒邊緣。</li>
+                            <li><strong>零動態記憶體分配與嚴格硬體對齊規範 (Zero Dynamic Allocation & DMA Alignment)</strong>：
+                                全面淘汰舊式依賴 CPU 反覆分配釋放暫存區（Bounce Buffer）的龐大單體 API（<code>gfx_draw_glyphs</code> 已徹底移除）。新式 4 大 Session APIs 採嚴格硬體約束（憲章原則 VII）：字型遮罩實體基底位址必須為 64 位元組對齊（<code>addr &amp; 63 == 0</code>），掃描線跨距必須為 16 位元組整數倍（<code>stride &amp; 15 == 0</code>）。若傳入未對齊之遮罩記憶體，<code>gfx_glyph_session_append()</code> 立即回傳負數錯誤碼拒絕執行，達成零記憶體洩漏與極致確定性。
+                            </li>
+                            <li><strong>4-API 零拷貝字型串流 Session (UI Middleware Streaming Pipeline)</strong>：
+                                專為 LVGL <code>draw_letter</code> / <code>lv_draw_label_iterate_characters</code> 逐字回呼架構打造 4 大純硬體串流介面：
+                                <ul>
+                                    <li><code>gfx_glyph_session_begin()</code>：獲取 GPU 遞迴互斥鎖，綁定目標畫布、設定目標格式與硬體 Scissor 剪裁視窗。</li>
+                                    <li><code>gfx_glyph_session_append()</code>：強制校驗硬體 DMA 約束，直接將 2D DRAW 命令寫入 GPU Command Stream；內建狀態快取（State Hoisting）自動省略重複暫存器發射達 66% 頻寬節省，指令緩衝區滿載時自動分塊提交（Auto-Chunk Flush）。</li>
+                                    <li><code>gfx_glyph_session_finish()</code>：在串流尾端發射快取刷寫與同步標籤，批次提交 GPU FE DMA 執行並等待完成，安全釋放 GPU 鎖。</li>
+                                    <li><code>gfx_glyph_session_abort()</code>：若排版中途異常，即刻將指令串流位移回復至開始前位置（Rollback），未送出命令全數作廢，並安全釋放 GPU 鎖。</li>
+                                </ul>
+                            </li>
+                        </ul>
+                    </div>
+                    <div class="reg-flow-box">
+                        <div class="reg-flow-header">
+                            <span>硬體 ROP4 / A8 字型暫存器與測試案例</span>
+                            <span>Registers & ROP4 / A8 Glyph Test Cases</span>
+                        </div>
+                        <table class="reg-table">
+                            <thead><tr><th>測試案例</th><th>字型模式</th><th>暫存器規格 / ROP4 碼</th><th>GPU 動作與視覺結果</th></tr></thead>
+                            <tbody>
+                                <tr><td><code>Case 19.1</code></td><td>16×16 'A' 透明覆蓋</td><td><code>SRC_COLOR_FG: 0xFF06B6D4</code> + ROP <code>0x0030AACC</code></td><td><code class="val">青色字型覆蓋深海藍底圖，無白底/無殘留 (PASS)</code></td></tr>
+                                <tr><td><code>Case 19.2</code></td><td>16×16 'B' 實心雙色</td><td><code>FG: 0xFFFFFFFF, BG: 0xFFF59E0B</code> + 預置琥珀底</td><td><code class="val">單次 Pass 完成白字琥珀底標籤貼圖 (PASS)</code></td></tr>
+                                <tr><td><code>Case 19.3</code></td><td>11×16 'C' 變寬字型繪製</td><td><code>Width = 11 px, stride = 16B</code> + <code>GFX_A8 / Mono</code></td><td><code class="val">行尾位元捨棄不傾斜，品紅色字型 (PASS)</code></td></tr>
+                                <tr><td><code>Case 19.4</code></td><td>16×16 8-bit 抗鋸齒字型</td><td><code>FG: 0xFF10B981, GFX_A8</code> + Straight Alpha Blend</td><td><code class="val">翡翠綠平滑字體覆蓋深板岩底圖，邊緣柔和抗鋸齒 (PASS)</code></td></tr>
+                                <tr><td><code>Case 19.5</code></td><td>微軟正黑體繁體中文 A8 與單色串流</td><td><code>font_msjh_a8.h</code> + <code>font_msjh_mono.h</code></td><td><code class="val">實體 LCD 面板 @ (30, 566) 即時直通字串串流，次像素抗鋸齒平滑渲染 (PASS)</code></td></tr>
+                                <tr><td><code>Session Test</code></td><td>4-API 零拷貝串流 Session</td><td><code>begin / append / finish / abort</code></td><td><code class="val">嚴格 64B/16B 對齊校驗、Rollback 與 Mono+A8 混合串流 (PASS)</code></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="code-container">
+                        <div class="code-header">
+                            <span>4-API 零拷貝字型串流呼叫範例 (LVGL / UI Middleware Direct Coupling)</span>
+                            <span>Zero-Copy Glyph Streaming Session APIs</span>
+                        </div>
+                        <div class="code-content"><span class="type">gfx_glyph_session_t</span> sess;
+<span class="comment">/* 1. Begin Session: 鎖定 GPU、綁定目標畫布與剪裁視窗 */</span>
+<span class="func">gfx_glyph_session_begin</span>(handle, &amp;card_surf, &amp;sess);
+
+<span class="comment">/* 2. Append Glyphs: 逐字直接寫入 GPU 指令串流 (零記憶體複製，支援 Mono / A8) */</span>
+<span class="func">gfx_glyph_session_append</span>(&amp;sess, &amp;glyph_a, <span class="num">16</span>, <span class="num">18</span>);   <span class="comment">/* Case 19.1: 青色透明覆蓋 */</span>
+<span class="func">gfx_glyph_session_append</span>(&amp;sess, &amp;glyph_b, <span class="num">48</span>, <span class="num">18</span>);   <span class="comment">/* Case 19.2: 琥珀底白字 */</span>
+<span class="func">gfx_glyph_session_append</span>(&amp;sess, &amp;glyph_c, <span class="num">20</span>, <span class="num">56</span>);   <span class="comment">/* Case 19.3: 變寬字形 */</span>
+<span class="func">gfx_glyph_session_append</span>(&amp;sess, &amp;glyph_aa, <span class="num">52</span>, <span class="num">56</span>);  <span class="comment">/* Case 19.4: A8 抗鋸齒平滑混合 */</span>
+
+<span class="comment">/* 3. Finish Session: 發射 CACHE_FLUSH + STALL，批次觸發硬體執行並釋放 GPU 鎖 */</span>
+<span class="func">gfx_glyph_session_finish</span>(&amp;sess);
+
+<span class="comment">/* 4. Case 19.5: 多語系微軟正黑體 A8/Mono 字串直通 LCD Panel (30, 566) */</span>
+<span class="func">gfx_glyph_session_begin</span>(handle, &amp;lcd_surf, &amp;sess);
+<span class="comment">/* 逐字查表 msjh_16_lookup(cp) 並 append，finish 後即時顯示於實體螢幕 */</span>
+<span class="func">gfx_glyph_session_finish</span>(&amp;sess);
+
+<span class="comment">/* 若中途遇異常或剪裁外取消，呼叫 gfx_glyph_session_abort(&amp;sess) 安全回滾指令流 */</span></div>
+                    </div>
+                    <div class="op-img-container">
+                        <img src="img/op19_glyph.png" alt="Op 19 Vivante GC520 Hardware ROP4 & A8 Font Glyph" class="op-img">
+                        <div class="img-caption">
+                            <span>硬體實測結果：</span> Vivante GC520 硬體 ROP4 1-bit 單色與 8-bit 抗鋸齒字型貼圖 (Case 19.1~19.5 實測 + 實體 LCD 84x96 紫框整合卡片 @ (932, 455) 及 LCD 即時正黑體文字 @ (30, 566))
+                            <div class="crc-badge">CRC32: 0xBB0A7D27 (PASS)</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Verification Section -->
+            <div class="op-block" id="verify">
+                <div class="op-header">
+                    <div class="op-title-group">
+                        <div class="op-badge" style="background: linear-gradient(135deg, #10b981 0%, #06b6d4 100%);">自檢機制</div>
+                        <div class="op-title-text">
+                            <h3>LCD Framebuffer 回讀與 Golden CRC32 嚴格雙重驗證</h3>
+                            <p>Automated Dual-Layer Self-Verification: 10-Point Pixel Sampling + 19 Ops Golden CRC32</p>
+                        </div>
+                    </div>
+                    <div class="op-api-tag">calculate_crc32()</div>
+                </div>
+                <div class="op-body">
+                    <div class="op-text-col">
+                        <h4>雙重驗證機制架構 (Double Check)</h4>
+                        <p>
+                            為確保 CI/CD 自動化測試與軟硬體協同運作的絕對正確性，範例程式設計了全面的雙重驗證機制：
+                        </p>
+                        <ul>
+                            <li><strong>第一層：GPU 渲染記憶體 Golden CRC32 檢查</strong>：每個測項產出之 Raw Buffer 立即計算 IEEE 802.3 CRC32 並比對固化之 Golden 基準值，若有任何 1 個像素或色階偏差立即判定 FAIL。</li>
+                            <li><strong>第二層：關鍵座標色彩抽樣檢查（10 個 Checkpoints）</strong>：CPU 直接自 DDR 讀取 6 色色塊、Op 3 綠框、Op 16 紅線、Op 17 琥珀中心與 Op 18 綠邊框的精確 32-bit 像素值比對。</li>
+                            <li><strong>全螢幕 1024x600 (2.45MB) CRC32 總校驗</strong>：對 2,457,600 位元組的實體 Framebuffer 進行整體完整性驗證。</li>
+                        </ul>
+
+                        <h4 style="margin-top: 20px;">全測項 Golden CRC32 基準總表</h4>
+                        <table class="reg-table" style="margin-top: 10px;">
+                            <thead><tr><th>測項編號</th><th>測試操作名稱</th><th>輸出規格</th><th>Golden CRC32 基準值</th><th>實測</th></tr></thead>
+                            <tbody>
+                                <tr><td><code>Op 02</code></td><td>Fast Surface Clear (Solid Blue)</td><td>64x64 RGBA</td><td><code>0xE05939DF</code></td><td><code class="val">MATCH</code></td></tr>
+                                <tr><td><code>Op 03</code></td><td>Direct 1:1 BitBLT</td><td>64x64 RGBA</td><td><code>0x1377A7EA</code></td><td><code class="val">MATCH</code></td></tr>
+                                <tr><td><code>Op 04</code></td><td>Full Gamut 8 YUV Formats to RGB (YUYV/NV12/I420 等)</td><td>48x48 RGBA (8組)</td><td><code>8 Golden CRCs Table</code></td><td><code class="val">MATCH (8/8)</code></td></tr>
+                                <tr><td><code>Op 05</code></td><td>Stretch Scaling (64x64 ➔ 32x32)</td><td>32x32 RGBA</td><td><code>0xFCDF5426</code></td><td><code class="val">MATCH</code></td></tr>
+                                <tr><td><code>Op 06</code></td><td>ROI Crop & 90° Rotate</td><td>64x64 RGBA</td><td><code>0x57D0F093</code></td><td><code class="val">MATCH</code></td></tr>
+                                <tr><td><code>Op 07</code></td><td>16 Porter-Duff Blend Modes (SRC_OVER 等)</td><td>42x42 RGBA</td><td><code>16 Modes Table</code></td><td><code class="val">MATCH (16/16)</code></td></tr>
+                                <tr><td><code>Op 08</code></td><td>Global Alpha Modulation (25/50/75/100%)</td><td>42x65 RGBA</td><td><code>0x60CBC991</code></td><td><code class="val">MATCH</code></td></tr>
+                                <tr><td><code>Op 09</code></td><td>Dithered Gradient Diffusion</td><td>64x64 RGB565</td><td><code>0x7115D190</code></td><td><code class="val">MATCH</code></td></tr>
+                                <tr><td><code>Op 10</code></td><td>Multi-Source Layer Blit (3 Layers)</td><td>64x64 RGBA</td><td><code>0x9BF3DDF5</code></td><td><code class="val">MATCH</code></td></tr>
+                                <tr><td><code>Op 11</code></td><td>Hardware Fast Buffer Copy (5 組) + Staging 驗證 (Case 11.6)</td><td>17B ~ 16KB / Staging 64B</td><td><code>memcmp + CRC32 + Staging PASS</code></td><td><code class="val">MATCH</code></td></tr>
+                                <tr><td><code>Op 13</code></td><td>Pipeline Blocking & Async Blit</td><td>64x64 RGBA</td><td><code>0x1377A7EA</code></td><td><code class="val">MATCH</code></td></tr>
+                                <tr><td><code>Op 14</code></td><td>Cache Clean / Flush / Invalidate</td><td>4KB Buffer</td><td><code>0x80C309CE / 0x8F315A84</code></td><td><code class="val">MATCH</code></td></tr>
+                                <tr><td><code>Op 15</code></td><td>Memory Alloc/Free Orthogonal</td><td>64B ~ 64KB</td><td><code>Aligned & Slot Reuse</code></td><td><code class="val">MATCH</code></td></tr>
+                                <tr><td><code>Op 16</code></td><td>Vivante GC520 Hardware Line Drawing</td><td>96x96 RGBA</td><td><code>0x4515E5D3</code></td><td><code class="val" style="color: #10b981; font-weight: 700;">MATCH</code></td></tr>
+                                <tr><td><code>Op 17</code></td><td>Vivante GC520 Color Key Transparency</td><td>96x96 RGBA</td><td><code>0xB575A865</code></td><td><code class="val" style="color: #10b981; font-weight: 700;">MATCH</code></td></tr>
+                                <tr><td><code>Op 18</code></td><td>Vivante GC520 Hardware Pattern & Brush</td><td>96x96 RGBA</td><td><code>0xADD3E5B0</code></td><td><code class="val" style="color: #10b981; font-weight: 700;">MATCH</code></td></tr>
+                                <tr><td><code>Op 19</code></td><td>Vivante GC520 Hardware ROP4 Font Glyph</td><td>84x96 RGBA</td><td><code>0xBB0A7D27</code></td><td><code class="val" style="color: #10b981; font-weight: 700;">MATCH</code></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="reg-flow-box">
+                        <div class="reg-flow-header">
+                            <span>實機 LCD 採樣點與全螢幕校驗 (1024x600)</span>
+                            <span>Sampling & Full Framebuffer CRC32</span>
+                        </div>
+                        <table class="reg-table">
+                            <thead><tr><th>檢查項目</th><th>座標 (X, Y)</th><th>預期色值 / 規格</th><th>實測結果</th></tr></thead>
+                            <tbody>
+                                <tr><td>Op 2 Red Swatch</td><td>(40, 35)</td><td><code>0xFFEF4444</code></td><td><code class="val">PASS</code></td></tr>
+                                <tr><td>Op 2 Green Swatch</td><td>(105, 35)</td><td><code>0xFF10B981</code></td><td><code class="val">PASS</code></td></tr>
+                                <tr><td>Op 2 Blue Swatch</td><td>(170, 35)</td><td><code>0xFF3B82F6</code></td><td><code class="val">PASS</code></td></tr>
+                                <tr><td>Op 2 Amber Swatch</td><td>(40, 105)</td><td><code>0xFFF59E0B</code></td><td><code class="val">PASS</code></td></tr>
+                                <tr><td>Op 2 Cyan Swatch</td><td>(105, 105)</td><td><code>0xFF06B6D4</code></td><td><code class="val">PASS</code></td></tr>
+                                <tr><td>Op 2 Purple Swatch</td><td>(170, 105)</td><td><code>0xFF8B5CF6</code></td><td><code class="val">PASS</code></td></tr>
+                                <tr><td>Op 3 Green Frame</td><td>(248, 53)</td><td><code>0xFF34D399</code></td><td><code class="val">PASS</code></td></tr>
+                                <tr><td>Op 16 Red Line</td><td>(850, 229)</td><td><code>0xFFEF4444</code></td><td><code class="val">PASS</code></td></tr>
+                                <tr><td>Op 17 Center Amber</td><td>(900, 365)</td><td><code>0xFFF59E0B</code></td><td><code class="val">PASS</code></td></tr>
+                                <tr><td>Op 18 Green Border</td><td>(830, 455)</td><td><code>0xFF10B981</code></td><td><code class="val">PASS</code></td></tr>
+                                <tr><td><strong>全螢幕 Framebuffer CRC32</strong></td><td><strong>1024x600 (2.45MB)</strong></td><td><code>0x15278F7E</code></td><td><code class="val" style="color: #10b981; font-weight: 700;">100% MATCH (PASS)</code></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+        </section>
+
+        <!-- Footer -->
+        <footer class="footer">
+            <p>© 2023–2026 Nuvoton Technology Corporation. MA35 Family Vivante GC520L 2D Graphics Engine Technical Manual.</p>
+            <p>Generated for <a href="gfx_smpl.c">gfx_smpl.c</a> Reference.</p>
+        </footer>
+    </main>
+</div>
+
+<div id="gfx-magnifier" aria-hidden="true"></div>
+<script>
+(function () {
+    var ZOOM = 2.4;
+    var LENS = 180;
+    var lens = document.getElementById('gfx-magnifier');
+    if (!lens) {
+        return;
+    }
+
+    function hideLens() {
+        lens.style.display = 'none';
+    }
+
+    function showLens(img, e) {
+        var rect = img.getBoundingClientRect();
+        if (rect.width < 8 || rect.height < 8) {
+            hideLens();
+            return;
+        }
+
+        var x = e.clientX - rect.left;
+        var y = e.clientY - rect.top;
+        if (x < 0 || y < 0 || x > rect.width || y > rect.height) {
+            hideLens();
+            return;
+        }
+
+        var bgW = rect.width * ZOOM;
+        var bgH = rect.height * ZOOM;
+        var bgX = -(x * ZOOM - LENS / 2);
+        var bgY = -(y * ZOOM - LENS / 2);
+
+        lens.style.display = 'block';
+        lens.style.width = LENS + 'px';
+        lens.style.height = LENS + 'px';
+        lens.style.left = (e.clientX - LENS / 2) + 'px';
+        lens.style.top = (e.clientY - LENS / 2) + 'px';
+        lens.style.backgroundImage = 'url("' + img.currentSrc + '")';
+        lens.style.backgroundSize = bgW + 'px ' + bgH + 'px';
+        lens.style.backgroundPosition = bgX + 'px ' + bgY + 'px';
+    }
+
+    document.querySelectorAll('img.op-img').forEach(function (img) {
+        img.addEventListener('mouseenter', function (e) {
+            showLens(img, e);
+        });
+        img.addEventListener('mousemove', function (e) {
+            showLens(img, e);
+        });
+        img.addEventListener('mouseleave', hideLens);
+    });
+
+    window.addEventListener('scroll', hideLens, { passive: true });
+    window.addEventListener('blur', hideLens);
+})();
+</script>
+</body>
+</html>

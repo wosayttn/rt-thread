@@ -261,14 +261,14 @@ static void swotg_worker(void *parameter)
     s_swotg_adc_dev = (rt_adc_device_t)rt_device_find(DEF_ADC_DEV_NAME);
     if (s_swotg_adc_dev == RT_NULL)
     {
-        LOG_E("Failed to find EADC device for USB OTG Type-C detection!\n");
+        LOG_E("Failed to find EADC device for USB OTG Type-C detection!");
         return;
     }
     err = rt_adc_enable(s_swotg_adc_dev, DEF_ADC_CC1_CHANNEL);
     err |= rt_adc_enable(s_swotg_adc_dev, DEF_ADC_CC2_CHANNEL);
     if (err != RT_EOK)
     {
-        LOG_E("Failed to enable EADC channel for USB OTG Type-C detection!\n");
+        LOG_E("Failed to enable EADC channel for USB OTG Type-C detection!");
         goto fail_init;
     }
 
@@ -296,17 +296,17 @@ static void swotg_worker(void *parameter)
             /* Sum CC1 and CC2 voltages */
             cc_sum[role] = cc1_mv + cc2_mv;
 
-            //LOG_D("%d: cc1:%04d + cc2:%04d = %04d(mv)\n", role, cc1_mv, cc2_mv, cc_sum[role]);
+            //LOG_D("%d: cc1:%04d + cc2:%04d = %04d(mv)", role, cc1_mv, cc2_mv, cc_sum[role]);
         }
         E_USB_ROLE role = isConnectedUSBRole(cc_sum);
         if (role != last_role)
         {
-            //LOG_D("L: %d(mv), H:%d(mv)\n", cc_sum[evUSB_ROLE_DEVICE], cc_sum[evUSB_ROLE_HOST]);
+            //LOG_D("L: %d(mv), H:%d(mv)", cc_sum[evUSB_ROLE_DEVICE], cc_sum[evUSB_ROLE_HOST]);
 
             switch (role)
             {
             case evUSB_ROLE_DEVICE:
-                LOG_D("=> Connected to Device. (Will switch USBPHY role to Host.)\n");
+                LOG_D("=> Connected to Device. (Will switch USBPHY role to Host.)");
 
                 SYS->USBPHY = (SYS->USBPHY & ~SYS_USBPHY_HSUSBROLE_Msk) | (0x1u << SYS_USBPHY_HSUSBROLE_Pos); // Select HSUSBH
                 SYS->USBPHY |= SYS_USBPHY_HSUSBEN_Msk | SYS_USBPHY_SBO_Msk;
@@ -316,7 +316,7 @@ static void swotg_worker(void *parameter)
                 break;
 
             case evUSB_ROLE_HOST:
-                LOG_D("=> Connected to Host. (Will switch USBPHY role to Device.)\n");
+                LOG_D("=> Connected to Host. (Will switch USBPHY role to Device.)");
 
                 SYS->USBPHY = (SYS->USBPHY & ~(SYS_USBPHY_HSUSBROLE_Msk)) | (0x0u << SYS_USBPHY_HSUSBROLE_Pos); // Select HSUSBD
                 SYS->USBPHY &= ~SYS_USBPHY_HSUSBACT_Msk;
@@ -329,7 +329,7 @@ static void swotg_worker(void *parameter)
             case evUSB_ROLE_NONE:
             default:
                 /* TODO: Add USB OTG de-initialization code here. */
-                LOG_D("=> No connected.\n");
+                LOG_D("=> No connected.");
 
                 SYS->USBPHY &= (~SYS_USBPHY_HSUSBEN_Msk);
 

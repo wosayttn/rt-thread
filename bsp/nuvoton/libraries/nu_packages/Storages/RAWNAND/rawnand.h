@@ -88,6 +88,7 @@ struct nu_rawnand_bus
     struct rt_mtd_nand_device *partitions;
     rt_uint32_t partition_num;
     rt_uint8_t *bbt_cache;
+    rt_uint8_t *move_buf;
     void *hw_ctx;
     rt_bool_t initialized;
 };

@@ -1,0 +1,18 @@
+Import('RTT_ROOT')
+
+from building import *
+import os
+
+group = []
+
+if GetDepend(['BSP_USING_VDE', 'BSP_USING_DISP', 'RT_USING_SAL', 'RT_USING_LWIP']) and GetDepend('NU_PKG_USING_MULTIMEDIA_DEMO'):
+    cwd = GetCurrentDir()
+    src = Glob('*.c')
+    CPPPATH = [cwd]
+    group = DefineGroup('nu_pkgs_multimedia_demo', src, depend=['NU_PKG_USING_MULTIMEDIA_DEMO'], CPPPATH=CPPPATH)
+
+    for item in os.listdir(cwd):
+        if os.path.isfile(os.path.join(cwd, item, 'SConscript')):
+            group = group + SConscript(os.path.join(item, 'SConscript'))
+
+Return('group')

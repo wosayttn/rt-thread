@@ -202,42 +202,45 @@ menu "Displays"
 
         config NU_PKG_USING_DISPLIB
             bool "DISP Converter"
+            depends on ARCH_CPU_64BIT
             select BSP_USING_GPIO
             select BSP_USING_I2C
             select RT_USING_I2C
             select RT_USING_PIN
+            default n
 
         if NU_PKG_USING_DISPLIB
             choice
                 prompt "Select one DISP converter"
+                default NU_PKG_USING_DISPLIB_LT8618
 
                 config NU_PKG_USING_DISPLIB_LT8918
                     bool "RGB to MIPI(LT8918)"
-                help
-                    Choose this option if you the LT8918 device.
+                    help
+                        Select this option when using the Lontium LT8918 RGB-to-MIPI-DSI converter.
 
                 config NU_PKG_USING_DISPLIB_LT8618
                     bool "RGB to HDMI(LT8618)"
-                help
-                    Choose this option if you the LT8618 device.
+                    help
+                        Select this option when using the Lontium LT8618 RGB-to-HDMI converter.
 
                 config NU_PKG_USING_DISPLIB_LT8718
                     bool "RGB to eDP(LT8718)"
-                help
-                    Choose this option if you the LT8718 device.
+                    help
+                        Select this option when using the Lontium LT8718 RGB-to-eDP converter.
             endchoice
 
             config NU_PKG_USING_DISPLIB_I2C_DEVNAME
                 string "Specify I2C Name"
                 default "i2c1"
                 help
-                    Specify I2C device name.
+                    Specify the RT-Thread I2C bus device name connected to the converter.
 
             config NU_PKG_USING_DISPLIB_RST_IDXNUM
                 int "Specify Rst Pin Index Number"
                 default 204
                 help
-                    Specify Reset Pin Index Number(Default: PM12).
+                    Specify Reset Pin Index Number (Default: PM12 = 204).
         endif
     endif
 

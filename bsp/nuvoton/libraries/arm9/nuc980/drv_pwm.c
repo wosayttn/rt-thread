@@ -144,7 +144,7 @@ static rt_err_t nu_pwm_get(struct rt_device_pwm *device, struct rt_pwm_configura
     config->period = (rt_uint32_t)period_ns;
     config->pulse = (rt_uint32_t)((period_ns * u32CMR) / u32CNR);
 
-    LOG_I("%s %d %d %d\n", psNuPWM->name, config->channel, config->period, config->pulse);
+    LOG_I("%s %d %d %d", psNuPWM->name, config->channel, config->period, config->pulse);
 
     return RT_EOK;
 }

@@ -1,0 +1,30 @@
+# RT-Thread building script for Dhara NFTL storage bridge
+
+from building import *
+
+cwd = GetCurrentDir()
+group = []
+
+if GetDepend('NU_PKG_USING_DHARA') or GetDepend('PKG_USING_DHARA'):
+    src = Glob('dhara/*.c')
+    src += Glob('port/dhara_rt_blk.c')
+    src += Glob('nu_dhara.c')
+
+    if GetDepend('PKG_DHARA_USING_RAM_NAND'):
+        src += Glob('port/dhara_rt_ram.c')
+    elif not GetDepend('PKG_DHARA_USING_CUSTOM_NAND'):
+        src += Glob('port/dhara_rt_mtd.c')
+
+    if GetDepend('PKG_DHARA_USING_ECC'):
+        src += Glob('ecc/*.c')
+
+    if GetDepend('PKG_DHARA_USING_SAMPLE'):
+        src += Glob('nu_dhara_cmd.c')
+
+    CPPPATH = [cwd, cwd + '/include', cwd + '/port/include']
+    if GetDepend('PKG_DHARA_USING_ECC'):
+        CPPPATH += [cwd + '/ecc']
+
+    group = DefineGroup('nu_pkgs_dhara', src, depend=[''], CPPPATH=CPPPATH)
+
+Return('group')

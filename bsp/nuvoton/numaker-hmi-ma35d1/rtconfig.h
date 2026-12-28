@@ -1,14 +1,23 @@
 #ifndef RT_CONFIG_H__
 #define RT_CONFIG_H__
 
-#define USE_MA35D1_AARCH32
-
 /* RT-Thread Kernel */
 
 /* klibc options */
 
 /* rt_vsnprintf options */
 
+#define RT_KLIBC_USING_VSNPRINTF_LONGLONG
+#define RT_KLIBC_USING_VSNPRINTF_STANDARD
+#define RT_KLIBC_USING_VSNPRINTF_DECIMAL_SPECIFIERS
+#define RT_KLIBC_USING_VSNPRINTF_EXPONENTIAL_SPECIFIERS
+#define RT_KLIBC_USING_VSNPRINTF_WRITEBACK_SPECIFIER
+#define RT_KLIBC_USING_VSNPRINTF_CHECK_NUL_IN_FORMAT_SPECIFIER
+#define RT_KLIBC_USING_VSNPRINTF_INTEGER_BUFFER_SIZE 32
+#define RT_KLIBC_USING_VSNPRINTF_DECIMAL_BUFFER_SIZE 32
+#define RT_KLIBC_USING_VSNPRINTF_FLOAT_PRECISION 6
+#define RT_KLIBC_USING_VSNPRINTF_MAX_INTEGRAL_DIGITS_FOR_DECIMAL 9
+#define RT_KLIBC_USING_VSNPRINTF_LOG10_TAYLOR_TERMS 4
 /* end of rt_vsnprintf options */
 
 /* rt_vsscanf options */
@@ -63,9 +72,10 @@
 
 /* end of rt_strnlen options */
 /* end of klibc options */
-#define RT_NAME_MAX 12
-#define RT_CPUS_NR 1
-#define RT_ALIGN_SIZE 8
+#define RT_NAME_MAX 24
+#define RT_USING_SMP
+#define RT_CPUS_NR 2
+#define RT_ALIGN_SIZE 64
 #define RT_THREAD_PRIORITY_32
 #define RT_THREAD_PRIORITY_MAX 32
 #define RT_TICK_PER_SECOND 1000
@@ -75,6 +85,7 @@
 #define RT_USING_IDLE_HOOK
 #define RT_IDLE_HOOK_LIST_SIZE 4
 #define IDLE_THREAD_STACK_SIZE 4096
+#define SYSTEM_THREAD_STACK_SIZE 4096
 #define RT_USING_TIMER_SOFT
 #define RT_TIMER_THREAD_PRIO 4
 #define RT_TIMER_THREAD_STACK_SIZE 4096
@@ -94,6 +105,7 @@
 #define RT_USING_EVENT
 #define RT_USING_MAILBOX
 #define RT_USING_MESSAGEQUEUE
+#define RT_USING_SIGNALS
 /* end of Inter-Thread communication */
 
 /* Memory Management */
@@ -107,27 +119,32 @@
 /* end of Memory Management */
 #define RT_USING_DEVICE
 #define RT_USING_INTERRUPT_INFO
+#define RT_USING_THREADSAFE_PRINTF
 #define RT_USING_CONSOLE
-#define RT_CONSOLEBUF_SIZE 4096
+#define RT_CONSOLEBUF_SIZE 1024
 #define RT_CONSOLE_DEVICE_NAME "uart0"
 #define RT_USING_CONSOLE_OUTPUT_CTL
-#define RT_VER_NUM 0x50300
+#define RT_VER_NUM 0x50400
 #define RT_BACKTRACE_LEVEL_MAX_NR 32
 /* end of RT-Thread Kernel */
+
+/* AArch64 Architecture Configuration */
+
+#define ARCH_TEXT_OFFSET 0x400000
+#define ARCH_RAM_OFFSET 0x80000000
+#define ARCH_SECONDARY_CPU_STACK_SIZE 4096
+#define ARCH_HAVE_EFFICIENT_UNALIGNED_ACCESS
+#define ARCH_HEAP_SIZE 0x4000000
+#define ARCH_INIT_PAGE_SIZE 0x200000
+/* end of AArch64 Architecture Configuration */
+#define ARCH_CPU_64BIT
 #define RT_USING_CACHE
 #define RT_USING_HW_ATOMIC
-#define ARCH_USING_HW_ATOMIC_8
-#define ARCH_USING_HW_ATOMIC_16
-#define RT_USING_CPU_FFS
-#define ARCH_MM_MMU
 #define ARCH_ARM
 #define ARCH_ARM_MMU
-#define ARCH_ARM_CORTEX_A
-#define RT_SMP_AUTO_BOOT
-#define RT_USING_GIC_V2
-#define ARCH_ARM_SECURE_MODE
 #define ARCH_ARMV8
-#define ARCH_USING_ASID
+#define RT_USING_CPU_FFS
+#define ARCH_MM_MMU
 #define ARCH_USING_IRQ_CTX_LIST
 
 /* RT-Thread Components */
@@ -136,13 +153,12 @@
 #define RT_USING_USER_MAIN
 #define RT_MAIN_THREAD_STACK_SIZE 4096
 #define RT_MAIN_THREAD_PRIORITY 10
-#define RT_USING_LEGACY
 #define RT_USING_MSH
 #define RT_USING_FINSH
 #define FINSH_USING_MSH
 #define FINSH_THREAD_NAME "tshell"
 #define FINSH_THREAD_PRIORITY 20
-#define FINSH_THREAD_STACK_SIZE 4096
+#define FINSH_THREAD_STACK_SIZE 16384
 #define FINSH_USING_HISTORY
 #define FINSH_HISTORY_LINES 5
 #define FINSH_USING_SYMTAB
@@ -158,10 +174,10 @@
 #define DFS_USING_POSIX
 #define DFS_USING_WORKDIR
 #define RT_USING_DFS_MNTTABLE
-#define DFS_FD_MAX 128
+#define DFS_FD_MAX 64
 #define RT_USING_DFS_V1
-#define DFS_FILESYSTEMS_MAX 32
-#define DFS_FILESYSTEM_TYPES_MAX 32
+#define DFS_FILESYSTEMS_MAX 16
+#define DFS_FILESYSTEM_TYPES_MAX 16
 #define RT_USING_DFS_ELMFAT
 
 /* elm-chan's FatFs, Generic FAT Filesystem Module */
@@ -174,46 +190,90 @@
 #define RT_DFS_ELM_LFN_UNICODE 0
 #define RT_DFS_ELM_MAX_LFN 255
 #define RT_DFS_ELM_DRIVES 8
-#define RT_DFS_ELM_MAX_SECTOR_SIZE 512
+#define RT_DFS_ELM_MAX_SECTOR_SIZE 4096
 #define RT_DFS_ELM_REENTRANT
 #define RT_DFS_ELM_MUTEX_TIMEOUT 3000
 /* end of elm-chan's FatFs, Generic FAT Filesystem Module */
 #define RT_USING_DFS_DEVFS
+#define RT_USING_DFS_ROMFS
 /* end of DFS: device virtual file system */
+#define RT_USING_FAL
+#define FAL_USING_DEBUG
+#define FAL_PART_HAS_TABLE_CFG
+#define FAL_USING_SFUD_PORT
+#define FAL_USING_NOR_FLASH_DEV_NAME "norflash0"
+#define FAL_DEV_NAME_MAX 24
+#define FAL_DEV_BLK_MAX 6
 
 /* Device Drivers */
 
 #define RT_USING_DEVICE_IPC
 #define RT_UNAMED_PIPE_NUMBER 64
 #define RT_USING_SYSTEM_WORKQUEUE
-#define RT_SYSTEM_WORKQUEUE_STACKSIZE 2048
+#define RT_SYSTEM_WORKQUEUE_STACKSIZE 4096
 #define RT_SYSTEM_WORKQUEUE_PRIORITY 23
 #define RT_USING_SERIAL
 #define RT_USING_SERIAL_V1
 #define RT_SERIAL_USING_DMA
-#define RT_SERIAL_RB_BUFSZ 256
+#define RT_SERIAL_RB_BUFSZ 2048
+#define RT_USING_CAN
+#define RT_CAN_USING_HDR
+#define RT_CAN_USING_CANFD
+#define RT_CANMSG_BOX_SZ 16
+#define RT_CANSND_BOX_NUM 1
+#define RT_CANSND_MSG_TIMEOUT 100
+#define RT_CAN_NB_TX_FIFO_SIZE 256
+#define RT_USING_ADC
+#define RT_USING_ADC_V1
 #define RT_USING_CLOCK_TIME
 #define RT_USING_I2C
 #define RT_USING_I2C_BITOPS
-#define RT_USING_ADC
 #define RT_USING_PWM
 #define RT_USING_MTD_NAND
-#define RT_MTD_NAND_DEBUG
 #define RT_USING_RTC
+#define RT_USING_ALARM
+#define RT_ALARM_STACK_SIZE 4096
+#define RT_ALARM_TIMESLICE 5
+#define RT_ALARM_PRIORITY 10
 #define RT_USING_SDIO
 #define RT_SDIO_STACK_SIZE 4096
 #define RT_SDIO_THREAD_PRIORITY 15
 #define RT_MMCSD_STACK_SIZE 4096
 #define RT_MMCSD_THREAD_PRIORITY 22
-#define RT_MMCSD_MAX_PARTITION 8
+#define RT_MMCSD_MAX_PARTITION 16
 #define RT_USING_SPI
 #define RT_USING_SPI_ISR
 #define RT_USING_QSPI
+#define RT_USING_SFUD
+#define RT_SFUD_USING_SFDP
+#define RT_SFUD_USING_FLASH_INFO_TABLE
+#define RT_SFUD_USING_QSPI
+#define RT_SFUD_SPI_MAX_HZ 50000000
+#define RT_USING_WDT
 #define RT_USING_AUDIO
 #define RT_AUDIO_REPLAY_MP_BLOCK_SIZE 4096
 #define RT_AUDIO_REPLAY_MP_BLOCK_COUNT 2
 #define RT_AUDIO_RECORD_PIPE_SIZE 2048
 #define RT_USING_TOUCH
+#define RT_TOUCH_PIN_IRQ
+#define RT_USING_HWCRYPTO
+#define RT_HWCRYPTO_DEFAULT_NAME "hwcryto"
+#define RT_HWCRYPTO_IV_MAX_SIZE 16
+#define RT_HWCRYPTO_KEYBIT_MAX_SIZE 256
+#define RT_HWCRYPTO_USING_GCM
+#define RT_HWCRYPTO_USING_AES
+#define RT_HWCRYPTO_USING_AES_ECB
+#define RT_HWCRYPTO_USING_AES_CBC
+#define RT_HWCRYPTO_USING_AES_CFB
+#define RT_HWCRYPTO_USING_AES_CTR
+#define RT_HWCRYPTO_USING_AES_OFB
+#define RT_HWCRYPTO_USING_SHA1
+#define RT_HWCRYPTO_USING_SHA2
+#define RT_HWCRYPTO_USING_SHA2_224
+#define RT_HWCRYPTO_USING_SHA2_256
+#define RT_HWCRYPTO_USING_SHA2_384
+#define RT_HWCRYPTO_USING_SHA2_512
+#define RT_HWCRYPTO_USING_RNG
 #define RT_USING_BLK
 
 /* Partition Types */
@@ -222,6 +282,31 @@
 #define RT_BLK_PARTITION_EFI
 /* end of Partition Types */
 #define RT_USING_PIN
+#define RT_USING_CHERRYUSB
+#define RT_CHERRYUSB_DEVICE
+#define RT_CHERRYUSB_DEVICE_SPEED_HS
+#define RT_CHERRYUSB_DEVICE_CUSTOM
+#define RT_CHERRYUSB_DEVICE_HID
+#define RT_CHERRYUSB_DEVICE_MSC
+#define CONFIG_USBDEV_REQUEST_BUFFER_LEN 512
+#define CONFIG_USBDEV_MSC_MAX_BUFSIZE 16384
+#define RT_CHERRYUSB_DEVICE_TEMPLATE_HID_MOUSE
+#define RT_CHERRYUSB_HOST
+#define RT_CHERRYUSB_HOST_CUSTOM
+#define RT_CHERRYUSB_HOST_HID
+#define RT_CHERRYUSB_HOST_MSC
+#define CONFIG_USBHOST_PSC_PRIO 4
+#define CONFIG_USBHOST_PSC_STACKSIZE 4096
+#define CONFIG_USBHOST_REQUEST_BUFFER_LEN 512
+#define CONFIG_USBHOST_CONTROL_TRANSFER_TIMEOUT 500
+#define CONFIG_USBHOST_SERIAL_RX_SIZE 2048
+#define RT_LWIP_PBUF_POOL_BUFSIZE 1600
+#define CONFIG_USB_DFS_MOUNT_POINT "/udisk"
+
+/* Select USB host template, please select class driver first */
+
+#define RT_TEST_USBH_HID 0
+/* end of Select USB host template, please select class driver first */
 /* end of Device Drivers */
 
 /* C/C++ and POSIX layer */
@@ -239,16 +324,6 @@
 
 /* POSIX (Portable Operating System Interface) layer */
 
-#define RT_USING_POSIX_FS
-#define RT_USING_POSIX_POLL
-#define RT_USING_POSIX_SELECT
-#define RT_USING_POSIX_SOCKET
-#define RT_USING_POSIX_DELAY
-#define RT_USING_POSIX_CLOCK
-#define RT_USING_PTHREADS
-#define PTHREAD_NUM_MAX 8
-#define RT_USING_MODULE
-#define RT_USING_CUSTOM_DLMODULE
 
 /* Interprocess Communication (IPC) */
 
@@ -262,6 +337,7 @@
 /* Network */
 
 #define RT_USING_SAL
+#define SAL_INTERNET_CHECK
 #define SOCKET_TABLE_STEP_LEN 4
 
 /* Docking with protocol stacks */
@@ -277,9 +353,9 @@
 #define NETDEV_IPV4 1
 #define NETDEV_IPV6 0
 #define RT_USING_LWIP
-#define RT_USING_LWIP212
-#define RT_USING_LWIP_VER_NUM 0x20102
-#define RT_LWIP_MEM_ALIGNMENT 32
+#define RT_USING_LWIP221
+#define RT_USING_LWIP_VER_NUM 0x20201
+#define RT_LWIP_MEM_ALIGNMENT 8
 #define RT_LWIP_IGMP
 #define RT_LWIP_ICMP
 #define RT_LWIP_DNS
@@ -289,28 +365,27 @@
 
 /* Static IPv4 Address */
 
-#define RT_LWIP_IPADDR "192.168.31.55"
-#define RT_LWIP_GWADDR "192.168.31.1"
+#define RT_LWIP_IPADDR "192.168.1.30"
+#define RT_LWIP_GWADDR "192.168.1.1"
 #define RT_LWIP_MSKADDR "255.255.255.0"
 /* end of Static IPv4 Address */
 #define RT_LWIP_UDP
 #define RT_LWIP_TCP
 #define RT_LWIP_RAW
-#define RT_MEMP_NUM_NETCONN 32
-#define RT_LWIP_PBUF_NUM 8192
-#define RT_LWIP_RAW_PCB_NUM 32
-#define RT_LWIP_UDP_PCB_NUM 32
-#define RT_LWIP_TCP_PCB_NUM 32
-#define RT_LWIP_TCP_SEG_NUM 1024
-#define RT_LWIP_TCP_SND_BUF 8192
-#define RT_LWIP_TCP_WND 10240
+#define RT_MEMP_NUM_NETCONN 8
+#define RT_LWIP_PBUF_NUM 16
+#define RT_LWIP_RAW_PCB_NUM 4
+#define RT_LWIP_UDP_PCB_NUM 4
+#define RT_LWIP_TCP_PCB_NUM 4
+#define RT_LWIP_TCP_SEG_NUM 40
+#define RT_LWIP_TCP_SND_BUF 8196
+#define RT_LWIP_TCP_WND 8196
 #define RT_LWIP_TCPTHREAD_PRIORITY 10
-#define RT_LWIP_TCPTHREAD_MBOX_SIZE 8192
+#define RT_LWIP_TCPTHREAD_MBOX_SIZE 8
 #define RT_LWIP_TCPTHREAD_STACKSIZE 4096
 #define RT_LWIP_ETHTHREAD_PRIORITY 12
 #define RT_LWIP_ETHTHREAD_STACKSIZE 4096
-#define RT_LWIP_ETHTHREAD_MBOX_SIZE 8192
-#define RT_LWIP_REASSEMBLY_FRAG
+#define RT_LWIP_ETHTHREAD_MBOX_SIZE 8
 #define LWIP_NETIF_STATUS_CALLBACK 1
 #define LWIP_NETIF_LINK_CALLBACK 1
 #define RT_LWIP_NETIF_NAMESIZE 6
@@ -319,10 +394,7 @@
 #define LWIP_SO_SNDTIMEO 1
 #define LWIP_SO_RCVBUF 1
 #define LWIP_SO_LINGER 0
-#define RT_LWIP_NETIF_LOOPBACK
-#define LWIP_NETIF_LOOPBACK 1
-#define RT_LWIP_STATS
-#define RT_LWIP_USING_HW_CHECKSUM
+#define LWIP_NETIF_LOOPBACK 0
 #define RT_LWIP_USING_PING
 /* end of Network */
 
@@ -332,25 +404,6 @@
 
 /* Utilities */
 
-#define RT_USING_ULOG
-#define ULOG_OUTPUT_LVL_D
-#define ULOG_OUTPUT_LVL 7
-#define ULOG_USING_ISR_LOG
-#define ULOG_ASSERT_ENABLE
-#define ULOG_LINE_BUF_SIZE 128
-
-/* log format */
-
-#define ULOG_USING_COLOR
-#define ULOG_OUTPUT_TIME
-#define ULOG_OUTPUT_LEVEL
-#define ULOG_OUTPUT_TAG
-/* end of log format */
-#define ULOG_BACKEND_USING_CONSOLE
-#define RT_USING_UTEST
-#define UTEST_THR_STACK_SIZE 4096
-#define UTEST_THR_PRIORITY 20
-#define RT_UTEST_MAX_OPTIONS 64
 #define RT_USING_ADT
 #define RT_USING_ADT_AVL
 #define RT_USING_ADT_BITMAP
@@ -370,67 +423,11 @@
 
 /* Using USB legacy version */
 
-#define RT_USING_USB
-#define RT_USING_USB_HOST
-#define RT_USBH_MSTORAGE
-#define UDISK_MOUNTPOINT "/mnt/udisk"
-#define RT_USBD_THREAD_STACK_SZ 4096
 /* end of Using USB legacy version */
 /* end of RT-Thread Components */
 
 /* RT-Thread Utestcases */
 
-#define RT_USING_UTESTCASES
-
-/* Kernel Core */
-
-#define RT_UTEST_MEMHEAP
-#define RT_UTEST_SMALL_MEM
-/* end of Kernel Core */
-
-/* Kernel Components */
-
-/* Drivers */
-
-
-/* IPC Test */
-
-/* end of IPC Test */
-
-/* Serial Test */
-
-/* end of Serial Test */
-
-/* SMP-Call Test */
-
-/* end of SMP-Call Test */
-/* end of Drivers */
-
-/* File System */
-
-/* end of File System */
-
-/* CPP11 */
-
-/* end of CPP11 */
-
-/* Network */
-
-/* end of Network */
-
-/* Utest Framework */
-
-#define RT_UTEST_SELF_PASS
-/* end of Utest Framework */
-/* end of Kernel Components */
-
-/* Memory Management Subsytem Testcase */
-
-/* end of Memory Management Subsytem Testcase */
-
-/* Tmpfs Testcase */
-
-/* end of Tmpfs Testcase */
 /* end of RT-Thread Utestcases */
 
 /* RT-Thread online packages */
@@ -549,8 +546,6 @@
 
 /* NUVOTON Drivers */
 
-#define PKG_USING_NUVOTON_SERIES_DRIVER
-#define PKG_USING_NUVOTON_SERIES_DRIVER_LATEST_VERSION
 /* end of NUVOTON Drivers */
 
 /* GD32 Drivers */
@@ -564,6 +559,10 @@
 /* FT32 HAL & SDK Drivers */
 
 /* end of FT32 HAL & SDK Drivers */
+
+/* NOVOSNS Drivers */
+
+/* end of NOVOSNS Drivers */
 /* end of HAL & SDK Drivers */
 
 /* sensors drivers */
@@ -648,39 +647,50 @@
 
 /* On-chip Peripheral Drivers */
 
+#define SOC_FAMILY_NUMICRO
 #define SOC_SERIES_MA35D1
+#define BSP_CAPLL_FREQUENCY 800000000
 #define BSP_USING_SSPCC
 #define BSP_USING_SSMCC
 #define BSP_USING_UMCTL2
 #define BSP_USING_RTP
 #define RTP_USING_AT_STARTUP
-#define RT_USING_FPU
+#define RT_USING_GIC
+#define BSP_USING_GIC
+#define BSP_USING_GICV2
+#define USE_MA35_AARCH64
+#define KERNEL_ASPACE_START 0x1000
 #define BSP_USING_PDMA
 #define BSP_USING_PDMA0
 #define BSP_USING_PDMA1
-#define NU_PDMA_MEMFUN_ACTOR_MAX 4
+#define NU_PDMA_MEMFUN_ACTOR_MAX 2
 #define BSP_USING_GPIO
 #define BSP_USING_GMAC
 #define BSP_USING_GMAC0
 #define BSP_USING_GMAC1
 #define BSP_USING_RTC
+#define NU_RTC_SUPPORT_MSH_CMD
 #define BSP_USING_ADC
 #define BSP_USING_ADC_TOUCH
 #define BSP_USING_CCAP
 #define BSP_USING_CCAP0
+#define BSP_USING_CCAP1
+#define BSP_USING_EADC
+#define BSP_USING_EADC0
+#define BSP_USING_TMR
+#define BSP_USING_TIMER
+#define BSP_USING_TPWM
+#define BSP_USING_TMR0
+#define BSP_USING_TIMER0
+#define BSP_USING_TMR1
+#define BSP_USING_TPWM1
 #define BSP_USING_UART
 #define BSP_USING_UART0
 #define BSP_USING_UART11
 #define BSP_USING_UART11_TX_DMA
 #define BSP_USING_UART11_RX_DMA
-#define BSP_USING_UART12
-#define BSP_USING_UART14
-#define BSP_USING_UART16
-#define BSP_USING_UART16_TX_DMA
-#define BSP_USING_UART16_RX_DMA
 #define BSP_USING_I2C
 #define BSP_USING_I2C0
-#define BSP_USING_I2C1
 #define BSP_USING_I2C2
 #define BSP_USING_I2C3
 #define BSP_USING_I2C4
@@ -688,42 +698,59 @@
 #define BSP_USING_SDH
 #define BSP_USING_SDH0
 #define BSP_USING_SDH1
+#define BSP_USING_CANFD
+#define BSP_USING_CANFD1
+#define BSP_USING_CANFD3
+#define BSP_USING_EPWM
+#define BSP_USING_EPWM1
+#define BSP_USING_EPWM1_PWM
 #define BSP_USING_SPI
-#define BSP_USING_SPI0_NONE
-#define BSP_USING_SPI1_NONE
-#define BSP_USING_SPI2_NONE
-#define BSP_USING_SPI3_NONE
+#define BSP_USING_SPI_PDMA
+#define BSP_USING_SPI3
+#define BSP_USING_SPI3_PDMA
 #define BSP_USING_I2S
 #define BSP_USING_I2S0
 #define NU_I2S_DMA_FIFO_SIZE 2048
 #define BSP_USING_QSPI
 #define BSP_USING_QSPI0
 #define BSP_USING_DISP
-#define LCM_USING_FW070TFT_WSVGA
+#define LCD_USING_FW070TFT_WSVGA
 #define DISP_USING_LCD_IDX 0
 #define BSP_LCD_BPP 32
 #define BSP_LCD_WIDTH 1024
 #define BSP_LCD_HEIGHT 600
-#define DISP_USING_OVERLAY
+#define BSP_USING_WDT
+#define BSP_USING_WDT0
 #define BSP_USING_HWSEM
 #define BSP_USING_HWSEM0
 #define BSP_USING_WHC
 #define BSP_USING_WHC0
+#define BSP_USING_VDE
+#define BSP_USING_GFX
+#define BSP_GFX_POOL_SIZE 0x00800000
 #define BSP_USING_NFI
+#define BSP_USING_CRYPTO
+#define BSP_USING_USB
 #define BSP_USING_USBH
 #define BSP_USING_HSUSBH0
 #define BSP_USING_HSUSBH1
+#define BSP_USING_USBD
 /* end of On-chip Peripheral Drivers */
 
 /* On-board Peripheral Drivers */
 
 #define BSP_USING_CONSOLE
+#define BOARD_USING_DA9062
+#define BOARD_USING_GMAC0
+#define BOARD_USING_GMAC1
 #define BOARD_USING_NAU8822
 #define BOARD_USING_STORAGE_SDCARD
 #define BOARD_USING_STORAGE_EMMC
 #define BOARD_USING_STORAGE_RAWNAND
-#define BOARD_USING_STORAGE_SPINAND
+#define BOARD_USING_QSPI_FLASH
+#define BOARD_USING_BUZZER
 #define BOARD_USING_USBHOST
+#define BOARD_USING_USBD
 /* end of On-board Peripheral Drivers */
 
 /* Board extended module drivers */
@@ -731,15 +758,65 @@
 #define BOARD_USING_LCM
 #define BOARD_USING_LCM_FW070TFT_WSVGA
 #define BOARD_USING_ADCTOUCH
+#define BOARD_USING_SENSOR0
+#define BOARD_USING_SENSOR0_ID 0
+#define BOARD_USING_SENSOR1
+#define BOARD_USING_SENSOR1_ID 0
 /* end of Board extended module drivers */
 
 /* Nuvoton Packages Config */
 
-#define NU_PKG_USING_UTILS
-#define NU_PKG_USING_DEMO
+/* Sensors */
+
+/* end of Sensors */
+
+/* Audio Codecs */
+
 #define NU_PKG_USING_NAU8822
+/* end of Audio Codecs */
+
+/* Displays */
+
+/* end of Displays */
+
+/* Touch */
+
 #define NU_PKG_USING_ADC_TOUCH
-#define NU_PKG_USING_SPINAND
+#define NU_PKG_USING_ADC_TOUCH_HW
+/* end of Touch */
+
+/* Storages */
+
+#define NU_PKG_USING_QSPINOR
+#define NU_PKG_USING_RAWNAND
+#define NU_PKG_USING_DHARA
+#define PKG_USING_DHARA
+#define PKG_DHARA_USING_MTD_NAND
+#define PKG_DHARA_SECTOR_SIZE 512
+#define PKG_DHARA_GC_RATIO 4
+#define PKG_DHARA_BAD_BLOCK_ALLOWANCE_PERCENT 5
+#define NU_PKG_DHARA_AUTO_MOUNT
+#define PKG_DHARA_USING_SAMPLE
+/* end of Storages */
+
+/* Others */
+
+#define NU_PKG_USING_CCAP_SENSORS
+#define NU_PKG_USING_DA9062
+#define NU_PKG_USING_NUUTILS
+/* end of Others */
+
+/* NvtMedia */
+
+#define NU_PKG_USING_NVTMEDIA
+#define NU_PKG_USING_NVTMEDIA_PLAYER
+/* end of NvtMedia */
+
+/* Demo */
+
+#define NU_PKG_USING_VDE_DEMO
+#define NU_PKG_USING_GFX_DEMO
+/* end of Demo */
 /* end of Nuvoton Packages Config */
 /* end of Hardware Drivers Config */
 

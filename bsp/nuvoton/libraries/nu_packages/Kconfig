@@ -12,6 +12,8 @@ menu "Nuvoton Packages Config"
 
     rsource "Others/Kconfig"
 
+    rsource "NvtMedia/Kconfig"
+
     rsource "Demo/Kconfig"
 
 endmenu

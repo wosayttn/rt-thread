@@ -1,133 +1,102 @@
-# **NuMaker-IOT-MA35D1**
+# NuMaker-IoT-MA35D1
 
-## **Introduction**
+## 1. Introduction
 
-The NuMicro® MA35D1 series is a heterogeneous multi-core microprocessor targeted to high-end edge IIoT gateway. It is based on dual 64-bit Arm® Cortex®-A35 cores with speed up to 1 GHz, and one 180 MHz Arm® Cortex®-M4 core. Based on the high-performance cores, the MA35D1 series facilities the tiny AI/ML for edge computing.
+The NuMaker-IoT-MA35D1 is an IIoT gateway and connectivity evaluation board for the Nuvoton NuMicro MA35D1 heterogeneous multi-core microprocessor series, based on **MA35D16F987C** (LQFP216 MCP with up to 512 MB stacked DDR3L SDRAM; also compatible with 128 MB DDR2 LQFP216 variants). Powered by dual 64-bit Arm Cortex-A35 cores (up to 800 MHz, AArch64 SMP) and one 180 MHz Arm Cortex-M4 RTP core, the board integrates one Gigabit Ethernet port (RGMII0), one 10/100 Mbps Ethernet port (RMII1), dual High-Speed USB 2.0, 512 MB Quad SPI-NAND, 1 GB Raw NAND, MicroSD (SD3.0) slot, CAN FD, RS-232/RS-485, NAU8822 audio codec, CCAP camera header, and Raspberry Pi 40-pin / Arduino UNO expansion headers.
 
-The NuMaker-IoT-MA35D1 evaluation board provides the Ethernet and connectivity features of Nuvoton NuMicro MA35D1 series microprocessors, based on MA35D16F987C (LQFP216 package, and stacking a 512 MB DDR). The NuMaker-IoT-MA35D1 includes rich peripherals such as one set of Gigabit Ethernet, one set of Megabit Ethernet, high-speed USB2.0 Host and device, one set of SD3.0 in MicroSD slot, one set of CAN FD, and RS-485 and RS232 serial communication ports. Furthermore, the NuMaker-IoT-MA35D1 provides discrete power supply to be the reference design. It also provides compatible headers with Raspberry Pi and Arduino UNO for minimizing effort in connecting popular sensors and modules to the system.
+| NuMaker-IoT-MA35D1 (Front View) | NuMaker-IoT-MA35D1 (Back View) |
+| ------------------------------- | ------------------------------ |
+| ![NuMaker-IoT-MA35D1 Front](./figures/NuMaker-IoT-MA35D1_F.png) | ![NuMaker-IoT-MA35D1 Back](./figures/NuMaker-IoT-MA35D1_B.png) |
 
-|<p align="center">NuMaker-IoT-MA35D1(Frontend view)</p>|<p align="center">NuMaker-IoT-MA35D1(Backend view)</p>|
-|--|--|
-|<p align="center"><img src="./figures/NuMaker-IoT-MA35D1_F.png" alt="fishy" class="bg-primary" width="80%"></p>|<p align="center"><img src="./figures/NuMaker-IoT-MA35D1_B.png" alt="fishy" class="bg-primary" width="80%"></p>|
+### 1.1 Hardware Specifications
 
-## **NuMaker-IoT-MA35D1 Features**
+| Item | Specification |
+| ---- | ------------- |
+| MCU | MA35D16F987C / MA35D16F787C (Dual 64-bit Arm Cortex-A35 AArch64 + 180 MHz Cortex-M4 RTP, LQFP216 MCP) |
+| Operating Frequency | Up to 800 MHz (Cortex-A35) / 180 MHz (Cortex-M4 RTP) |
+| On-chip Flash | External 512 MB Quad SPI-NAND (QSPI0, W25N04KW) & 1 GB Raw NAND (NFI, W29N08GV) |
+| On-chip SRAM | 384 KB internal SRAM + 512 MB DDR3L / 128 MB DDR2 stacked SDRAM (auto-sized at boot) |
+| Ethernet | 1x 10/100/1000 Mbps RGMII0 (RTL8211FDI) + 1x 10/100 Mbps RMII1 (RTL8201FI) |
+| Interfaces | 2x RJ45 Ethernet, 2x USB 2.0 HS (Host/Device + Host), MicroSD (SD3.0), CAN FD, RS232, RS485, Audio Jack, CCAP, Raspberry Pi 40-pin & Arduino UNO headers |
 
-<ul>
-<li>Target Chip</li>
-    <ul>
-    <li>MA35D16F987C (LQFP216) MCP package with DDR3L (512 MB), which can run up to 800 MHz</li>
-    </ul>
-<li> Power </li>
-    <ul>
-    <li>5V/2A Power Jack, USB VCOM Port or HUSB0 Device</li>
-    <li>Battery header for RTC power</li>
-    </ul>
-<li>Memory Devices (Power-on Setting DIP switches for system booting selection)</li>
-  <ul>
-    <li>Quad SPI Flash (QSPI0): Winbond SPI-NAND Flash W25N04KWZEIR (512 MB)</li>
-    <li>NAND Flash: Winbond NAND Flash W29N08GVSIAA (1 GB)</li>
-    <li>MicroSD memory card (SD1, supports SD3.0)</li>
-  </ul>
-<li>One Gigabit Ethernet: 1 x RGMII PHY (RTL8211FDI-CG) and RJ45 port connector</li>
-<li>One 10/100 Megabit Ethernet: 1 x RMII PHY (RTL8201FI-VC) and RJ45 port connector</li>
-<li>Two High Speed USB: HSUSB0 (Host/Device) and HSUSB1 (Host)</li>
-<li>One Raspberry Pi 40-pin header connector</li>
-<li>Arduino UNO Compatible Extension Connectors</li>
-<li>One Camera Capture (CMOS sensor) header connector</li>
-<li>One Audio codec (NAU88C22) with microphone input and speaker output</li>
-<li>One set of RS232: Transceiver and header connector</li>
-<li>One set of RS485: Transceiver and header connector</li>
-<li>One set of CAN FD: Transceiver and header connector</li>
-<li>Four Key buttons</li>
-<li>Three user defined LEDs</li>
-</ul>
+### 1.2 On-board Devices
 
-## **Supported compiler**
+| Device | Description | Status |
+| ------ | ----------- | ------ |
+| DDR SDRAM | 512 MB DDR3L / 128 MB DDR2 MCP (`0x80000000`, runtime `nu_chipcfg_ddrsize()`) | Supported |
+| Console UART | `UART0` (`PE.14`/`PE.15`) via on-board USB VCOM (`CON9`) | Supported |
+| User LEDs & Keys | LEDs (`PN.6`, `PN.7`, `PN.10`) and Push Buttons (`PN.2`, `PN.3`, `PN.12`, `PN.13`) | Supported |
+| Dual Ethernet | `GMAC0` RGMII (`e0`) + `GMAC1` RMII (`e1`) with lwIP v2.2.1 | Supported |
+| MicroSD Slot | SD3.0 card slot (`SDH1`) | Supported |
+| Quad SPI Flash | 512 MB SPI-NAND (`QSPI0`, `NU_PKG_USING_SPINAND`) / QSPI NOR (`SFUD`/`FAL`) | Supported |
+| Raw NAND Flash | 1 GB Raw NAND (`NFI` hardware BCH ECC) | Supported |
+| Audio Codec | NAU8822 (`I2S0` + `I2C1`, mic in & headphone/speaker out) | Supported |
+| USB 2.0 HS | CherryUSB EHCI Host (`HSUSBH0`/`HSUSBH1`) & DWC2 HS Device (`HSUSBD`) | Supported |
+| Camera Capture | CMOS sensor port (`CCAP0` + `I2C2`) | Supported |
+| CAN FD | CAN FD transceiver (`CANFD1`) | Supported |
+| SPI / UART / ADC | `SPI0`/`SPI2`, `UART10`/`12`/`13`/`14`, `ADC0` (`ADC0_CH2`â€“`CH7`) on RPi/Arduino headers | Supported |
+| RTP Sub-System | Cortex-M4 companion core (`BSP_USING_RTP`, `WHC`, `HWSEM`) | Supported |
 
-Support GCC compiler. More information of these compiler version as following:
+## 2. Supported Toolchains
 
-| Compiler | Tested version |
-| -- | -- |
-| GCC | Arm Embedded Toolchain 10.3-2021.10 (Env 1.3.5 embedded version)|
+| Toolchain | Version | Linker Script |
+| --------- | ------- | ------------- |
+| AArch64 Bare-Metal GCC | Arm GNU Toolchain `aarch64-none-elf-gcc` 10.3-2021.07+ (RT-Thread Env v2.1+) | `linking_scripts/link.ld` |
 
-## **Build RT-Thread**
+Note: This BSP executes natively in **64-bit AArch64** state (EL3/EL2 entry dropping cleanly to Secure EL1h with SMP CPU0 + CPU1 enabled). Set `RTT_EXEC_PATH` if `aarch64-none-elf-gcc` is installed in a custom location.
 
-You can build rt-thread.bin for NuMaker-IoT-MA35D1 board. Steps as following. Notice, the building will include **ma35-rtp/rtthread.bin** file into **numaker-iot-ma35d1/rtthread.bin** for heterogeneous multi-core demonstration.
+## 3. Build Instructions
 
-```bash
-# cd rt-thread/bsp/nuvoton/numaker-iot-ma35d1
-# menuconfig --generate
-# scons -c
-# pkgs --update
-# scons -j 16
+The default `.config` provides a minimal AArch64 SMP baseline (`UART0`, `PDMA0`/`PDMA1`, `GPIO`, `PIN`, `MSH`, `RT_ALIGN_SIZE=64`). For the full showcase configuration (Dual GMAC lwIP v2.2.1, ROMFS `/`, MicroSD `/sd1`, SPI-NAND, Raw NAND, NAU8822 Audio, CherryUSB Host/Device, CCAP Sensor0, CAN FD, SPI, RTC, Timer, WDT, ADC0, Crypto), copy `demo.config` to `.config` and regenerate `rtconfig.h` with `scons --pyconfig-silent`.
 
-<Path-to-rt-thread>\bsp\nuvoton\numaker-iot-ma35d1\rtthread.bin
+Ensure `packages/nuvoton-series-latest` links to the unified `nuvoton-series` SDK repository (do **not** run `pkgs --update`), then build with RT-Thread Env:
+
+```bat
+call C:\D\RTT\env-windows\tools\bin\env-init.bat
+scons -j16
 ```
 
-## **Program firmware using NuWriter**
+To build the full showcase configuration:
 
-To switch SW7 dip-switch on NuMaker-IoT-MA35D1 to do corresponding  actions as below.
-
-**Power-on Setting**
-L: OFF dip-switch
-H: ON dip-switch
-
-| Memory Storage | **Burn to** settings | **Boot from** settings |
-|--|--|--|
-| **DDR** | <ul><li>Switch 1(PG0) to ON.</li><li>Switch 3(PG2) to ON.</li><li>Switch 4(PG3) to ON.</li><li>Switch Others to OFF.</li></ul> |  |
-| **Raw NAND**<br>(Select Ignore BCH and Page setting) | <ul><li>Switch 1(PG0) to ON.</li><li>Switch 3(PG2) to ON.</li><li>Switch 4(PG3) to ON.</li><li>Switch Others to OFF.</li></ul> | <ul><li>Switch 1(PG0) to ON.</li><li>Switch 4(PG3) to ON.</li><li>Switch Others to OFF.</li></ul> |
-| **Serial NAND**<br>(Select 4-bit mode) | <ul><li>Switch 1(PG0) to ON.</li><li>Switch 3(PG2) to ON.</li><li>Switch 4(PG3) to ON.</li><li>Switch 7(PG6) to ON.</li><li>Switch Others to OFF.</li></ul> | <ul><li>Switch 1(PG0) to ON.</li><li>Switch 7(PG6) to ON.</li><li>Switch Others to OFF.</li></ul>
-
-### **Download to DDR and Run**
-
-You can run windows batch script to download rtthread.bin into memory, then run it. The path of batch script as below.
-
-For 512MB DD3L downloading:
-```bash
-<path-to-rtthread>\bsp\nuvoton\numaker-iot-ma35d1\nuwriter_scripts\nuwriter_ddr3_512mb_download_and_run.bat
+```bat
+copy /Y demo.config .config
+scons --pyconfig-silent
+scons -j16
 ```
 
-For 128MB DD2 downloading:
-```bash
-<path-to-rtthread>\bsp\nuvoton\numaker-iot-ma35d1\nuwriter_scripts\nuwriter_ddr2_128mb_download_and_run.bat
-```
+After building, `rtthread.elf` and `rtthread.bin` (load/entry address `0x80400000`) are generated in the BSP root directory.
 
-### **Burn to Serial NAND**
+## 4. Flashing & Serial Console
 
-You can run windows batch script to download rtthread.bin into SPI-NAND flash, then run it. The path of batch script as below.
+Set the **SW7** power-on boot DIP switch on `NuMaker-IoT-MA35D1` (`ON` = High, `OFF` = Low):
 
-```bash
-<path-to-rtthread>\bsp\nuvoton\numaker-iot-ma35d1\nuwriter_scripts\nuwriter_spinand_programming.bat
-```
+| Mode / Storage | **USB Boot / Burn** (`SW7`) | **Boot From Storage** (`SW7`) |
+| -------------- | --------------------------- | ----------------------------- |
+| **DDR Download & Run** | `SW7.1 (PG0)=ON`, `SW7.3 (PG2)=ON`, `SW7.4 (PG3)=ON`, others `OFF` | N/A (executes directly at `0x80400000`) |
+| **SPI-NAND (`QSPI0`)** | `SW7.1=ON`, `SW7.3=ON`, `SW7.4=ON`, `SW7.7 (PG6)=ON`, others `OFF` | `SW7.1=ON`, `SW7.7=ON`, others `OFF` |
+| **Raw NAND (`NFI`)** | `SW7.1=ON`, `SW7.3=ON`, `SW7.4=ON`, others `OFF` | `SW7.1=ON`, `SW7.4=ON`, others `OFF` |
 
-### **Burn to Raw NAND**
+1. **DDR Download & Run (`0x80400000`)**:
+   - Connect HSUSB0 for NuWriter USB Boot (`0416:5963`) and USB VCOM (`CON9`) to the host PC.
+   - Run the bundled PyNuWriter flasher or batch script matching your MCP DDR density:
+     ```bat
+     nuwriter_scripts\nuwriter_ddr3_512mb_download_and_run.bat
+     ```
+     (or `nuwriter_scripts\nuwriter_ddr2_128mb_download_and_run.bat` for 128 MB DDR2 boards).
+2. **Flash Programming (SPI-NAND / Raw NAND / MicroSD)**:
+   - Program SPI-NAND: `nuwriter_scripts\nuwriter_spinand_programming.bat`
+   - Program Raw NAND: `nuwriter_scripts\nuwriter_nand_programming.bat`
+   - Program SD/MicroSD: `nuwriter_scripts\nuwriter_sd_programming.bat`
+   - Switch `SW7` to the target **Boot From Storage** setting above and press Reset.
+   - (For Nuvoton Cortex-M boards or RTP M4 sub-processor debug via Nu-Link, see [NuMicro ICP Programming Tool](https://www.nuvoton.com/resource-download.jsp?tp_GUID=UG1320200721113745).)
+3. **Serial Console**:
+   - Open the Nuvoton Virtual COM Port (`CON9`, `UART0`) at **115200 8-N-1** to access the RT-Thread `msh >` shell.
+   ![Serial Setting](./figures/SerialSetting.png)
 
-You can run windows batch script to download rtthread.bin into Raw NAND flash, then run it. The path of batch script as below.
+## 5. Resources
 
-```bash
-<path-to-rtthread>\bsp\nuvoton\numaker-iot-ma35d1\nuwriter_scripts\nuwriter_nand_programming.bat
-```
-
-## **Test**
-
-|Connector on board|Wiring|Usage|
-|-|-|-|
-|VCOM(CON9)|Use an USB line| rt-thread@CA35 Console |
-
-You can use Tera Term terminate emulator (or other software) to type commands of RTT. All parameters of serial communication are shown in below image. Here, you can find out the corresponding port number of Nuvoton Virtual Com Port in window device manager.
-
-<p align="center">
-<img src="./figures/SerialSetting.png" alt="fishy" class="bg-primary" width="40%">
-</p>
-<br>
-
-## **Purchase**
-
-* [Nuvoton Direct](https://direct.nuvoton.com/en/numaker-iot-ma35d1-a1)
-
-## **Resources**
-
-* [Download Board Schematics](https://www.nuvoton.com/resource-download.jsp?tp_GUID=HL102022101207193137)
-* [Download User Manual](https://www.nuvoton.com/resource-download.jsp?tp_GUID=UG132022101707255524)
-* [Download Datasheet](https://www.nuvoton.com/resource-download.jsp?tp_GUID=DA00-MA35D16)
-* [Download NuWriter](https://github.com/OpenNuvoton/MA35D1_NuWriter)
+- [NuMaker-IoT-MA35D1 User Manual & Quick Start Guide](https://www.nuvoton.com/resource-download.jsp?tp_GUID=UG132022101707255524)
+- [NuMaker-IoT-MA35D1 Schematic, PCB & Gerber File](https://www.nuvoton.com/resource-download.jsp?tp_GUID=HL102022101207193137)
+- [NuMicro MA35D1 Series Datasheet](https://www.nuvoton.com/resource-download.jsp?tp_GUID=DA00-MA35D16)
+- [MA35D1 NuWriter Programming Tool](https://github.com/OpenNuvoton/MA35D1_NuWriter)
+- [Buy NuMaker-IoT-MA35D1 on Nuvoton Direct](https://direct.nuvoton.com/en/numaker-iot-ma35d1-a1)

@@ -129,6 +129,21 @@ void nutool_pincfg_deinit_hsusbh(void)
     return;
 }
 
+void nutool_pincfg_init_i2c0(void)
+{
+    SYS->GPD_MFPL &= ~(SYS_GPD_MFPL_PD7MFP_Msk | SYS_GPD_MFPL_PD6MFP_Msk);
+    SYS->GPD_MFPL |= (SYS_GPD_MFPL_PD7MFP_I2C0_SCL | SYS_GPD_MFPL_PD6MFP_I2C0_SDA);
+
+    return;
+}
+
+void nutool_pincfg_deinit_i2c0(void)
+{
+    SYS->GPD_MFPL &= ~(SYS_GPD_MFPL_PD7MFP_Msk | SYS_GPD_MFPL_PD6MFP_Msk);
+
+    return;
+}
+
 void nutool_pincfg_init_i2c1(void)
 {
     SYS->GPB_MFPH &= ~(SYS_GPB_MFPH_PB11MFP_Msk | SYS_GPB_MFPH_PB10MFP_Msk);
@@ -539,6 +554,7 @@ void nutool_pincfg_init(void)
     nutool_pincfg_init_epwm1();
     nutool_pincfg_init_hsusb0();
     nutool_pincfg_init_hsusbh();
+    nutool_pincfg_init_i2c0();
     nutool_pincfg_init_i2c1();
     nutool_pincfg_init_i2c2();
     nutool_pincfg_init_i2c3();
@@ -572,6 +588,7 @@ void nutool_pincfg_deinit(void)
     nutool_pincfg_deinit_epwm1();
     nutool_pincfg_deinit_hsusb0();
     nutool_pincfg_deinit_hsusbh();
+    nutool_pincfg_deinit_i2c0();
     nutool_pincfg_deinit_i2c1();
     nutool_pincfg_deinit_i2c2();
     nutool_pincfg_deinit_i2c3();

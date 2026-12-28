@@ -7,7 +7,7 @@
 /* Includes ------------------------------------------------------------------*/
 #include <rtconfig.h>
 
-#if defined(NU_PKG_USING_RAWNAND) || defined(BSP_USING_FMINAND)
+#if defined(NU_PKG_USING_RAWNAND) || defined(BSP_USING_FMINAND) || defined(BSP_USING_NFI)
 
 #include <stdlib.h>
 #include "rawnand.h"
@@ -26,6 +26,10 @@
 #include "drv_log.h"
 
 #define RAWNAND_DUMP_MAX_BYTES 64U
+
+/* Types / Structures ---------------------------------------------------------*/
+
+/* Static Function Prototypes ------------------------------------------------*/
 
 /* Static Variables ----------------------------------------------------------*/
 static nu_rawnand_bus_t s_default_bus = RT_NULL;
@@ -144,7 +148,11 @@ static rt_err_t rawnand_mtd_read_page(struct rt_mtd_nand_device *device,
     {
         return RT_EOK;
     }
-    if (hw_err == -RT_EIO)
+    if ((hw_err == -RT_MTD_EECC_CORRECT) || (hw_err == RT_MTD_EECC_CORRECT))
+    {
+        return -RT_MTD_EECC_CORRECT;
+    }
+    if ((hw_err == -RT_EIO) || (hw_err == -RT_MTD_EECC) || (hw_err == RT_MTD_EECC))
     {
         return -RT_MTD_EECC;
     }
@@ -197,9 +205,12 @@ static rt_err_t rawnand_mtd_move_page(struct rt_mtd_nand_device *device,
                                       rt_off_t dst_page)
 {
     nu_rawnand_bus_t bus = rawnand_get_bus(device);
-    rt_uint8_t *page_buf = RT_NULL;
-    rt_uint8_t *oob_buf = RT_NULL;
+    rt_uint8_t oob_stack[RAWNAND_MAX_OOB_SIZE];
+    rt_uint8_t *oob_ptr = RT_NULL;
+    rt_uint32_t oob_len = 0U;
+    rt_size_t align = (RT_ALIGN_SIZE >= 64U) ? (rt_size_t)RT_ALIGN_SIZE : 64U;
     rt_err_t ret;
+    rt_err_t hw_err;
 
     if ((bus == RT_NULL) ||
         !rawnand_is_page_in_range(device, src_page) ||
@@ -209,30 +220,54 @@ static rt_err_t rawnand_mtd_move_page(struct rt_mtd_nand_device *device,
         return -RT_MTD_EIO;
     }
 
-    page_buf = (rt_uint8_t *)rt_malloc_align(bus->chip.page_size, 32);
-    oob_buf  = (rt_uint8_t *)rt_malloc(bus->chip.oob_free);
-    if ((page_buf == RT_NULL) || (oob_buf == RT_NULL))
+    ret = rt_mutex_take(&bus->lock, RT_WAITING_FOREVER);
+    if (ret != RT_EOK)
     {
-        if (page_buf != RT_NULL)
-        {
-            rt_free_align(page_buf);
-        }
-        if (oob_buf != RT_NULL)
-        {
-            rt_free(oob_buf);
-        }
-        return -RT_MTD_ENOMEM;
+        return ret;
     }
 
-    ret = rawnand_mtd_read_page(device, src_page, page_buf, bus->chip.page_size, oob_buf, bus->chip.oob_free);
-    if (ret == RT_EOK)
+    if (bus->move_buf == RT_NULL)
     {
-        ret = rawnand_mtd_write_page(device, dst_page, page_buf, bus->chip.page_size, oob_buf, bus->chip.oob_free);
+        bus->move_buf = (rt_uint8_t *)rt_malloc_align(bus->chip.page_size, align);
+        if (bus->move_buf == RT_NULL)
+        {
+            rt_mutex_release(&bus->lock);
+            return -RT_MTD_ENOMEM;
+        }
     }
 
-    rt_free_align(page_buf);
-    rt_free(oob_buf);
+    if ((bus->chip.oob_free > 0U) && (bus->chip.oob_free <= RAWNAND_MAX_OOB_SIZE))
+    {
+        oob_ptr = oob_stack;
+        oob_len = bus->chip.oob_free;
+    }
 
+    hw_err = bus->ops->read_page_hwecc(bus,
+                                       (rt_uint32_t)src_page,
+                                       bus->move_buf,
+                                       bus->chip.page_size,
+                                       oob_ptr,
+                                       oob_len);
+    if ((hw_err == RT_EOK) || (hw_err == -RT_MTD_EECC_CORRECT) || (hw_err == RT_MTD_EECC_CORRECT))
+    {
+        hw_err = bus->ops->write_page_hwecc(bus,
+                                            (rt_uint32_t)dst_page,
+                                            bus->move_buf,
+                                            bus->chip.page_size,
+                                            oob_ptr,
+                                            oob_len);
+        ret = (hw_err == RT_EOK) ? RT_EOK : -RT_MTD_EIO;
+    }
+    else if (hw_err == -RT_EIO)
+    {
+        ret = -RT_MTD_EECC;
+    }
+    else
+    {
+        ret = -RT_MTD_EIO;
+    }
+
+    rt_mutex_release(&bus->lock);
     return ret;
 }
 
@@ -644,7 +679,7 @@ static int nread(int argc, char **argv)
     }
 
     phys_page = (dev->block_start * dev->pages_per_block) + (rt_uint32_t)atoi(argv[2]);
-    data_buf  = (rt_uint8_t *)rt_malloc_align(dev->page_size, 32);
+    data_buf  = (rt_uint8_t *)rt_malloc_align(dev->page_size, RT_ALIGN_SIZE);
     spare_buf = (rt_uint8_t *)rt_malloc(dev->oob_size);
     if ((data_buf == RT_NULL) || (spare_buf == RT_NULL))
     {
@@ -652,10 +687,11 @@ static int nread(int argc, char **argv)
     }
 
     ret = rawnand_mtd_read_page(dev, (rt_off_t)phys_page, data_buf, dev->page_size, spare_buf, dev->oob_size);
-    if (ret == RT_EOK)
+    if ((ret == RT_EOK) || (ret == -RT_MTD_EECC_CORRECT))
     {
         rawnand_dump_hex(phys_page, data_buf, dev->page_size, "Read Data");
         rawnand_dump_hex(phys_page, spare_buf, dev->oob_size, "Read Spare");
+        ret = RT_EOK;
     }
 
 exit_nread:
@@ -687,7 +723,7 @@ static int nwrite(int argc, char **argv)
     }
 
     phys_page = (dev->block_start * dev->pages_per_block) + (rt_uint32_t)atoi(argv[2]);
-    data_buf  = (rt_uint8_t *)rt_malloc_align(dev->page_size, 32);
+    data_buf  = (rt_uint8_t *)rt_malloc_align(dev->page_size, RT_ALIGN_SIZE);
     if (data_buf == RT_NULL)
     {
         return -1;
@@ -804,6 +840,16 @@ static int ncheck_all(int argc, char **argv)
     return 0;
 }
 
+#if defined(NU_PKG_USING_SPINAND)
+MSH_CMD_EXPORT_ALIAS(nid, rnid, read rawnand manufacturer and device id);
+MSH_CMD_EXPORT_ALIAS(nlist, rnlist, list all partition information on rawnand);
+MSH_CMD_EXPORT_ALIAS(nread, rnread, read rawnand page);
+MSH_CMD_EXPORT_ALIAS(nwrite, rnwrite, write rawnand page);
+MSH_CMD_EXPORT_ALIAS(nmove, rnmove, copy rawnand page);
+MSH_CMD_EXPORT_ALIAS(nerase, rnerase, erase a block in rawnand partition);
+MSH_CMD_EXPORT_ALIAS(nerase_force, rnerase_force, force erase a block in rawnand partition);
+MSH_CMD_EXPORT_ALIAS(ncheck_all, rncheck_all, check all blocks in rawnand partition);
+#else
 MSH_CMD_EXPORT(nid, read rawnand manufacturer and device id);
 MSH_CMD_EXPORT(nlist, list all partition information on rawnand);
 MSH_CMD_EXPORT(nread, read rawnand page);
@@ -812,6 +858,7 @@ MSH_CMD_EXPORT(nmove, copy rawnand page);
 MSH_CMD_EXPORT(nerase, erase a block in rawnand partition);
 MSH_CMD_EXPORT(nerase_force, force erase a block in rawnand partition);
 MSH_CMD_EXPORT(ncheck_all, check all blocks in rawnand partition);
+#endif
 #endif /* FINSH_USING_MSH */
 
-#endif /* defined(NU_PKG_USING_RAWNAND) || defined(BSP_USING_FMINAND) */
+#endif /* defined(NU_PKG_USING_RAWNAND) || defined(BSP_USING_FMINAND) || defined(BSP_USING_NFI) */

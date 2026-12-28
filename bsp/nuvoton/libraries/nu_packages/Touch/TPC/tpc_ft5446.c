@@ -97,7 +97,7 @@ static void ft5446_touch_up(void *buf, rt_int8_t id)
     pre_y[id] = -1;
     pre_w[id] = -1;
 
-    //LOG_I("%s (%d)\n", __func__, id);
+    //LOG_I("%s (%d)", __func__, id);
 }
 
 static void ft5446_touch_down(void *buf, rt_int8_t id, rt_int16_t x, rt_int16_t y, rt_int16_t w)
@@ -124,7 +124,7 @@ static void ft5446_touch_down(void *buf, rt_int8_t id, rt_int16_t x, rt_int16_t 
     pre_y[id] = y;
     pre_w[id] = w;
 
-    //LOG_I("%s (%d %d %d %d)\n", __func__, id, x, y, w );
+    //LOG_I("%s (%d %d %d %d)", __func__, id, x, y, w );
 }
 
 static int8_t pre_id[FT_MAX_TOUCH];
@@ -146,13 +146,13 @@ static rt_size_t ft5446_read_point(struct rt_touch_device *touch, void *buf, rt_
     error = ft5446_read_reg(&ft5446_client, 0, (rt_uint8_t *)&sFtRegMap, sizeof(sFtRegMap));
     if (error)
     {
-        LOG_E("get touch data failed, err:%d\n", error);
+        LOG_E("get touch data failed, err:%d", error);
         goto exit_read_point;
     }
 
     if (sFtRegMap.u8TDStatus > FT_MAX_TOUCH)
     {
-        LOG_E("FW report max point:%d > panel info. max:%d\n", sFtRegMap.u8TDStatus, FT_MAX_TOUCH);
+        LOG_E("FW report max point:%d > panel info. max:%d", sFtRegMap.u8TDStatus, FT_MAX_TOUCH);
         goto exit_read_point;
     }
 
@@ -177,7 +177,7 @@ static rt_size_t ft5446_read_point(struct rt_touch_device *touch, void *buf, rt_
 
             if ((j == sFtRegMap.u8TDStatus) && (pre_id[i] != -1)) /* free this node */
             {
-                // LOG_I("free %d tid=%d\n", i, pre_id[i]);
+                // LOG_I("free %d tid=%d", i, pre_id[i]);
                 ft5446_touch_up(buf, pre_id[i]);
                 pre_id[i] = -1;
             }
@@ -189,7 +189,7 @@ static rt_size_t ft5446_read_point(struct rt_touch_device *touch, void *buf, rt_
         touch_event = sFtRegMap.m_sTP[i].u8EvtFlag;
         touchid = sFtRegMap.m_sTP[i].u8TouchID;
 
-        //LOG_I("(%d/%d) %d %d\n", i, sFtRegMap.u8TDStatus, touchid, touch_event );
+        //LOG_I("(%d/%d) %d %d", i, sFtRegMap.u8TDStatus, touchid, touch_event );
 
         if (touchid >= 0x0f)
         {
@@ -206,11 +206,11 @@ static rt_size_t ft5446_read_point(struct rt_touch_device *touch, void *buf, rt_
             y = ((uint16_t)sFtRegMap.m_sTP[i].u8Y_11_8 << 8) | sFtRegMap.m_sTP[i].u8Y_7_0;
             w = sFtRegMap.m_sTP[i].m_u8Weight;
 
-            //LOG_I("[%d] (%d %d %d %d)\n", touch_event, touchid, x, y, w );
+            //LOG_I("[%d] (%d %d %d %d)", touch_event, touchid, x, y, w );
 
             if (x >= touch->info.range_x || y >= touch->info.range_y)
             {
-                LOG_E("invalid position, X[%d,%u,%d], Y[%d,%u,%d]\n",
+                LOG_E("invalid position, X[%d,%u,%d], Y[%d,%u,%d]",
                       0, x, touch->info.range_x,
                       0, y, touch->info.range_y);
                 continue;

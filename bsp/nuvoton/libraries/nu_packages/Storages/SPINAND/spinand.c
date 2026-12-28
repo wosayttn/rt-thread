@@ -1054,10 +1054,25 @@ rt_err_t nu_spinand_bbt_init(nu_spinand_bus_t bus)
 
 void nu_spinand_bbt_deinit(nu_spinand_bus_t bus)
 {
-    if ((bus != RT_NULL) && (bus->bbt_cache != RT_NULL))
+    if (bus == RT_NULL)
+    {
+        return;
+    }
+
+    if (bus->bbt_cache != RT_NULL)
     {
         rt_free(bus->bbt_cache);
         bus->bbt_cache = RT_NULL;
+    }
+    if (bus->oob_buf != RT_NULL)
+    {
+        rt_free_align(bus->oob_buf);
+        bus->oob_buf = RT_NULL;
+    }
+    if (bus->move_buf != RT_NULL)
+    {
+        rt_free_align(bus->move_buf);
+        bus->move_buf = RT_NULL;
     }
 }
 
@@ -1181,6 +1196,30 @@ rt_err_t nu_spinand_chip_init(nu_spinand_bus_t bus)
     return RT_EOK;
 }
 
+static rt_uint32_t spinand_count_zero_bits(const rt_uint8_t *buf,
+                                           rt_uint32_t len,
+                                           rt_uint32_t limit)
+{
+    rt_uint32_t zeros = 0U;
+    rt_uint32_t i;
+
+    for (i = 0U; i < len; i++)
+    {
+        rt_uint8_t inv = (rt_uint8_t)~buf[i];
+        while (inv != 0U)
+        {
+            inv &= (rt_uint8_t)(inv - 1U);
+            zeros++;
+            if (zeros > limit)
+            {
+                return zeros;
+            }
+        }
+    }
+
+    return zeros;
+}
+
 rt_err_t nu_spinand_chip_read_page(nu_spinand_bus_t bus,
                                    rt_uint32_t page,
                                    rt_uint8_t *data,
@@ -1210,6 +1249,34 @@ rt_err_t nu_spinand_chip_read_page(nu_spinand_bus_t bus,
     ecc_ret = bus->ops->read_dataload(bus, die_page);
     if ((ecc_ret != RT_EOK) && (ecc_ret != -RT_MTD_EECC_CORRECT))
     {
+        /*
+         * Some ONFI SPI-NAND engines report -RT_MTD_EECC on a blank erased
+         * page (or an erased page with <= 4 weak-1 bitflips).  Verify BBM
+         * bytes 0..1 are 0xFF and total zero bits <= 4 before scrubbing.
+         */
+        if ((ecc_ret == -RT_MTD_EECC) && (data != RT_NULL) && (data_len > 0U) &&
+            (bus->oob_buf != RT_NULL) && (bus->info.oob_size <= SPINAND_MAX_OOB_SIZE))
+        {
+            if ((bus->ops->read_quadoutput(bus, 0U, data, data_len) == RT_EOK) &&
+                (bus->ops->read_quadoutput(bus, bus->info.page_size, bus->oob_buf, bus->info.oob_size) == RT_EOK) &&
+                (bus->oob_buf[0] == 0xFFU) && (bus->oob_buf[1] == 0xFFU))
+            {
+                rt_uint32_t flips = spinand_count_zero_bits(data, data_len, 4U);
+                if (flips <= 4U)
+                {
+                    flips += spinand_count_zero_bits(bus->oob_buf, bus->info.oob_size, 4U);
+                    if (flips <= 4U)
+                    {
+                        rt_memset(data, 0xFF, data_len);
+                        if ((spare != RT_NULL) && (spare_len > 0U))
+                        {
+                            rt_memset(spare, 0xFF, spare_len);
+                        }
+                        return RT_EOK;
+                    }
+                }
+            }
+        }
         return ecc_ret;
     }
 

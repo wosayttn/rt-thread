@@ -1,0 +1,17 @@
+from building import *
+import os
+
+cwd = GetCurrentDir()
+group = []
+
+if GetDepend(['BSP_USING_GFX', 'BSP_USING_DISP']) and (GetDepend('NU_PKG_USING_GFX_DEMO') or GetDepend('NU_PKG_USING_DEMO')):
+    src = Glob('2DOP/*.c') + Glob('2DOP/ops/*.c') + Glob('OSAL/*.c')
+    CPPPATH = [
+        cwd,
+        os.path.join(cwd, '2DOP'),
+        os.path.join(cwd, '2DOP', 'ops'),
+        os.path.join(cwd, 'OSAL'),
+    ]
+    group += DefineGroup('nu_pkgs_gfx_demo', src, depend = [''], CPPPATH = CPPPATH)
+
+Return('group')

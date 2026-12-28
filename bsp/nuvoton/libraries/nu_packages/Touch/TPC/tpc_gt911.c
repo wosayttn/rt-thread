@@ -262,7 +262,7 @@ static rt_err_t gt911_get_product_id(struct rt_i2c_client *dev, rt_uint8_t *data
 
     if (gt911_read_regs(dev, reg, data, len) != RT_EOK)
     {
-        LOG_E("read id failed");
+        LOG_D("read id failed at 0x%02x", dev->client_addr);
         return -RT_ERROR;
     }
     return RT_EOK;
@@ -383,7 +383,7 @@ static rt_size_t gt911_read_point(struct rt_touch_device *touch, void *buf, rt_s
 
     if (gt911_read_regs(&gt911_client, cmd, &point_status, 1) != RT_EOK)
     {
-        LOG_D("read point failed\n");
+        LOG_D("read point failed");
         read_num = 0;
         goto exit_;
     }
@@ -414,7 +414,7 @@ static rt_size_t gt911_read_point(struct rt_touch_device *touch, void *buf, rt_s
     /* read point num is touch_num */
     if (gt911_read_regs(&gt911_client, cmd, read_buf, read_num * GT911_POINT_INFO_NUM) != RT_EOK)
     {
-        LOG_D("read point failed\n");
+        LOG_D("read point failed");
         read_num = 0;
         goto exit_;
     }
@@ -490,7 +490,7 @@ static rt_err_t gt911_control(struct rt_touch_device *touch, int cmd, void *arg)
     config = (rt_uint8_t *)rt_calloc(1, sizeof(GT911_CFG_TBL) + GT911_REGITER_LEN);
     if (config == RT_NULL)
     {
-        LOG_D("malloc config memory failed\n");
+        LOG_D("malloc config memory failed");
         return -RT_ERROR;
     }
 
@@ -614,18 +614,22 @@ int rt_hw_gt911_init(const char *name, struct rt_touch_config *cfg)
     if (gt911_client.bus == RT_NULL)
     {
         LOG_E("Can't find %s device", cfg->dev_name);
+        rt_free(touch_device);
         return -RT_ERROR;
     }
 
     if (rt_device_open((rt_device_t)gt911_client.bus, RT_DEVICE_FLAG_RDWR) != RT_EOK)
     {
         LOG_E("open %s device failed", cfg->dev_name);
+        rt_free(touch_device);
         return -RT_ERROR;
     }
 
     if (rt_device_control((rt_device_t)gt911_client.bus, RT_I2C_DEV_CTRL_CLK, &bus_speed) != RT_EOK)
     {
         LOG_E("control %s device failed", cfg->dev_name);
+        rt_device_close((rt_device_t)gt911_client.bus);
+        rt_free(touch_device);
         return -RT_ERROR;
     }
 
@@ -638,8 +642,10 @@ int rt_hw_gt911_init(const char *name, struct rt_touch_config *cfg)
             gt911_client.client_addr = GT911_ADDRESS_LOW;
             if (gt911_get_product_id(&gt911_client, pid, 4) != RT_EOK)
             {
-                LOG_E("gt911 not found at 0x%02x or 0x%02x on %s",
+                LOG_W("gt911 not found at 0x%02x or 0x%02x on %s",
                       GT911_ADDRESS_HIGH, GT911_ADDRESS_LOW, cfg->dev_name);
+                rt_device_close((rt_device_t)gt911_client.bus);
+                rt_free(touch_device);
                 return -RT_ERROR;
             }
         }

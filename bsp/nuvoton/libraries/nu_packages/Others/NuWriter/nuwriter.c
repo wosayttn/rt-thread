@@ -270,7 +270,7 @@ static int nuwriter_check_boot_info(S_BOOT_INFO_T *psBootInfo, uint32_t u32Lengt
     u32CRC32ChkSum = crc32((uint32_t *)&psBootInfo->m_u32Length, u32Length);
     if (u32CRC32ChkSum != psBootInfo->m_u32CheckSum)
     {
-        LOG_E("Invalid CRC32 checksum value(0x%08X != 0x%08X)\n", u32CRC32ChkSum, psBootInfo->m_u32CheckSum);
+        LOG_E("Invalid CRC32 checksum value(0x%08X != 0x%08X)", u32CRC32ChkSum, psBootInfo->m_u32CheckSum);
         goto exit_nuwriter_check_boot_info;
     }
 
@@ -287,7 +287,7 @@ static int nuwriter_check_boot_info(S_BOOT_INFO_T *psBootInfo, uint32_t u32Lengt
 
     if (psBootInfo->m_u32Count > 4) // Over range
     {
-        LOG_E("Image count is over range.(%d > 4)\n", psBootInfo->m_u32Count);
+        LOG_E("Image count is over range.(%d > 4)", psBootInfo->m_u32Count);
         goto exit_nuwriter_check_boot_info;
     }
 
@@ -374,8 +374,6 @@ static int nuwriter_pack_verify(const uint8_t *pu8PackFileBuf, uint64_t u64FileL
         }
     }
 
-    LOG_D("\n");
-
     return 0;
 
 exit_nuwriter_pack_verify:
@@ -392,7 +390,7 @@ static int nuwriter_pack_program_block(S_NUWRITER_PACK_HDR *psPackHdr, S_NUWRITE
     rt_memset(&geo, 0, sizeof(geo));
     if (rt_device_control(device, RT_DEVICE_CTRL_BLK_GETGEOME, &geo) != RT_EOK)
     {
-        LOG_E("%s CTRL_BLK_GETGEOME failed!\n", device->parent.name);
+        LOG_E("%s CTRL_BLK_GETGEOME failed!", device->parent.name);
         goto exit_nuwriter_pack_program_block;
     }
 
@@ -403,7 +401,7 @@ static int nuwriter_pack_program_block(S_NUWRITER_PACK_HDR *psPackHdr, S_NUWRITE
 
     if (geo.bytes_per_sector == 0)
     {
-        LOG_E("Invalid block size!\n", device->parent.name);
+        LOG_E("Invalid block size!", device->parent.name);
         goto exit_nuwriter_pack_program_block;
     }
 
@@ -435,7 +433,7 @@ static int nuwriter_pack_program_block(S_NUWRITER_PACK_HDR *psPackHdr, S_NUWRITE
                                    1);
             if (size != 1)
             {
-                LOG_E("Write device %s %d failed!\n", device->parent.name, size);
+                LOG_E("Write device %s %d failed!", device->parent.name, size);
                 goto exit_nuwriter_pack_program_block;
             }
 
@@ -449,7 +447,7 @@ static int nuwriter_pack_program_block(S_NUWRITER_PACK_HDR *psPackHdr, S_NUWRITE
             }
         }
 
-        LOG_D("Program child[%d]...Done\n", i);
+        LOG_D("Program child[%d]...Done", i);
     }
 
     ret = 0;
@@ -574,7 +572,7 @@ static int nuwriter_pack_program_mtd(S_NUWRITER_PACK_HDR *psPackHdr, S_NUWRITER_
             block_idx++;
         }
 
-        LOG_D("Program child[%d]...Done\n", i);
+        LOG_D("Program child[%d]...Done", i);
     }
 
 exit_nuwriter_pack_program_mtd:
@@ -675,7 +673,7 @@ static int nuwriter_pack_program(const uint8_t *pu8PackFileBuf, uint64_t u64File
 
     if ((pu8PackFileBuf == RT_NULL) || (device == RT_NULL) || (u64FileLength == 0))
     {
-        LOG_E("Wrong parameters\n");
+        LOG_E("Wrong parameters");
         return -1;
     }
 
@@ -684,7 +682,7 @@ static int nuwriter_pack_program(const uint8_t *pu8PackFileBuf, uint64_t u64File
 
     if ((psPackHdr->m_ui32Marker != NVT_MARKER) || (psPackHdr->m_ui32Reserve != 0xffffffff))
     {
-        LOG_E("Wrong marker\n");
+        LOG_E("Wrong marker");
         goto exit_nuwriter_pack_program;
     }
 
@@ -692,7 +690,7 @@ static int nuwriter_pack_program(const uint8_t *pu8PackFileBuf, uint64_t u64File
     u32CRC32ChkSum = crc32((uint32_t *)&psPackHdr->m_ui32TotalImageCount, u64FileLength - 8);
     if (u32CRC32ChkSum != psPackHdr->m_ui32CRC32)
     {
-        LOG_E("Invalid CRC32 checksum value(0x%08X != 0x%08X)\n", u32CRC32ChkSum, psPackHdr->m_ui32CRC32);
+        LOG_E("Invalid CRC32 checksum value(0x%08X != 0x%08X)", u32CRC32ChkSum, psPackHdr->m_ui32CRC32);
         goto exit_nuwriter_pack_program;
     }
 
@@ -715,8 +713,8 @@ static int nuwriter_pack_program(const uint8_t *pu8PackFileBuf, uint64_t u64File
 
     if (rt_device_open(device, RT_DEVICE_OFLAG_RDWR) != RT_EOK)
     {
-        LOG_E("Open device %s failed!\n", device->parent.name);
-        LOG_E("Check %s's reference count\n", device->parent.name);
+        LOG_E("Open device %s failed!", device->parent.name);
+        LOG_E("Check %s's reference count", device->parent.name);
         goto exit_nuwriter_pack_program;
     }
 
@@ -758,8 +756,8 @@ static int nuwriter_readback(int fd, rt_device_t device)
 
     if (rt_device_open(device, RT_DEVICE_OFLAG_RDWR) != RT_EOK)
     {
-        LOG_E("Open device %s failed!\n", device->parent.name);
-        LOG_E("Check %s's reference count\n", device->parent.name);
+        LOG_E("Open device %s failed!", device->parent.name);
+        LOG_E("Check %s's reference count", device->parent.name);
 
         return -1;
     }
@@ -815,14 +813,14 @@ static int nuwriter_get_bootinfo(S_BOOT_INFO_T *psUserBootInfo)
     device = rt_device_find(s_sHdrInfo[bootsrc].szDevName);
     if (device == RT_NULL)
     {
-        LOG_E("Failed to find %s.\n", s_sHdrInfo[bootsrc].szDevName);
+        LOG_E("Failed to find %s.", s_sHdrInfo[bootsrc].szDevName);
         return -3;
     }
 
     if (rt_device_open(device, RT_DEVICE_OFLAG_RDWR) != RT_EOK)
     {
-        LOG_E("Open device %s failed!\n", s_sHdrInfo[bootsrc].szDevName);
-        LOG_E("Check %s's reference count\n", s_sHdrInfo[bootsrc].szDevName);
+        LOG_E("Open device %s failed!", s_sHdrInfo[bootsrc].szDevName);
+        LOG_E("Check %s's reference count", s_sHdrInfo[bootsrc].szDevName);
 
         return -4;
     }
@@ -838,7 +836,7 @@ static int nuwriter_get_bootinfo(S_BOOT_INFO_T *psUserBootInfo)
         pvUnitBuf = rt_malloc_align(mtd_device->page_size, 64);
         if (pvUnitBuf == RT_NULL)
         {
-            LOG_E("Failed to allocate memory!\n");
+            LOG_E("Failed to allocate memory!");
             goto exit_nuwriter_get_version;
         }
     }
@@ -851,12 +849,12 @@ static int nuwriter_get_bootinfo(S_BOOT_INFO_T *psUserBootInfo)
         rt_memset(&geo, 0, sizeof(geo));
         if (rt_device_control(device, RT_DEVICE_CTRL_BLK_GETGEOME, &geo) != RT_EOK)
         {
-            LOG_E("%s CTRL_BLK_GETGEOME failed!\n", s_sHdrInfo[bootsrc].szDevName);
+            LOG_E("%s CTRL_BLK_GETGEOME failed!", s_sHdrInfo[bootsrc].szDevName);
             goto exit_nuwriter_get_version;
         }
         else if (geo.bytes_per_sector == 0)
         {
-            LOG_E("Invalid block size!\n", s_sHdrInfo[bootsrc].szDevName);
+            LOG_E("Invalid block size!", s_sHdrInfo[bootsrc].szDevName);
             goto exit_nuwriter_get_version;
         }
 
@@ -864,7 +862,7 @@ static int nuwriter_get_bootinfo(S_BOOT_INFO_T *psUserBootInfo)
         pvUnitBuf = rt_malloc_align(u32UnitSize, 64);
         if (pvUnitBuf == RT_NULL)
         {
-            LOG_E("Failed to allocate memory!\n");
+            LOG_E("Failed to allocate memory!");
             goto exit_nuwriter_get_version;
         }
     }

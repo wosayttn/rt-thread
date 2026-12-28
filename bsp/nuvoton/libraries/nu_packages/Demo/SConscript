@@ -3,12 +3,40 @@ from building import *
 import os
 
 cwd = GetCurrentDir()
-src = Glob('*.c') + Glob('*.cpp')
 CPPPATH = [cwd]
-group = DefineGroup('nu_pkgs_demo', src, depend = ['NU_PKG_USING_DEMO'], CPPPATH = CPPPATH)
-list = os.listdir(cwd)
+group = []
 
-for item in list:
+core_demo_srcs = [
+    'atdev_utils.c',
+    'hwsem_counter.c',
+    'llsi_demo.c',
+    'mac_utils.c',
+    'slcd_show_tick.c',
+    'wormhole_demo.c',
+]
+
+modular_demos = [
+    ('nu_pkgs_ccap_demo', ['ccap_demo.c', 'ccap_saver.c'], 'NU_PKG_USING_CCAP_DEMO'),
+    ('nu_pkgs_spi_slave_demo', ['spi_slave.c'], 'NU_PKG_USING_SPI_SLAVE_DEMO'),
+    ('nu_pkgs_uart_aud_demo', ['uart_aud_utils.c'], 'NU_PKG_USING_UART_AUD_DEMO'),
+    ('nu_pkgs_smp_demo', ['smp_demo.c'], 'NU_PKG_USING_SMP_DEMO'),
+]
+
+group = group + DefineGroup('nu_pkgs_demo', core_demo_srcs, depend=['NU_PKG_USING_DEMO'], CPPPATH=CPPPATH)
+
+for grp_name, files, sym in modular_demos:
+    if GetDepend('NU_PKG_USING_DEMO') or GetDepend(sym):
+        group = group + DefineGroup(grp_name, files, depend=[''], CPPPATH=CPPPATH)
+
+if GetDepend('NU_PKG_USING_VDE_DEMO') or GetDepend('NU_PKG_USING_DEMO'):
+    group = group + DefineGroup(
+        'nu_pkgs_vde_demo',
+        ['vde_demo.c'],
+        depend=['BSP_USING_VDE'],
+        CPPPATH=CPPPATH,
+    )
+
+for item in sorted(os.listdir(cwd)):
     if os.path.isfile(os.path.join(cwd, item, 'SConscript')):
         group = group + SConscript(os.path.join(item, 'SConscript'))
 

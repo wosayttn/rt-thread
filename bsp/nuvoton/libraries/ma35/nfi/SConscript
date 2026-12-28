@@ -1,0 +1,12 @@
+# RT-Thread building script for component
+
+import os
+Import('RTT_ROOT')
+from building import *
+
+cwd     = GetCurrentDir()
+src     = Glob('*.c')
+CPPPATH = [cwd, os.path.join(cwd, '..', '..', 'nu_packages', 'Storages', 'RAWNAND')]
+group   = DefineGroup('MTDDrv', src, depend = ['BSP_USING_NFI', 'RT_USING_MTD_NAND'], CPPPATH = CPPPATH)
+
+Return('group')

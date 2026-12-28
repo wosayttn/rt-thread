@@ -3442,7 +3442,7 @@ static rt_err_t xc7082_feed(struct rt_i2c_bus_device *i2cdev, sensor_priv *pdev,
 
         if (ccap_sensor_i2c_write(i2cdev, pdev->u16DevAddr, (rt_uint8_t *)&au8TxData[0], pdev->u16AddrBL + pdev->u16ValBL) != RT_EOK)
         {
-            LOG_E("[Failed] addr=0x%04x, data=0x%02x\n", psRegVal->u16Addr, psRegVal->u16Val);
+            LOG_E("[Failed] addr=0x%04x, data=0x%02x", psRegVal->u16Addr, psRegVal->u16Val);
             return -RT_ERROR;
         }
     }
@@ -3465,7 +3465,7 @@ static rt_err_t sensor_feed(struct rt_i2c_bus_device *i2cdev, sensor_priv *pdev,
 
         if (ccap_sensor_i2c_write(i2cdev, DEF_SENSOR_ADDR, (rt_uint8_t *)&au8TxData[0], pdev->u16AddrBL + pdev->u16ValBL) != RT_EOK)
         {
-            LOG_E("[Failed] addr=0x%04x, data=0x%02x\n", psRegVal->u16Addr, psRegVal->u16Val);
+            LOG_E("[Failed] addr=0x%04x, data=0x%02x", psRegVal->u16Addr, psRegVal->u16Val);
             return -RT_ERROR;
         }
     }
@@ -3498,31 +3498,31 @@ static rt_err_t ccap_sensor_set_mode_xc7082(struct rt_i2c_bus_device *i2cdev, vo
 
     if (xc7082_bypass_off(i2cdev, pdev) != RT_EOK)
     {
-        LOG_E("Failed to feed bypass off settings.\n");
+        LOG_E("Failed to feed bypass off settings.");
         goto exit_ccap_sensor_set_mode_xc7082;
     }
 
     if (xc7082_feed(i2cdev, pdev, &psInfo->psRegArr[0], psInfo->u32RegArrSize) != RT_EOK)
     {
-        LOG_E("Failed to feed xc7082 settings.\n");
+        LOG_E("Failed to feed xc7082 settings.");
         goto exit_ccap_sensor_set_mode_xc7082;
     }
 
     if (xc7082_bypass_on(i2cdev, pdev) != RT_EOK)
     {
-        LOG_E("Failed to feed bypass on settings.\n");
+        LOG_E("Failed to feed bypass on settings.");
         goto exit_ccap_sensor_set_mode_xc7082;
     }
 
     if (sensor_feed(i2cdev, pdev, &s_sRegValue_OV2718_1080P_YUV[0], sizeof(s_sRegValue_OV2718_1080P_YUV) / sizeof(sensor_reg_val)) != RT_EOK)
     {
-        LOG_E("Failed to feed ov2817 settings.\n");
+        LOG_E("Failed to feed ov2817 settings.");
         goto exit_ccap_sensor_set_mode_xc7082;
     }
 
     if (xc7082_bypass_off(i2cdev, pdev) != RT_EOK)
     {
-        LOG_E("Failed to feed bypass off settings.\n");
+        LOG_E("Failed to feed bypass off settings.");
         goto exit_ccap_sensor_set_mode_xc7082;
     }
 

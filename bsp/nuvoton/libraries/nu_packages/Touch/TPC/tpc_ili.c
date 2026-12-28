@@ -463,7 +463,7 @@ static rt_ssize_t ili_read_point(struct rt_touch_device *touch, void *buf, rt_si
 
         if (read_num > ts->max_tp)
         {
-            LOG_E("FW report max point:%d > panel info. max:%d\n", read_num, ts->max_tp);
+            LOG_E("FW report max point:%d > panel info. max:%d", read_num, ts->max_tp);
             goto exit_ili_read_point;
         }
 
@@ -471,7 +471,7 @@ static rt_ssize_t ili_read_point(struct rt_touch_device *touch, void *buf, rt_si
         error = ili_i2c_write_and_read(ts->client, &cmdbuf[0], 1, 0, &tmpbuf[0], 1 + packet_len * 6);
         if (error)
         {
-            LOG_E("get touch info failed, err:%d\n", error);
+            LOG_E("get touch info failed, err:%d", error);
             goto exit_ili_read_point;
         }
 
@@ -485,7 +485,7 @@ static rt_ssize_t ili_read_point(struct rt_touch_device *touch, void *buf, rt_si
             error = ili_i2c_write_and_read(ts->client, &cmdbuf[0], 1, 0, &tmpbuf[1 + packet_len * 6], packet_len * 4);
             if (error)
             {
-                LOG_E("get touch info failed, err:%d\n", error);
+                LOG_E("get touch info failed, err:%d", error);
                 goto exit_ili_read_point;
             }
             touch_num = 6 + 4;
@@ -511,7 +511,7 @@ static rt_ssize_t ili_read_point(struct rt_touch_device *touch, void *buf, rt_si
                 if (x > ts->screen_max_x || x < ts->screen_min_x ||
                     y > ts->screen_max_y || y < ts->screen_min_y)
                 {
-                    LOG_E("[%d %d] invalid position, X[%d,%d,%d], Y[%d,%d,%d]\n",
+                    LOG_E("[%d %d] invalid position, X[%d,%d,%d], Y[%d,%d,%d]",
                           i,
                           offset,
                           ts->screen_min_x, x, ts->screen_max_x,
@@ -522,7 +522,7 @@ static rt_ssize_t ili_read_point(struct rt_touch_device *touch, void *buf, rt_si
                 x = (uint16_t)(range_x * x / ts->screen_max_x);
                 y = (uint16_t)(range_y * y / ts->screen_max_y);
 
-                //LOG_I("[%d/%d] x:%d y:%d\n", i, read_num, x, y);
+                //LOG_I("[%d/%d] x:%d y:%d", i, read_num, x, y);
 
                 ili_touch_down(buf, i, x, y, 255);
             }
@@ -533,7 +533,7 @@ static rt_ssize_t ili_read_point(struct rt_touch_device *touch, void *buf, rt_si
         error = ili_i2c_write_and_read(ts->client, NULL, 0, 0, tmpbuf, 64);
         if (error)
         {
-            LOG_E("get touch info failed, err:%d\n", error);
+            LOG_E("get touch info failed, err:%d", error);
             goto exit_ili_read_point;
         }
 
@@ -542,7 +542,7 @@ static rt_ssize_t ili_read_point(struct rt_touch_device *touch, void *buf, rt_si
         touch_num = tmpbuf[REPORT_COUNT_ADDRESS];
         if (touch_num > ts->max_tp)
         {
-            LOG_E("FW report max point:%d > panel info. max:%d\n", touch_num, ts->max_tp);
+            LOG_E("FW report max point:%d > panel info. max:%d", touch_num, ts->max_tp);
             goto exit_ili_read_point;
         }
         rt_kprintf("%s %d    %d\n", __func__, __LINE__, touch_num);
@@ -553,7 +553,7 @@ static rt_ssize_t ili_read_point(struct rt_touch_device *touch, void *buf, rt_si
             error = ili_i2c_write_and_read(ts->client, NULL, 0, 0, tmpbuf + i * 64, 64);
             if (error)
             {
-                LOG_E("get touch info. failed, cnt:%d, err:%d\n", count, error);
+                LOG_E("get touch info. failed, cnt:%d, err:%d", count, error);
                 goto exit_ili_read_point;
             }
         }
@@ -600,7 +600,7 @@ static rt_ssize_t ili_read_point(struct rt_touch_device *touch, void *buf, rt_si
                 if (x > ts->screen_max_x || x < ts->screen_min_x ||
                     y > ts->screen_max_y || y < ts->screen_min_y)
                 {
-                    LOG_E("invalid position, X[%d,%u,%d], Y[%d,%u,%d]\n",
+                    LOG_E("invalid position, X[%d,%u,%d], Y[%d,%u,%d]",
                           ts->screen_min_x, x, ts->screen_max_x,
                           ts->screen_min_y, y, ts->screen_max_y);
                     continue;

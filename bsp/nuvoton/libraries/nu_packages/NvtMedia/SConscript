@@ -1,0 +1,33 @@
+# RT-Thread building script for NvtMedia package
+
+import os
+from building import *
+
+cwd = GetCurrentDir()
+group = []
+
+if GetDepend('NU_PKG_USING_NVTMEDIA'):
+    inc_dir = os.path.join(cwd, 'inc')
+    lib_dir = os.path.join(cwd, 'lib')
+
+    src = Glob('src/*.c')
+    cpppath = [inc_dir]
+
+    group = DefineGroup(
+        'nu_pkgs_nvtmedia',
+        src,
+        depend=['NU_PKG_USING_NVTMEDIA'],
+        CPPPATH=cpppath,
+        LIBS=['nvtmedia', 'm'],
+        LIBPATH=[lib_dir],
+    )
+
+    if 'LIBS' in Env:
+        libs = list(Env['LIBS'])
+        for dep_lib in ('vde', 'm', 'c'):
+            if dep_lib in libs:
+                libs.remove(dep_lib)
+                libs.append(dep_lib)
+        Env['LIBS'] = libs
+
+Return('group')

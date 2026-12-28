@@ -96,7 +96,7 @@ int mac_restore(void)
 #endif
 
 #if defined(BSP_USING_EMAC1)
-    au8MacAddr[6]++;
+    au8MacAddr[5]++;
     nu_emac_assign_mac_addr(EMAC1_IDX, au8MacAddr);
 #endif
 
@@ -111,10 +111,9 @@ static int mac_change(void)
 #if defined(BSP_USING_EMAC0)
     dev = rt_device_find(DEF_IFACE_NAME);
 #endif
-    if (dev)
+    if (dev != RT_NULL)
     {
         int i;
-        uint32_t result = 0;
         uint8_t au8MacAddr[6] = { 0x82, 0x06, 0x21, 0x94, 0x94, 0x94 };
 
 #if !defined(RT_HWCRYPTO_USING_RNG)
@@ -127,8 +126,7 @@ static int mac_change(void)
 #if defined(RT_HWCRYPTO_USING_RNG)
             au8MacAddr[i] = rt_hwcrypto_rng_update() & 0xff;
 #else
-
-            au8MacAddr[i] = rand() % 256;
+            au8MacAddr[i] = (uint8_t)(rand() % 256);
 #endif
         }
 
@@ -143,7 +141,7 @@ static int mac_change(void)
 
         nu_mac_addr_store(au8MacAddr, sizeof(au8MacAddr));
 
-        return rt_device_control(dev, NIOCTL_PRIV_CHANGE_MAC, au8MacAddr);
+        return (int)rt_device_control(dev, NIOCTL_PRIV_CHANGE_MAC, au8MacAddr);
     }
 
     rt_kprintf("%s Can not find the iface %s\n", __func__, DEF_IFACE_NAME);
@@ -152,5 +150,5 @@ static int mac_change(void)
 }
 MSH_CMD_EXPORT(mac_change, change random mac address);
 
-#endif /* defined(BSP_USING_EMAC) && defined(SOC_SERIES_NUC980) */
+#endif /* defined(BSP_USING_EMAC) && defined(ARCH_ARM_ARM9) */
 

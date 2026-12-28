@@ -630,35 +630,35 @@ int rt_hw_bmx055_init(const char *name, struct rt_sensor_config *cfg)
     i2c_bus_dev = (struct rt_i2c_bus_device *)rt_device_find(intf->dev_name);
     if (i2c_bus_dev == RT_NULL)
     {
-        LOG_E("Can't found I2C bus..!\n");
+        LOG_E("Can't found I2C bus..!");
         goto exit_rt_hw_bmx055_init;
     }
 
     if (bmx055_init_mag(&g_sbmx055.mag) != 0)
     {
-        LOG_E("Init mag..!\n");
+        LOG_E("Init mag..!");
     }
     else if ((ret = rt_hw_bmx055_mag_init(name, cfg)) != RT_EOK)
     {
-        LOG_E("Register mag..!\n");
+        LOG_E("Register mag..!");
     }
 
     if (bmx055_init_accel(&g_sbmx055.accel) != 0)
     {
-        LOG_E("Init accel..!\n");
+        LOG_E("Init accel..!");
     }
     else if ((ret = rt_hw_bmx055_accel_init(name, cfg)) != RT_EOK)
     {
-        LOG_E("Register accel..!\n");
+        LOG_E("Register accel..!");
     }
 
     if (bmx055_init_gyro(&g_sbmx055.gyro) != 0)
     {
-        LOG_E("Init gyro..!\n");
+        LOG_E("Init gyro..!");
     }
     else if ((ret = rt_hw_bmx055_gyro_init(name, cfg)) != RT_EOK)
     {
-        LOG_E("Register gyro..!\n");
+        LOG_E("Register gyro..!");
     }
 
 exit_rt_hw_bmx055_init:

@@ -27,7 +27,9 @@ static void at_wifi_set(int argc, char **argv)
     sATDConf.password = argv[2]; //password
 
     if ((at_dev = at_device_get_first_initialized()) != RT_NULL)
+    {
         at_device_control(at_dev, AT_DEVICE_CTRL_SET_WIFI_INFO, &sATDConf);
+    }
     else
     {
         rt_kprintf("Can't find any initialized AT device.\n");

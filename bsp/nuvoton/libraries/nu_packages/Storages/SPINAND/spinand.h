@@ -94,6 +94,7 @@ struct nu_spinand_bus
     rt_uint32_t partition_num;
     rt_uint8_t *bbt_cache;
     rt_uint8_t *oob_buf;
+    rt_uint8_t *move_buf;
     rt_uint8_t active_die;
     rt_uint16_t oob_free;
     rt_uint32_t total_blocks;

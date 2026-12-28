@@ -207,7 +207,7 @@ static int nu_qspi_read(uint32_t idx, uint32_t buf_id, uint8_t *recv_addr, uint8
         *recv_addr = spiRead(idx, buf_id);
         break;
     default:
-        LOG_E("Data length is not supported.\n");
+        LOG_E("Data length is not supported.");
         return 0;
     }
     return bytes_per_word;
@@ -231,7 +231,7 @@ static int nu_qspi_write(uint32_t idx, uint32_t buf_id, const uint8_t *send_addr
         spiWrite(idx, buf_id, *((uint8_t *)send_addr));
         break;
     default:
-        LOG_E("Data length is not supported.\n");
+        LOG_E("Data length is not supported.");
         return 0;
     }
     return bytes_per_word;

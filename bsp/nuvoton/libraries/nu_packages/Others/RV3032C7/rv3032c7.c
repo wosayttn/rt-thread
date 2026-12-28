@@ -249,7 +249,7 @@ int rt_hw_rv3032c7_init(const char *i2c_dev)
     rtc = (rtc_rv3032c7_t)rt_malloc(sizeof(struct rtc_rv3032c7));
     if (rtc == RT_NULL)
     {
-        LOG_E("Can't allocate memory for rv3032c7 over %s.\n", i2c_dev);
+        LOG_E("Can't allocate memory for rv3032c7 over %s.", i2c_dev);
         RT_ASSERT(rtc);
         goto exit_rt_hw_rv3032c7_init;
     }
@@ -258,7 +258,7 @@ int rt_hw_rv3032c7_init(const char *i2c_dev)
     rtc->i2cbus = (struct rt_i2c_bus_device *)rt_device_find(i2c_dev);
     if (rtc->i2cbus == RT_NULL)
     {
-        LOG_E("Can't found I2C bus - %s..!\n", i2c_dev);
+        LOG_E("Can't found I2C bus - %s..!", i2c_dev);
         RT_ASSERT(rtc->i2cbus);
         goto exit_rt_hw_rv3032c7_init;
     }

@@ -7,7 +7,7 @@
 /* Includes ------------------------------------------------------------------*/
 #include <rtconfig.h>
 
-#if defined(NU_PKG_USING_RAWNAND) || defined(BSP_USING_FMINAND)
+#if defined(NU_PKG_USING_RAWNAND) || defined(BSP_USING_FMINAND) || defined(BSP_USING_NFI)
 
 #include "rawnand.h"
 #include <rthw.h>
@@ -464,10 +464,20 @@ rt_err_t nu_rawnand_bbt_init(nu_rawnand_bus_t bus)
 
 void nu_rawnand_bbt_deinit(nu_rawnand_bus_t bus)
 {
-    if ((bus != RT_NULL) && (bus->bbt_cache != RT_NULL))
+    if (bus == RT_NULL)
+    {
+        return;
+    }
+
+    if (bus->bbt_cache != RT_NULL)
     {
         rt_free(bus->bbt_cache);
         bus->bbt_cache = RT_NULL;
+    }
+    if (bus->move_buf != RT_NULL)
+    {
+        rt_free_align(bus->move_buf);
+        bus->move_buf = RT_NULL;
     }
 }
 
@@ -575,4 +585,4 @@ rt_err_t nu_rawnand_chip_write_page_raw(nu_rawnand_bus_t bus,
     return ((status & RAWNAND_STATUS_FAIL) != 0U) ? -RT_EIO : RT_EOK;
 }
 
-#endif /* defined(NU_PKG_USING_RAWNAND) || defined(BSP_USING_FMINAND) */
+#endif /* defined(NU_PKG_USING_RAWNAND) || defined(BSP_USING_FMINAND) || defined(BSP_USING_NFI) */

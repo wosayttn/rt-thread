@@ -1,0 +1,12 @@
+# RT-Thread building script for component
+
+from building import *
+
+cwd = GetCurrentDir()
+objs = []
+
+if GetDepend('BSP_USING_GFX'):
+    src = ['drv_gfx.c']
+    objs += DefineGroup('Drivers', src, depend = [''], CPPPATH = [cwd], LIBS = ['gfx'], LIBPATH = [cwd])
+
+Return('objs')

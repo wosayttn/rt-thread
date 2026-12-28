@@ -241,7 +241,7 @@ static rt_err_t ccap_sensor_set_mode_adv728x(struct rt_i2c_bus_device *i2cdev, v
 {
     sensor_priv *pdev = (sensor_priv *)pvPriv;
     uint8_t au8TxData[4];
-    int i;
+    uint32_t i;
 
     RT_ASSERT(i2cdev);
     RT_ASSERT(pdev);
@@ -261,7 +261,7 @@ static rt_err_t ccap_sensor_set_mode_adv728x(struct rt_i2c_bus_device *i2cdev, v
 
         if (ccap_sensor_i2c_write(i2cdev, pdev->u16DevAddr, (rt_uint8_t *)&au8TxData[0], pdev->u16AddrBL + pdev->u16ValBL) != RT_EOK)
         {
-            LOG_E("[Failed] addr=%x, data=%d\n", psRegVal->u16Addr, psRegVal->u16Val);
+            LOG_E("[Failed] addr=%x, data=%d", psRegVal->u16Addr, psRegVal->u16Val);
             return -RT_ERROR;
         }
 
@@ -278,7 +278,7 @@ static rt_err_t ccap_sensor_set_mode_adv728x(struct rt_i2c_bus_device *i2cdev, v
 
         if (ccap_sensor_i2c_write(i2cdev, DEF_ADV728X_VPP_ADDR, (rt_uint8_t *)&au8TxData[0], pdev->u16AddrBL + pdev->u16ValBL) != RT_EOK)
         {
-            LOG_E("[Failed] addr=%x, data=%d\n", psRegVal->u16Addr, psRegVal->u16Val);
+            LOG_E("[Failed] addr=%x, data=%d", psRegVal->u16Addr, psRegVal->u16Val);
             return -RT_ERROR;
         }
 

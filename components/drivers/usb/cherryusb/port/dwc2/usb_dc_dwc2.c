@@ -51,7 +51,7 @@ static inline int dwc2_reset(uint8_t busid)
     count = 0U;
     USB_OTG_GLB->GRSTCTL |= USB_OTG_GRSTCTL_CSRST;
 
-    if (g_dwc2_udc[busid].hw_params.snpsid < 0x4F54420AU) {
+    if ((g_dwc2_udc[busid].hw_params.snpsid & 0xFFFFU) < 0x420AU) {
         do {
             if (++count > 200000U) {
                 USB_LOG_ERR("DWC2 reset timeout\r\n");

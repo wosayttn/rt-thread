@@ -1,0 +1,1 @@
+Subdirectory and VFAT Long Filename (LFN) verification sample OK.

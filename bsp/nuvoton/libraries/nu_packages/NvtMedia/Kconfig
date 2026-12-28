@@ -1,0 +1,16 @@
+menu "NvtMedia"
+
+    config NU_PKG_USING_NVTMEDIA
+        bool "Enable NvtMedia multimedia player library (MP4/AVI, H.264/MJPEG + AAC/G.711)"
+        depends on BSP_USING_VDE
+        default n
+
+    if NU_PKG_USING_NVTMEDIA
+
+        config NU_PKG_USING_NVTMEDIA_PLAYER
+            bool "Enable NvtMedia MSH player commands & MP4 demo"
+            default y
+
+    endif
+
+endmenu

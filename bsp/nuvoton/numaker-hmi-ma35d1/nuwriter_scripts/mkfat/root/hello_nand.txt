@@ -1,0 +1,1 @@
+Hello from Nuvoton MA35D1 NAND Flash FATFS (Dhara NFTL + RT-Thread DFS/ELM_FAT)!

@@ -95,14 +95,14 @@ static rt_err_t blk_dev_control(rt_device_t dev, int cmd, void *args)
         break;
 
     case RT_DEVICE_CTRL_BLK_SYNC:
-        rt_device_control(&disk->parent, cmd, args);
+        err = rt_device_control(&disk->parent, cmd, args);
         break;
 
     case RT_DEVICE_CTRL_BLK_ERASE:
     case RT_DEVICE_CTRL_BLK_AUTOREFRESH:
         if (disk->partitions <= 1)
         {
-            rt_device_control(&disk->parent, cmd, args);
+            err = rt_device_control(&disk->parent, cmd, args);
         }
         else
         {

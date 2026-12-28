@@ -4,23 +4,31 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include "rtthread.h"
+#include <rtconfig.h>
 
 #if defined(BSP_USING_LLSI) || defined(BSP_USING_ELLSI)
 
+#include <rtthread.h>
 #include "drv_llsi.h"
 
-#define THREAD_PRIORITY   10
-#define THREAD_STACK_SIZE 1024
-#define THREAD_TIMESLICE  5
-#define LLSI_PIXEL_COUNT  8
+#define THREAD_PRIORITY     10
+#define THREAD_STACK_SIZE   1024
+#define THREAD_TIMESLICE    5
+#define LLSI_PIXEL_COUNT    8
 
-void BuildPatterns(uint32_t *pu32LEDBuf, uint32_t u32BufLen, E_COLOR c, int reversed)
+#if defined(RT_ALIGN_SIZE) && (RT_ALIGN_SIZE > 4)
+#define LLSI_DMA_ALIGN      ((rt_size_t)RT_ALIGN_SIZE)
+#else
+#define LLSI_DMA_ALIGN      (4U)
+#endif
+
+static void BuildPatterns(uint32_t *pu32LEDBuf, uint32_t u32BufLen, E_COLOR c, int reversed)
 {
+    int p;
+
     rt_memset((void *)pu32LEDBuf, 0, u32BufLen);
 
-    /* Generate patterns where only one LED is on (red), others are off */
-    for (int p = 0; p < LLSI_PIXEL_COUNT; p++)
+    for (p = 0; p < LLSI_PIXEL_COUNT; p++)
     {
         volatile uint8_t *pu8Buf = (volatile uint8_t *)&pu32LEDBuf[(LLSI_PIXEL_COUNT * p)];
         if (reversed)
@@ -39,15 +47,23 @@ static void llsi_marquee_worker(void *parameter)
     rt_err_t err;
     rt_device_t dev = rt_device_find((const char *)parameter);
     uint32_t *pu32LEDBuf;
+    S_LLSI_CONFIG_T config = NU_LLSI_CONFIG_DEFAULT;
+    uint32_t u32PatternToggle = 0U;
+    E_COLOR s_color = evR;
+    rt_size_t buf_bytes = RT_ALIGN(LLSI_PIXEL_COUNT * LLSI_PIXEL_COUNT * sizeof(uint32_t), LLSI_DMA_ALIGN);
 
-    pu32LEDBuf = rt_malloc_align(LLSI_PIXEL_COUNT * LLSI_PIXEL_COUNT * sizeof(uint32_t), 4);
+    if (dev == RT_NULL)
+    {
+        return;
+    }
+
+    pu32LEDBuf = (uint32_t *)rt_malloc_align(buf_bytes, LLSI_DMA_ALIGN);
     if (pu32LEDBuf == RT_NULL)
     {
         rt_kprintf("No memory\n");
         goto exit_llsi_marquee_worker;
     }
 
-    S_LLSI_CONFIG_T config = NU_LLSI_CONFIG_DEFAULT;
     config.u32PCNT = LLSI_PIXEL_COUNT;
 
     err = rt_device_control(dev, 0, &config);
@@ -64,35 +80,28 @@ static void llsi_marquee_worker(void *parameter)
         goto exit_llsi_marquee_worker;
     }
 
-    uint32_t u32PatternToggle = 0;
-    E_COLOR s_color = evR;
     while (1)
     {
-        if (u32PatternToggle == 0)
+        if (u32PatternToggle == 0U)
         {
-            /* Build marquee LED patterns */
             BuildPatterns(pu32LEDBuf,
                           LLSI_PIXEL_COUNT * LLSI_PIXEL_COUNT * sizeof(uint32_t),
-                          s_color % evCNT,
+                          (E_COLOR)(s_color % evCNT),
                           s_color % 2);
             s_color++;
         }
 
-        rt_device_write(dev,
-                        0,
-                        (const void *)&pu32LEDBuf[u32PatternToggle * LLSI_PIXEL_COUNT],
-                        LLSI_PIXEL_COUNT * sizeof(S_LLSI_RGB));
+        (void)rt_device_write(dev,
+                              0,
+                              (const void *)&pu32LEDBuf[u32PatternToggle * LLSI_PIXEL_COUNT],
+                              LLSI_PIXEL_COUNT * sizeof(S_LLSI_RGB));
         rt_thread_mdelay(10);
 
-        /* Switch to next pattern */
-        u32PatternToggle = (u32PatternToggle + 1) % LLSI_PIXEL_COUNT;
+        u32PatternToggle = (u32PatternToggle + 1U) % LLSI_PIXEL_COUNT;
     }
 
-    rt_device_close(dev);
-
 exit_llsi_marquee_worker:
-
-    if (pu32LEDBuf)
+    if (pu32LEDBuf != RT_NULL)
     {
         rt_free_align(pu32LEDBuf);
     }
@@ -100,19 +109,22 @@ exit_llsi_marquee_worker:
 
 int llsi_marquee(int argc, char **argv)
 {
+    rt_device_t dev;
+    rt_thread_t tid;
+
     if (argc < 2)
     {
         rt_kprintf("input llsi device name.\n");
-        return -RT_ERROR;
+        return -1;
     }
 
-    rt_device_t dev = rt_device_find(argv[1]);
+    dev = rt_device_find(argv[1]);
     if (dev == RT_NULL)
     {
-        return -RT_ERROR;
+        return -1;
     }
 
-    rt_thread_t tid = rt_thread_find(dev->parent.name);
+    tid = rt_thread_find(dev->parent.name);
     if (tid == RT_NULL)
     {
         rt_kprintf("LLSI device name: %s\n", argv[1]);
@@ -126,7 +138,7 @@ int llsi_marquee(int argc, char **argv)
 
         if (tid != RT_NULL)
         {
-            rt_thread_startup(tid);
+            (void)rt_thread_startup(tid);
         }
     }
 
@@ -134,4 +146,4 @@ int llsi_marquee(int argc, char **argv)
 }
 MSH_CMD_EXPORT(llsi_marquee, llsi marquee demo);
 
-#endif /* #if defined(BSP_USING_SLCD) */
+#endif /* defined(BSP_USING_LLSI) || defined(BSP_USING_ELLSI) */

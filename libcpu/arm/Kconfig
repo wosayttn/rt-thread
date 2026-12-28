@@ -178,6 +178,7 @@ config ARCH_ARMV8
     select ARCH_ARM
     select ARCH_ARM_MMU
     select RT_USING_CPU_FFS
-    select ARCH_USING_ASID
+    select RT_USING_HW_ATOMIC if ARCH_CPU_64BIT
+    select ARCH_USING_ASID if RT_USING_SMART
     select ARCH_USING_IRQ_CTX_LIST
 

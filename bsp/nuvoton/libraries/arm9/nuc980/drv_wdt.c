@@ -213,7 +213,7 @@ static void hw_wdt_init(void)
 
     if (WDT_GET_RESET_FLAG())
     {
-        LOG_W("System re-boots from watchdog timer reset.\n");
+        LOG_W("System re-boots from watchdog timer reset.");
         WDT_CLEAR_RESET_FLAG();
     }
 

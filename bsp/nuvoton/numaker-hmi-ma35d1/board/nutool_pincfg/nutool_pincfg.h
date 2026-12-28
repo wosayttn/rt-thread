@@ -16,8 +16,12 @@
 extern "C"
 {
 #endif
+void nutool_pincfg_init_i2c0(void);
+void nutool_pincfg_deinit_i2c0(void);
 void nutool_pincfg_init_uart16(void);
 void nutool_pincfg_deinit_uart16(void);
+void nutool_pincfg_init(void);
+void nutool_pincfg_deinit(void);
 #ifdef __cplusplus
 }
 #endif

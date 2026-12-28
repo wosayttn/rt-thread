@@ -39,7 +39,7 @@ static rt_ssize_t rt_udisk_read(rt_device_t dev, rt_off_t pos, void *buffer,
 
     align_buf = (rt_uint8_t *)buffer;
 
-    if ((uint32_t)buffer & (CONFIG_USB_ALIGN_SIZE - 1)) {
+    if ((uintptr_t)buffer & (CONFIG_USB_ALIGN_SIZE - 1)) {
         align_buf = rt_malloc_align(size * msc_class->blocksize, CONFIG_USB_ALIGN_SIZE);
         if (!align_buf) {
             rt_kprintf("msc get align buf failed\n");
@@ -54,7 +54,7 @@ static rt_ssize_t rt_udisk_read(rt_device_t dev, rt_off_t pos, void *buffer,
         return 0;
     }
 
-    if ((uint32_t)buffer & (CONFIG_USB_ALIGN_SIZE - 1)) {
+    if ((uintptr_t)buffer & (CONFIG_USB_ALIGN_SIZE - 1)) {
         usb_memcpy(buffer, align_buf, size * msc_class->blocksize);
         rt_free_align(align_buf);
     }
@@ -71,7 +71,7 @@ static rt_ssize_t rt_udisk_write(rt_device_t dev, rt_off_t pos, const void *buff
 
     align_buf = (rt_uint8_t *)buffer;
 
-    if ((uint32_t)buffer & (CONFIG_USB_ALIGN_SIZE - 1)) {
+    if ((uintptr_t)buffer & (CONFIG_USB_ALIGN_SIZE - 1)) {
         align_buf = rt_malloc_align(size * msc_class->blocksize, CONFIG_USB_ALIGN_SIZE);
         if (!align_buf) {
             rt_kprintf("msc get align buf failed\n");
@@ -87,7 +87,7 @@ static rt_ssize_t rt_udisk_write(rt_device_t dev, rt_off_t pos, const void *buff
         return 0;
     }
 
-    if ((uint32_t)buffer & (CONFIG_USB_ALIGN_SIZE - 1)) {
+    if ((uintptr_t)buffer & (CONFIG_USB_ALIGN_SIZE - 1)) {
         rt_free_align(align_buf);
     }
 
@@ -126,6 +126,17 @@ const static struct rt_device_ops udisk_device_ops = {
 };
 #endif
 
+static void rt_udisk_format_mount_point(char *mount_point, rt_size_t size, char sdchar)
+{
+    const char *fmt = CONFIG_USB_DFS_MOUNT_POINT;
+
+    if (rt_strstr(fmt, "%") != RT_NULL) {
+        snprintf(mount_point, size, fmt, sdchar);
+    } else {
+        snprintf(mount_point, size, "%s", fmt);
+    }
+}
+
 static void usbh_msc_thread(CONFIG_USB_OSAL_THREAD_SET_ARGV)
 {
     struct usbh_msc *msc_class = (struct usbh_msc *)CONFIG_USB_OSAL_THREAD_GET_ARGV;
@@ -134,7 +145,7 @@ static void usbh_msc_thread(CONFIG_USB_OSAL_THREAD_SET_ARGV)
     int ret;
 
     snprintf(name, CONFIG_USBHOST_DEV_NAMELEN, DEV_FORMAT, msc_class->sdchar);
-    snprintf(mount_point, CONFIG_USBHOST_DEV_NAMELEN, CONFIG_USB_DFS_MOUNT_POINT, msc_class->sdchar);
+    rt_udisk_format_mount_point(mount_point, CONFIG_USBHOST_DEV_NAMELEN, msc_class->sdchar);
 
     ret = dfs_mount(name, mount_point, "elm", 0, 0);
     if (ret == 0) {
@@ -180,7 +191,7 @@ void usbh_msc_stop(struct usbh_msc *msc_class)
     char mount_point[CONFIG_USBHOST_DEV_NAMELEN];
 
     snprintf(name, CONFIG_USBHOST_DEV_NAMELEN, DEV_FORMAT, msc_class->sdchar);
-    snprintf(mount_point, CONFIG_USBHOST_DEV_NAMELEN, CONFIG_USB_DFS_MOUNT_POINT, msc_class->sdchar);
+    rt_udisk_format_mount_point(mount_point, CONFIG_USBHOST_DEV_NAMELEN, msc_class->sdchar);
 
     dfs_unmount(mount_point);
     dev = rt_device_find(name);

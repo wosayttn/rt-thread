@@ -70,7 +70,7 @@ rt_inline rt_ssize_t _can_int_rx(struct rt_can_device *can, struct rt_can_msg *d
     {
         rt_base_t level;
 #ifdef RT_CAN_USING_HDR
-        rt_int8_t hdr;
+        rt_int8_t hdr = -1;
 #endif /*RT_CAN_USING_HDR*/
         struct rt_can_msg_list *listmsg = RT_NULL;
 
@@ -1004,7 +1004,7 @@ void rt_hw_can_isr(struct rt_can_device *can, int event)
         struct rt_can_rx_fifo *rx_fifo;
         struct rt_can_msg_list *listmsg = RT_NULL;
 #ifdef RT_CAN_USING_HDR
-        rt_int8_t hdr;
+        rt_int8_t hdr = -1;
 #endif
         int ch = -1;
         rt_base_t level;
@@ -1082,10 +1082,10 @@ void rt_hw_can_isr(struct rt_can_device *can, int event)
 
         /* invoke callback */
 #ifdef RT_CAN_USING_HDR
-        if (can->hdr != RT_NULL && can->hdr[hdr].connected && can->hdr[hdr].filter.ind)
+        if (can->hdr != RT_NULL && hdr >= 0 && hdr < can->config.maxhdr &&
+            can->hdr[hdr].connected && can->hdr[hdr].filter.ind)
         {
             rt_size_t rx_length;
-            RT_ASSERT(hdr < can->config.maxhdr && hdr >= 0);
 
             level = rt_hw_local_irq_disable();
             rx_length = can->hdr[hdr].msgs * sizeof(struct rt_can_msg);

@@ -27,6 +27,20 @@
 
 #define SPINAND_DUMP_MAX_BYTES 64U
 #define SPINAND_QSPI_MAX_HZ    48000000U
+#define SPINAND_QSPI_SAFE_HZ   20000000U
+
+#if defined(SOC_SERIES_MA35D1) || defined(SOC_SERIES_MA35D0) || defined(SOC_SERIES_MA35H0)
+#include "drv_spi.h"
+
+#define SPINAND_TRIM_REF_LEN      768U
+#define SPINAND_TRIM_QUAD_ROUNDS  2U
+#define SPINAND_TRIM_MIN_EYE      2U
+#define SPINAND_TRIM_PHASE_COUNT  16U
+#define SPINAND_TRIM_DS_COUNT     8U
+#define SPINAND_TRIM_IDEAL_DS     4U
+#define SPINAND_QSPI0_PIN_MASK    (BIT0 | BIT1 | BIT2 | BIT3 | BIT4 | BIT5)
+
+#endif
 
 /* Static Variables ----------------------------------------------------------*/
 static nu_spinand_bus_t s_default_bus = RT_NULL;
@@ -461,6 +475,448 @@ rt_err_t nu_spinand_erase_block_force(struct rt_mtd_nand_device *device, rt_uint
     return (hw_ret == RT_EOK) ? RT_EOK : -RT_MTD_EIO;
 }
 
+#if defined(SOC_SERIES_MA35D1) || defined(SOC_SERIES_MA35D0) || defined(SOC_SERIES_MA35H0)
+static rt_bool_t spinand_has_non_ff(const rt_uint8_t *buf, rt_uint32_t len)
+{
+    rt_uint32_t idx;
+
+    for (idx = 0U; idx < len; idx++)
+    {
+        if (buf[idx] != 0xFFU)
+        {
+            return RT_TRUE;
+        }
+    }
+
+    return RT_FALSE;
+}
+
+static rt_uint32_t spinand_select_center_phase(
+    const rt_uint8_t map[SPINAND_TRIM_PHASE_COUNT][SPINAND_TRIM_DS_COUNT],
+    rt_uint32_t eye_l,
+    rt_uint32_t eye_r,
+    rt_uint32_t best_ds,
+    rt_uint32_t ds_start,
+    rt_uint32_t ds_end)
+{
+    rt_uint32_t ph0 = (eye_l + eye_r) / 2U;
+    rt_uint32_t ph1;
+    rt_uint32_t best_ph = ph0;
+    rt_uint32_t best_min_side = 0U;
+    rt_uint32_t best_span = 0U;
+    rt_uint32_t cand[2];
+    rt_uint32_t c;
+
+    if (((eye_l + eye_r) & 1U) == 0U)
+    {
+        return ph0;
+    }
+
+    /* Even eye width: break tie between the two center rows using 2D horizontal DS margin */
+    ph1 = ph0 + 1U;
+    cand[0] = ph0;
+    cand[1] = ph1;
+
+    for (c = 0U; c < 2U; c++)
+    {
+        rt_uint32_t ph = cand[c];
+        rt_uint32_t left_run = 0U;
+        rt_uint32_t right_run = 0U;
+        rt_uint32_t d;
+        rt_uint32_t min_side;
+        rt_uint32_t span;
+
+        d = best_ds;
+        while (map[ph][d] != 0U)
+        {
+            left_run++;
+            if (d == ds_start)
+            {
+                break;
+            }
+            d--;
+        }
+
+        d = best_ds;
+        while ((d < ds_end) && (map[ph][d] != 0U))
+        {
+            right_run++;
+            d++;
+        }
+
+        min_side = (left_run < right_run) ? left_run : right_run;
+        span = (left_run + right_run > 0U) ? (left_run + right_run - 1U) : 0U;
+
+        if ((min_side > best_min_side) ||
+            ((min_side == best_min_side) && (span > best_span)))
+        {
+            best_min_side = min_side;
+            best_span = span;
+            best_ph = ph;
+        }
+    }
+
+    return best_ph;
+}
+
+static rt_err_t nu_spinand_qspi_trim(nu_spinand_bus_t bus, rt_uint32_t max_hz, rt_bool_t verbose)
+{
+    static const rt_uint32_t s_freq_ladder[] =
+    {
+        90000000U, 60000000U, 45000000U, 36000000U, 30000000U, 20000000U
+    };
+    nu_spi_t nu_spi_bus;
+    QSPI_T *qspi_base;
+    rt_bool_t is_qspi0;
+    rt_uint32_t orig_internal;
+    rt_uint32_t orig_ds = SPINAND_TRIM_IDEAL_DS;
+    rt_uint32_t orig_hz;
+    rt_uint8_t orig_die = SPINAND_DIE_ID0;
+    rt_uint8_t orig_cfg = 0U;
+    rt_bool_t in_otp = RT_FALSE;
+    rt_bool_t use_quad_check = RT_FALSE;
+    rt_uint8_t *golden_buf = RT_NULL;
+    rt_uint8_t *rx_buf = RT_NULL;
+    rt_uint32_t target_id;
+    rt_uint32_t last_actual_hz = 0U;
+    rt_uint32_t best_hz = SPINAND_QSPI_MAX_HZ;
+    rt_uint32_t best_ds = SPINAND_TRIM_IDEAL_DS;
+    rt_uint32_t best_phase = 0U;
+    rt_uint32_t best_eye_l = 0U;
+    rt_uint32_t best_eye_r = 0U;
+    rt_uint32_t best_eye_w = 0U;
+    rt_bool_t found = RT_FALSE;
+    rt_uint32_t f_idx;
+    rt_err_t ret = RT_EOK;
+
+    if ((bus == RT_NULL) || (bus->qspi_device == RT_NULL) || (bus->ops == RT_NULL))
+    {
+        return -RT_EINVAL;
+    }
+
+    if (max_hz == 0U)
+    {
+        max_hz = s_freq_ladder[0];
+    }
+
+    nu_spi_bus = (nu_spi_t)bus->qspi_device->parent.bus;
+    if ((nu_spi_bus == RT_NULL) || (nu_spi_bus->spi_base == RT_NULL))
+    {
+        return -RT_EINVAL;
+    }
+
+    qspi_base = (QSPI_T *)nu_spi_bus->spi_base;
+    is_qspi0 = (qspi_base == QSPI0) ? RT_TRUE : RT_FALSE;
+    target_id = bus->info.jedec_id;
+
+    golden_buf = (rt_uint8_t *)rt_malloc_align(SPINAND_TRIM_REF_LEN, RT_ALIGN_SIZE);
+    rx_buf = (rt_uint8_t *)rt_malloc_align(SPINAND_TRIM_REF_LEN, RT_ALIGN_SIZE);
+    if ((golden_buf == RT_NULL) || (rx_buf == RT_NULL))
+    {
+        if (golden_buf != RT_NULL)
+        {
+            rt_free_align(golden_buf);
+        }
+        if (rx_buf != RT_NULL)
+        {
+            rt_free_align(rx_buf);
+        }
+        return -RT_ENOMEM;
+    }
+
+    rt_mutex_take(&bus->lock, RT_WAITING_FOREVER);
+
+    orig_hz = bus->qspi_device->config.parent.max_hz;
+    orig_die = bus->active_die;
+    orig_internal = qspi_base->INTERNAL;
+    if (is_qspi0)
+    {
+        orig_ds = GPIO_GetDrivingCtl(PD, 0U);
+    }
+
+    /* Step 1: Capture golden reference at safe low clock (always on Die 0) */
+    QSPI_SET_MRXPHASE(qspi_base, 0U);
+    if (is_qspi0)
+    {
+        GPIO_SetDrivingCtl(PD, SPINAND_QSPI0_PIN_MASK, SPINAND_TRIM_IDEAL_DS);
+    }
+    (void)QSPI_SetBusClock(qspi_base, SPINAND_QSPI_SAFE_HZ);
+
+    if ((bus->info.die_count > 1U) && (bus->ops->die_select != RT_NULL))
+    {
+        (void)bus->ops->die_select(bus, SPINAND_DIE_ID0);
+    }
+
+    /* Prefer ONFI OTP parameter page in cache (guaranteed rich non-0xFF pattern) */
+    if (nu_spinand_param_page_enter(bus->qspi_device, &orig_cfg) == RT_EOK)
+    {
+        in_otp = RT_TRUE;
+        if ((bus->ops->read_normal(bus, 0U, rx_buf, SPINAND_TRIM_REF_LEN) == RT_EOK) &&
+            (bus->ops->read_quadoutput(bus, 0U, golden_buf, SPINAND_TRIM_REF_LEN) == RT_EOK) &&
+            (rt_memcmp(rx_buf, golden_buf, SPINAND_TRIM_REF_LEN) == 0) &&
+            spinand_has_non_ff(golden_buf, SPINAND_TRIM_REF_LEN))
+        {
+            use_quad_check = RT_TRUE;
+        }
+        else
+        {
+            (void)nu_spinand_param_page_exit(bus->qspi_device, orig_cfg);
+            in_otp = RT_FALSE;
+        }
+    }
+
+    /* Fallback: load page 0 into cache and capture Quad Read reference if non-blank */
+    if (!use_quad_check)
+    {
+        if ((bus->ops->read_dataload(bus, 0U) == RT_EOK) &&
+            (bus->ops->read_normal(bus, 0U, rx_buf, SPINAND_TRIM_REF_LEN) == RT_EOK) &&
+            (bus->ops->read_quadoutput(bus, 0U, golden_buf, SPINAND_TRIM_REF_LEN) == RT_EOK) &&
+            (rt_memcmp(rx_buf, golden_buf, SPINAND_TRIM_REF_LEN) == 0) &&
+            spinand_has_non_ff(golden_buf, SPINAND_TRIM_REF_LEN))
+        {
+            use_quad_check = RT_TRUE;
+        }
+    }
+
+    /* Step 2: Sweep candidate bus clocks from high to low; stop at first stable eye */
+    for (f_idx = 0U; f_idx < (sizeof(s_freq_ladder) / sizeof(s_freq_ladder[0])); f_idx++)
+    {
+        rt_uint32_t req_hz = s_freq_ladder[f_idx];
+        rt_uint32_t actual_hz;
+        rt_uint32_t ds_start = is_qspi0 ? 0U : orig_ds;
+        rt_uint32_t ds_end = is_qspi0 ? SPINAND_TRIM_DS_COUNT : (orig_ds + 1U);
+        rt_uint32_t freq_best_w = 0U;
+        rt_uint32_t freq_best_ds = SPINAND_TRIM_IDEAL_DS;
+        rt_uint32_t freq_best_l = 0U;
+        rt_uint32_t freq_best_r = 0U;
+        rt_uint8_t map[SPINAND_TRIM_PHASE_COUNT][SPINAND_TRIM_DS_COUNT];
+        rt_uint32_t ds;
+        rt_uint32_t ph;
+
+        if (req_hz > max_hz)
+        {
+            continue;
+        }
+
+        actual_hz = QSPI_SetBusClock(qspi_base, req_hz);
+        if (actual_hz == last_actual_hz)
+        {
+            continue;
+        }
+        last_actual_hz = actual_hz;
+        rt_memset(map, 0, sizeof(map));
+
+        for (ds = ds_start; ds < ds_end; ds++)
+        {
+            rt_uint32_t cur_l = 0U;
+            rt_uint32_t cur_w = 0U;
+            rt_uint32_t ds_best_l = 0U;
+            rt_uint32_t ds_best_r = 0U;
+            rt_uint32_t ds_best_w = 0U;
+
+            if (is_qspi0)
+            {
+                GPIO_SetDrivingCtl(PD, SPINAND_QSPI0_PIN_MASK, ds);
+            }
+
+            for (ph = 0U; ph < SPINAND_TRIM_PHASE_COUNT; ph++)
+            {
+                rt_bool_t pass = RT_FALSE;
+                rt_uint32_t id = 0U;
+
+                QSPI_SET_MRXPHASE(qspi_base, ph);
+
+                /* Fast reject: 1-bit JEDEC ID */
+                if ((nu_spinand_jedecid_get(bus->qspi_device, &id) == RT_EOK) && (id == target_id))
+                {
+                    pass = RT_TRUE;
+
+                    /* Strict verify: multi-round 4-bit Quad Read from cache */
+                    if (use_quad_check)
+                    {
+                        rt_uint32_t round;
+                        for (round = 0U; round < SPINAND_TRIM_QUAD_ROUNDS; round++)
+                        {
+                            if ((bus->ops->read_quadoutput(bus, 0U, rx_buf, SPINAND_TRIM_REF_LEN) != RT_EOK) ||
+                                (rt_memcmp(rx_buf, golden_buf, SPINAND_TRIM_REF_LEN) != 0))
+                            {
+                                pass = RT_FALSE;
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                map[ph][ds] = pass ? 1U : 0U;
+                if (pass)
+                {
+                    if (cur_w == 0U)
+                    {
+                        cur_l = ph;
+                    }
+                    cur_w++;
+                    if (cur_w > ds_best_w)
+                    {
+                        ds_best_w = cur_w;
+                        ds_best_l = cur_l;
+                        ds_best_r = ph;
+                    }
+                }
+                else
+                {
+                    cur_w = 0U;
+                }
+            }
+
+            if (ds_best_w > 0U)
+            {
+                rt_uint32_t cur_dist = (ds >= SPINAND_TRIM_IDEAL_DS) ?
+                                       (ds - SPINAND_TRIM_IDEAL_DS) : (SPINAND_TRIM_IDEAL_DS - ds);
+                rt_uint32_t best_dist = (freq_best_ds >= SPINAND_TRIM_IDEAL_DS) ?
+                                        (freq_best_ds - SPINAND_TRIM_IDEAL_DS) : (SPINAND_TRIM_IDEAL_DS - freq_best_ds);
+
+                if ((ds_best_w > freq_best_w) ||
+                    ((ds_best_w == freq_best_w) && (cur_dist < best_dist)))
+                {
+                    freq_best_w = ds_best_w;
+                    freq_best_ds = ds;
+                    freq_best_l = ds_best_l;
+                    freq_best_r = ds_best_r;
+                }
+            }
+        }
+
+        rt_uint32_t sel_ph = (freq_best_w > 0U) ?
+                             spinand_select_center_phase(map, freq_best_l, freq_best_r,
+                                                         freq_best_ds, ds_start, ds_end) : 0U;
+
+        if (verbose)
+        {
+            rt_kprintf("[%s] %u Hz (%s, eye=%u, best DS=%u, MRXPHASE=[%X..%X]):\n",
+                       nu_spi_bus->name, actual_hz,
+                       use_quad_check ? "JEDEC+Quad4x" : "JEDEC",
+                       freq_best_w, freq_best_ds, freq_best_l, freq_best_r);
+            rt_kprintf("  Y-Axis (Rows): MRXPHASE (0..F)  |  X-Axis (Cols): %s\n",
+                       is_qspi0 ? "GPIO Driving Strength PD0..PD5 (0..7)" : "GPIO Driving Strength (fixed)");
+            if (freq_best_w > 0U)
+            {
+                rt_kprintf("  Legend       : O=Pass, X=Fail, *=Selected (DS=%u, MRXPHASE=%X)\n",
+                           freq_best_ds, sel_ph);
+            }
+            else
+            {
+                rt_kprintf("  Legend       : O=Pass, X=Fail\n");
+            }
+            rt_kprintf("     DS: ");
+            for (ds = ds_start; ds < ds_end; ds++)
+            {
+                rt_kprintf("%u ", ds);
+            }
+            rt_kprintf("\n");
+            for (ph = 0U; ph < SPINAND_TRIM_PHASE_COUNT; ph++)
+            {
+                rt_kprintf("  PH %X : ", ph);
+                for (ds = ds_start; ds < ds_end; ds++)
+                {
+                    char mark = map[ph][ds] ? 'O' : 'X';
+                    if ((freq_best_w > 0U) && (ds == freq_best_ds) && (ph == sel_ph) && map[ph][ds])
+                    {
+                        mark = '*';
+                    }
+                    rt_kprintf("%c ", mark);
+                }
+                rt_kprintf("\n");
+            }
+        }
+
+        /* Keep best fallback candidate even if below MIN_EYE */
+        if (!found && (freq_best_w > best_eye_w))
+        {
+            best_hz = actual_hz;
+            best_ds = freq_best_ds;
+            best_eye_l = freq_best_l;
+            best_eye_r = freq_best_r;
+            best_eye_w = freq_best_w;
+            best_phase = sel_ph;
+        }
+
+        if (freq_best_w >= SPINAND_TRIM_MIN_EYE)
+        {
+            best_hz = actual_hz;
+            best_ds = freq_best_ds;
+            best_eye_l = freq_best_l;
+            best_eye_r = freq_best_r;
+            best_eye_w = freq_best_w;
+            best_phase = sel_ph;
+            found = RT_TRUE;
+            break;
+        }
+    }
+
+    /* Exit OTP mode and restore active die at safe clock before locking final high-speed parameters */
+    QSPI_SET_MRXPHASE(qspi_base, 0U);
+    (void)QSPI_SetBusClock(qspi_base, SPINAND_QSPI_SAFE_HZ);
+    if (is_qspi0)
+    {
+        GPIO_SetDrivingCtl(PD, SPINAND_QSPI0_PIN_MASK, SPINAND_TRIM_IDEAL_DS);
+    }
+    if (in_otp)
+    {
+        (void)nu_spinand_param_page_exit(bus->qspi_device, orig_cfg);
+    }
+    if ((bus->info.die_count > 1U) && (bus->ops->die_select != RT_NULL) && (bus->active_die != orig_die))
+    {
+        (void)bus->ops->die_select(bus, orig_die);
+    }
+
+    if (best_eye_w > 0U)
+    {
+        bus->qspi_device->config.parent.max_hz = best_hz;
+        (void)rt_spi_configure(&bus->qspi_device->parent, &bus->qspi_device->config.parent);
+        /* Always reprogram hardware CLKDIV because rt_spi_configure skips QSPI_Open if max_hz is unchanged */
+        (void)QSPI_SetBusClock(qspi_base, best_hz);
+        if (is_qspi0)
+        {
+            GPIO_SetDrivingCtl(PD, SPINAND_QSPI0_PIN_MASK, best_ds);
+        }
+        QSPI_SET_MRXPHASE(qspi_base, best_phase);
+
+        if (found)
+        {
+            LOG_I("[%s] QSPI trim OK: %u Hz, DS=%u, MRXPHASE=%u (eye=[%X..%X], width=%u, %s).",
+                  nu_spi_bus->name, best_hz, best_ds, best_phase,
+                  best_eye_l, best_eye_r, best_eye_w,
+                  use_quad_check ? "JEDEC+Quad" : "JEDEC");
+        }
+        else
+        {
+            LOG_W("[%s] QSPI trim narrow eye: %u Hz, DS=%u, MRXPHASE=%u (eye=[%X..%X], width=%u).",
+                  nu_spi_bus->name, best_hz, best_ds, best_phase,
+                  best_eye_l, best_eye_r, best_eye_w);
+        }
+    }
+    else
+    {
+        /* Restore original settings if no valid window found */
+        bus->qspi_device->config.parent.max_hz = orig_hz;
+        (void)rt_spi_configure(&bus->qspi_device->parent, &bus->qspi_device->config.parent);
+        (void)QSPI_SetBusClock(qspi_base, orig_hz);
+        qspi_base->INTERNAL = orig_internal;
+        if (is_qspi0)
+        {
+            GPIO_SetDrivingCtl(PD, SPINAND_QSPI0_PIN_MASK, orig_ds);
+        }
+        LOG_W("[%s] QSPI trim failed; restored %u Hz.", nu_spi_bus->name, orig_hz);
+        ret = -RT_ERROR;
+    }
+
+    rt_mutex_release(&bus->lock);
+    rt_free_align(golden_buf);
+    rt_free_align(rx_buf);
+    return ret;
+}
+#endif
+
 rt_err_t nu_spinand_mtd_register(nu_spinand_bus_t bus,
                                  const char *qspi_dev_name,
                                  struct rt_mtd_nand_device *partitions,
@@ -495,7 +951,11 @@ rt_err_t nu_spinand_mtd_register(nu_spinand_bus_t bus,
     bus->qspi_device = (struct rt_qspi_device *)qspi_dev;
     bus->qspi_device->config.parent.mode = RT_SPI_MODE_0 | RT_SPI_MSB;
     bus->qspi_device->config.parent.data_width = 8;
+#if defined(SOC_SERIES_MA35D1) || defined(SOC_SERIES_MA35D0) || defined(SOC_SERIES_MA35H0)
+    bus->qspi_device->config.parent.max_hz = SPINAND_QSPI_SAFE_HZ;
+#else
     bus->qspi_device->config.parent.max_hz = SPINAND_QSPI_MAX_HZ;
+#endif
     bus->qspi_device->config.ddr_mode = 0;
     bus->qspi_device->config.qspi_dl_width = 4;
 
@@ -517,6 +977,10 @@ rt_err_t nu_spinand_mtd_register(nu_spinand_bus_t bus,
         rt_mutex_detach(&bus->lock);
         return ret;
     }
+
+#if defined(SOC_SERIES_MA35D1) || defined(SOC_SERIES_MA35D0) || defined(SOC_SERIES_MA35H0)
+    (void)nu_spinand_qspi_trim(bus, 90000000U, RT_FALSE);
+#endif
 
     ret = nu_spinand_bbt_init(bus);
     if (ret != RT_EOK)
@@ -800,6 +1264,22 @@ static int nread(int argc, char **argv)
         spinand_dump_hex(phys_page, spare_buf, dev->oob_free, "Read OOB");
         ret = RT_EOK;
     }
+    else
+    {
+        rt_uint8_t pr = 0U, cfg = 0U, sr = 0U;
+        rt_uint8_t cmd_pr[2]  = { 0x0FU, 0xA0U };
+        rt_uint8_t cmd_cfg[2] = { 0x0FU, 0xB0U };
+        rt_uint8_t cmd_sr[2]  = { 0x0FU, 0xC0U };
+
+        if ((s_default_bus != RT_NULL) && (s_default_bus->qspi_device != RT_NULL))
+        {
+            (void)nu_qspi_send_then_recv(s_default_bus->qspi_device, cmd_pr, 2U, &pr, 1U);
+            (void)nu_qspi_send_then_recv(s_default_bus->qspi_device, cmd_cfg, 2U, &cfg, 1U);
+            (void)nu_qspi_send_then_recv(s_default_bus->qspi_device, cmd_sr, 2U, &sr, 1U);
+        }
+        rt_kprintf("nread failed: phys_page=%u ret=%d (A0=0x%02X B0=0x%02X C0=0x%02X)\n",
+                   phys_page, (int)ret, pr, cfg, sr);
+    }
 
 exit_nread:
     if (data_buf != RT_NULL)
@@ -966,7 +1446,10 @@ static int ncheck_all(int argc, char **argv)
         rt_uint32_t phys_blk = dev->block_start + idx;
         if (spinand_mtd_check_block(dev, phys_blk) != RT_EOK)
         {
-            rt_kprintf("Block-%u (phys %u) is bad\n", idx, phys_blk);
+            if (bad_cnt < 16U)
+            {
+                rt_kprintf("Block-%u (phys %u) is bad\n", idx, phys_blk);
+            }
             bad_cnt++;
         }
     }
@@ -999,98 +1482,63 @@ static int nmarkbad(int argc, char **argv)
 }
 
 #if defined(SOC_SERIES_MA35D1) || defined(SOC_SERIES_MA35D0) || defined(SOC_SERIES_MA35H0)
-#include "drv_spi.h"
-
-static int find_valid_window(const char *dev_name)
+static int qspi0_trim(int argc, char **argv)
 {
     rt_device_t rt_dev;
-    nu_spi_t nu_spi_bus;
-    int i, j, k;
+    rt_uint32_t max_hz = 90000000U;
 
-    rt_dev = rt_device_find(dev_name);
+    if (argc < 2)
+    {
+        rt_kprintf("Usage: %s <spi_dev> [max_mhz]\n", argv[0]);
+        rt_kprintf("  e.g: %s qspi01\n", argv[0]);
+        rt_kprintf("       %s qspi01 60\n", argv[0]);
+        return -1;
+    }
+
+    rt_dev = rt_device_find(argv[1]);
     if ((rt_dev == RT_NULL) || (rt_dev->type != RT_Device_Class_SPIDevice))
     {
-        LOG_E("Usage: nprobe <spi device name>.");
+        LOG_E("SPI slave device '%s' not found.", argv[1]);
         return -1;
     }
 
-    nu_spi_bus = (nu_spi_t)((struct rt_spi_device *)rt_dev)->bus;
-
-    for (k = 0; k < nu_spinand_supported_flash_size(); k++)
+    if ((s_default_bus == RT_NULL) || (s_default_bus->qspi_device != (struct rt_qspi_device *)rt_dev))
     {
-        rt_uint32_t target_id = nu_spinand_info_get(k)->jedec_id;
-        rt_uint32_t id = 0U;
-
-        LOG_I("Probe JEDEC[0x%06X] on %s bus.", target_id, nu_spi_bus->name);
-
-        rt_kprintf("   ");
-        for (i = 0; i < 8; i++)
-        {
-            rt_kprintf("%d ", i);
-        }
-        rt_kprintf("\n");
-
-        for (j = 0; j < 0xC; j++)
-        {
-            rt_kprintf("%X: ", j);
-            for (i = 0; i < 8; i++)
-            {
-                SPI_SET_MRXPHASE(nu_spi_bus->spi_base, j);
-                GPIO_SetDrivingCtl(PD, (BIT0 | BIT1 | BIT2 | BIT3 | BIT4 | BIT5), i);
-
-                id = 0U;
-                (void)nu_spinand_jedecid_get((struct rt_qspi_device *)rt_dev, &id);
-                rt_kprintf((id == target_id) ? "O " : "X ");
-            }
-            rt_kprintf("\n");
-        }
-        rt_kprintf("\n");
-    }
-
-    return 0;
-}
-
-static int nprobe(int argc, char **argv)
-{
-    if (argc != 2)
-    {
-        LOG_E("Usage: %s <spi device name>.", argv[0]);
+        LOG_E("SPI slave device '%s' is not bound to an initialized SPI-NAND bus.", argv[1]);
         return -1;
     }
 
-    return find_valid_window(argv[1]);
-}
-
-static int nprobe_auto(int argc, char **argv)
-{
-    int count = 0;
-
-    RT_UNUSED(argc);
-    RT_UNUSED(argv);
-
-    while (count++ < 100)
+    if (argc >= 3)
     {
-        find_valid_window("qspi01");
+        rt_uint32_t mhz = (rt_uint32_t)atoi(argv[2]);
+        if (mhz > 0U)
+        {
+            max_hz = mhz * 1000000U;
+        }
+        else
+        {
+            rt_kprintf("Usage: %s <spi_dev> [max_mhz]\n", argv[0]);
+            return -1;
+        }
     }
 
-    return 0;
+    return (nu_spinand_qspi_trim(s_default_bus, max_hz, RT_TRUE) == RT_EOK) ? 0 : -1;
 }
 
-MSH_CMD_EXPORT(nprobe_auto, auto nprobe);
-MSH_CMD_EXPORT(nprobe, check valid window);
+MSH_CMD_EXPORT_ALIAS(qspi0_trim, nu_qspi0_trim, e.g: nu_qspi0_trim <spi_dev> [max_mhz]);
 #endif
 
-MSH_CMD_EXPORT(nid, spinand jedec id);
-MSH_CMD_EXPORT(nonfi, dump spinand onfi parameter page);
-MSH_CMD_EXPORT(nlist, list all spinand partitions);
-MSH_CMD_EXPORT(nread, spinand read page);
-MSH_CMD_EXPORT(nwrite, spinand write page);
-MSH_CMD_EXPORT(nmove, spinand copy page);
-MSH_CMD_EXPORT(nerase, spinand erase a block);
-MSH_CMD_EXPORT(nerase_force, spinand force erase a block);
-MSH_CMD_EXPORT(nerase_all, spinand erase all blocks in partition);
-MSH_CMD_EXPORT(ncheck_all, spinand check bad blocks in partition);
-MSH_CMD_EXPORT(nmarkbad, spinand mark a block as bad);
+MSH_CMD_EXPORT_ALIAS(nid, nu_spinand_id, spinand jedec id);
+MSH_CMD_EXPORT_ALIAS(nonfi, nu_spinand_onfi, dump spinand onfi parameter page);
+MSH_CMD_EXPORT_ALIAS(nlist, nu_spinand_list, list all spinand partitions);
+MSH_CMD_EXPORT_ALIAS(nread, nu_spinand_read, spinand read page);
+MSH_CMD_EXPORT_ALIAS(nwrite, nu_spinand_write, spinand write page);
+MSH_CMD_EXPORT_ALIAS(nmove, nu_spinand_move, spinand copy page);
+MSH_CMD_EXPORT_ALIAS(nerase, nu_spinand_erase, spinand erase a block);
+MSH_CMD_EXPORT_ALIAS(nerase_force, nu_spinand_erase_force, spinand force erase a block);
+MSH_CMD_EXPORT_ALIAS(nerase_all, nu_spinand_erase_all, spinand erase all blocks in partition);
+MSH_CMD_EXPORT_ALIAS(ncheck_all, nu_spinand_check_all, spinand check bad blocks in partition);
+MSH_CMD_EXPORT_ALIAS(nmarkbad, nu_spinand_markbad, spinand mark a block as bad);
 #endif /* FINSH_USING_MSH */
 
 #endif /* defined(NU_PKG_USING_SPINAND) && defined(RT_USING_MTD_NAND) */

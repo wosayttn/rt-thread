@@ -898,6 +898,57 @@ rt_err_t nu_spinand_onfi_read(struct rt_qspi_device *qspi, struct nu_spinand_onf
     return ret;
 }
 
+rt_err_t nu_spinand_param_page_enter(struct rt_qspi_device *qspi, rt_uint8_t *orig_cfg)
+{
+    rt_uint8_t cfg = 0U;
+    rt_uint8_t read_page_cmd[4] = { SPINAND_CMD_PAGE_READ, 0x00U, 0x00U, 0x01U };
+    rt_err_t ret;
+
+    if ((qspi == RT_NULL) || (orig_cfg == RT_NULL))
+    {
+        return -RT_EINVAL;
+    }
+
+    ret = spinand_get_feature(qspi, SPINAND_REG_CONFIG, &cfg);
+    if (ret != RT_EOK)
+    {
+        return ret;
+    }
+    *orig_cfg = cfg;
+
+    ret = spinand_set_feature(qspi, SPINAND_REG_CONFIG, (rt_uint8_t)(cfg | SPINAND_CFG_OTP_EN | SPINAND_CFG_BUF_EN));
+    if (ret != RT_EOK)
+    {
+        return ret;
+    }
+
+    ret = nu_qspi_send(qspi, read_page_cmd, sizeof(read_page_cmd));
+    if (ret != RT_EOK)
+    {
+        (void)spinand_set_feature(qspi, SPINAND_REG_CONFIG, cfg);
+        return ret;
+    }
+
+    ret = spinand_wait_ready(qspi, RT_NULL);
+    if (ret != RT_EOK)
+    {
+        (void)spinand_set_feature(qspi, SPINAND_REG_CONFIG, cfg);
+        return ret;
+    }
+
+    return RT_EOK;
+}
+
+rt_err_t nu_spinand_param_page_exit(struct rt_qspi_device *qspi, rt_uint8_t orig_cfg)
+{
+    if (qspi == RT_NULL)
+    {
+        return -RT_EINVAL;
+    }
+
+    return spinand_set_feature(qspi, SPINAND_REG_CONFIG, orig_cfg);
+}
+
 static void spinand_fill_info_from_onfi(nu_spinand_bus_t bus,
                                         rt_uint32_t jedec_id,
                                         const struct nu_spinand_onfi_params *onfi)
@@ -1040,7 +1091,11 @@ rt_err_t nu_spinand_bbt_init(nu_spinand_bus_t bus)
         return -RT_EINVAL;
     }
 
-    nu_spinand_bbt_deinit(bus);
+    if (bus->bbt_cache != RT_NULL)
+    {
+        rt_free(bus->bbt_cache);
+        bus->bbt_cache = RT_NULL;
+    }
 
     cache_bytes = (rt_size_t)((bus->total_blocks + 3U) >> 2);
     bus->bbt_cache = (rt_uint8_t *)rt_calloc(1U, cache_bytes);

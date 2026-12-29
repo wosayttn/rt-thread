@@ -128,6 +128,8 @@ void nu_spinand_oob_unpack(const struct nu_spinand_info *info,
                            rt_uint32_t user_len);
 rt_err_t nu_spinand_jedecid_get(struct rt_qspi_device *qspi, rt_uint32_t *jedec_id);
 rt_err_t nu_spinand_onfi_read(struct rt_qspi_device *qspi, struct nu_spinand_onfi_params *params);
+rt_err_t nu_spinand_param_page_enter(struct rt_qspi_device *qspi, rt_uint8_t *orig_cfg);
+rt_err_t nu_spinand_param_page_exit(struct rt_qspi_device *qspi, rt_uint8_t orig_cfg);
 rt_err_t nu_spinand_chip_init(nu_spinand_bus_t bus);
 rt_err_t nu_spinand_chip_read_page(nu_spinand_bus_t bus,
                                    rt_uint32_t page,

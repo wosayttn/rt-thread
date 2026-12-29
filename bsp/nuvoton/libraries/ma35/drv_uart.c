@@ -25,6 +25,7 @@
 #include "drv_log.h"
 
 #define NU_UART_DMA_ADDR(x)     ((uint32_t)VA2PA(x))
+#define NU_UART_DMA_RX_BUFSZ    (2048U)
 
 /* Private define ---------------------------------------------------------------*/
 enum
@@ -113,7 +114,9 @@ struct nu_uart
     nu_pdma_desc_t pdma_rx_desc;
 
     struct nu_rxbuf_ctx dmabuf;
+    uint32_t dmabuf_cap;
     struct nu_rxbuf_ctx userbuf;
+    struct rt_spinlock rx_lock;
 #endif
 
 };
@@ -129,7 +132,7 @@ static int nu_uart_receive(struct rt_serial_device *serial);
     static rt_ssize_t nu_uart_dma_transmit(struct rt_serial_device *serial, rt_uint8_t *buf, rt_size_t size, int direction);
     static void nu_pdma_uart_rx_cb(void *pvOwner, uint32_t u32Events);
     static void nu_pdma_uart_tx_cb(void *pvOwner, uint32_t u32Events);
-    static uint32_t nu_uart_flush(nu_uart_t psNuUart, uint32_t pdma_new_rxsize);
+    static uint32_t nu_pdma_uart_rx_sync(nu_uart_t psNuUart, uint32_t u32Events, rt_bool_t drain_fifo);
 #endif
 
 /* Static Variables ----------------------------------------------------------*/
@@ -554,7 +557,7 @@ static void nu_uart_isr(int vector, void *param)
 
     if (u32IntSts & UART_INTSTS_PTOIF_Msk)
     {
-        nu_uart_flush(psNuUart, 0);
+        nu_pdma_uart_rx_sync(psNuUart, 0U, RT_TRUE);
         return;
     }
 #endif
@@ -736,81 +739,113 @@ static uint32_t nu_uart_flush_sync(
     return count;
 }
 
-static uint32_t nu_uart_flush(nu_uart_t psNuUart, uint32_t pdma_new_rxsize)
+static uint32_t nu_pdma_uart_rx_sync(nu_uart_t psNuUart, uint32_t u32Events, rt_bool_t drain_fifo)
 {
-    uint32_t recv_len;
+    uint32_t pdma_new_rxsize = 0U;
+    uint32_t fifo_rxsize = 0U;
+    uint32_t total_recv = 0U;
     UART_T *base = psNuUart->base;
     uint8_t tempbuf[64];
+    rt_base_t level;
 
-    /* Disable Receive Line interrupt first. */
-    UART_DISABLE_INT(base, UART_INTEN_RXPDMAEN_Msk);
+    level = rt_spin_lock_irqsave(&psNuUart->rx_lock);
 
-    /* Pick up RX bytes in PDMA RX BUFFER. */
-    if (pdma_new_rxsize > 0)
+    if ((psNuUart->dmabuf.bufsize == 0U) || (psNuUart->userbuf.pvRxBuf == RT_NULL) || (psNuUart->userbuf.bufsize == 0U))
     {
-        nu_pdma_desc_t psDesc = nu_pdma_get_channel_desc(psNuUart->pdma_chanid_rx);
-#if !defined(USE_MA35_RTP)
-        uint8_t *pu8DmaBuf_noncache = (uint8_t *)PA2VA(psDesc->DA);
+        rt_spin_unlock_irqrestore(&psNuUart->rx_lock, level);
+        return 0U;
+    }
+
+    if (drain_fifo)
+    {
+        /* Pause RX PDMA requests and barrier before sampling PDMA progress & draining idle RX FIFO tail. */
+        UART_DISABLE_INT(base, UART_INTEN_RXPDMAEN_Msk);
+        (void)base->INTEN;
+#if defined(__aarch64__)
+        __asm__ volatile("dsb sy" ::: "memory");
 #else
-        uint8_t *pu8DmaBuf_noncache = (uint8_t *)(psDesc->DA);
+        __DSB();
 #endif
-
-        /* Update wrote offset of user buffer. */
-        psNuUart->userbuf.wrote_offset += nu_uart_flush_sync(psNuUart->userbuf.pvRxBuf,
-                                          (uint8_t *)psNuUart->userbuf.pvRxBuf + psNuUart->userbuf.wrote_offset,
-                                          pu8DmaBuf_noncache,
-                                          pu8DmaBuf_noncache + psNuUart->dmabuf.wrote_offset,
-                                          psNuUart->userbuf.bufsize,
-                                          pdma_new_rxsize);
-        psNuUart->userbuf.wrote_offset %= psNuUart->userbuf.bufsize;
     }
 
-    /* Pick up RX bytes in UART FIFO. */
-    recv_len = 0;
-    while (!UART_GET_RX_EMPTY(base))
+    /* 1. Pick up all RX bytes already transferred into PDMA RX ring buffer. */
     {
-        tempbuf[recv_len] = UART_READ(base);
-        recv_len++;
-        RT_ASSERT(recv_len < sizeof(tempbuf));
+        int xfer = nu_pdma_transferred_byte_get(psNuUart->pdma_chanid_rx, (int32_t)psNuUart->dmabuf.bufsize);
+        if (xfer >= 0)
+        {
+            uint32_t dma_put_index = (uint32_t)xfer;
+
+            if ((u32Events & NU_PDMA_EVENT_TRANSFER_DONE) && (dma_put_index == 0U))
+            {
+                dma_put_index = psNuUart->dmabuf.bufsize;
+            }
+
+            if (dma_put_index > psNuUart->dmabuf.wrote_offset)
+            {
+                pdma_new_rxsize = dma_put_index - psNuUart->dmabuf.wrote_offset;
+            }
+            else if ((dma_put_index < psNuUart->dmabuf.wrote_offset) ||
+                     (u32Events & NU_PDMA_EVENT_TRANSFER_DONE))
+            {
+                pdma_new_rxsize = psNuUart->dmabuf.bufsize - psNuUart->dmabuf.wrote_offset + dma_put_index;
+            }
+
+            if (pdma_new_rxsize > 0U)
+            {
+                nu_pdma_desc_t psDesc = nu_pdma_get_channel_desc(psNuUart->pdma_chanid_rx);
+#if !defined(USE_MA35_RTP)
+                uint8_t *pu8DmaBuf_noncache = (uint8_t *)PA2VA(psDesc->DA);
+#else
+                uint8_t *pu8DmaBuf_noncache = (uint8_t *)(psDesc->DA);
+#endif
+                psNuUart->userbuf.wrote_offset += nu_uart_flush_sync(
+                    psNuUart->userbuf.pvRxBuf,
+                    (uint8_t *)psNuUart->userbuf.pvRxBuf + psNuUart->userbuf.wrote_offset,
+                    pu8DmaBuf_noncache,
+                    pu8DmaBuf_noncache + psNuUart->dmabuf.wrote_offset,
+                    psNuUart->userbuf.bufsize,
+                    pdma_new_rxsize);
+                psNuUart->userbuf.wrote_offset %= psNuUart->userbuf.bufsize;
+                psNuUart->dmabuf.wrote_offset = dma_put_index % psNuUart->dmabuf.bufsize;
+            }
+        }
     }
-    if (recv_len > 0)
+
+    /* 2. Only on UART RX idle timeout (PTOIF), drain residual <8B tail from UART RX FIFO. */
+    if (drain_fifo)
     {
-        /* Update wrote offset of user buffer. */
-        psNuUart->userbuf.wrote_offset += nu_uart_flush_sync((uint8_t *)psNuUart->userbuf.pvRxBuf,
-                                          (uint8_t *)psNuUart->userbuf.pvRxBuf + psNuUart->userbuf.wrote_offset,
-                                          tempbuf,
-                                          tempbuf,
-                                          psNuUart->userbuf.bufsize,
-                                          recv_len);
-        psNuUart->userbuf.wrote_offset %= psNuUart->userbuf.bufsize;
+        while (!UART_GET_RX_EMPTY(base) && (fifo_rxsize < sizeof(tempbuf)))
+        {
+            tempbuf[fifo_rxsize++] = UART_READ(base);
+        }
+        if (fifo_rxsize > 0U)
+        {
+            psNuUart->userbuf.wrote_offset += nu_uart_flush_sync(
+                (uint8_t *)psNuUart->userbuf.pvRxBuf,
+                (uint8_t *)psNuUart->userbuf.pvRxBuf + psNuUart->userbuf.wrote_offset,
+                tempbuf,
+                tempbuf,
+                psNuUart->userbuf.bufsize,
+                fifo_rxsize);
+            psNuUart->userbuf.wrote_offset %= psNuUart->userbuf.bufsize;
+        }
+        UART_ENABLE_INT(base, UART_INTEN_RXPDMAEN_Msk);
     }
 
-    /* Report received bytes = UART_FIFO_RXSIZE + PDMA_NEW_RXSIZE */
-    recv_len += pdma_new_rxsize;
-    if (recv_len > 0)
+    total_recv = pdma_new_rxsize + fifo_rxsize;
+
+    rt_spin_unlock_irqrestore(&psNuUart->rx_lock, level);
+
+    if (total_recv > 0U)
     {
-        LOG_D("%d(Received) = %d(PDMA) + %d(FIFO)",
-              recv_len - pdma_new_rxsize,
-              pdma_new_rxsize,
-              recv_len);
-
-        LOG_D("User: [%p] bufsize=%d, wrote_offset=%d",
-              psNuUart->userbuf.pvRxBuf,
-              psNuUart->userbuf.bufsize,
-              psNuUart->userbuf.wrote_offset);
-
-        LOG_D("DMA: [%p] bufsize=%d, put=%d",
-              psNuUart->dmabuf.pvRxBuf,
-              psNuUart->dmabuf.bufsize,
-              psNuUart->dmabuf.wrote_offset);
-
-        rt_hw_serial_isr(&psNuUart->dev, RT_SERIAL_EVENT_RX_DMADONE | (recv_len << 8));
+        LOG_D("%u(Received) = %u(PDMA) + %u(FIFO)",
+              (unsigned int)total_recv,
+              (unsigned int)pdma_new_rxsize,
+              (unsigned int)fifo_rxsize);
+        rt_hw_serial_isr(&psNuUart->dev, RT_SERIAL_EVENT_RX_DMADONE | (total_recv << 8));
     }
 
-    /* Enable Receive Line interrupt first. */
-    UART_ENABLE_INT(base, UART_INTEN_RXPDMAEN_Msk);
-
-    return recv_len;
+    return total_recv;
 }
 
 static void nu_pdma_uart_rxbuf_free(nu_uart_t psNuUart)
@@ -819,18 +854,23 @@ static void nu_pdma_uart_rxbuf_free(nu_uart_t psNuUart)
     psNuUart->userbuf.bufsize = 0;
     psNuUart->userbuf.wrote_offset = 0;
 
-    if (psNuUart->dmabuf.pvRxBuf)
-        rt_free_align(psNuUart->dmabuf.pvRxBuf);
-
-    psNuUart->dmabuf.pvRxBuf = RT_NULL;
+    /* Keep pre-allocated dmabuf.pvRxBuf alive to avoid heap alloc/free in spinlock context */
     psNuUart->dmabuf.bufsize = 0;
     psNuUart->dmabuf.wrote_offset = 0;
 }
 
-static rt_err_t nu_pdma_uart_rx_config(nu_uart_t psNuUart, uint8_t *pu8Buf, int32_t i32TriggerLen)
+static rt_err_t nu_pdma_uart_rx_config(nu_uart_t psNuUart, uint8_t *pu8Buf, int32_t i32TriggerLen, rt_bool_t allow_alloc)
 {
     rt_err_t result = RT_EOK;
     struct nu_pdma_chn_cb sChnCB;
+    uint32_t u32TriggerLen;
+
+    if ((pu8Buf == RT_NULL) || (i32TriggerLen <= 0))
+    {
+        return -RT_EINVAL;
+    }
+
+    u32TriggerLen = (uint32_t)i32TriggerLen;
 
     /* Get base address of uart register */
     UART_T *base = psNuUart->base;
@@ -848,20 +888,42 @@ static rt_err_t nu_pdma_uart_rx_config(nu_uart_t psNuUart, uint8_t *pu8Buf, int3
         goto exit_nu_pdma_uart_rx_config;
     }
 
+    if ((psNuUart->dmabuf.pvRxBuf == RT_NULL) || (u32TriggerLen > psNuUart->dmabuf_cap))
+    {
+        if (allow_alloc)
+        {
+            uint32_t new_cap = RT_ALIGN(u32TriggerLen, 64U);
+            void *new_buf = rt_malloc_align(new_cap, 64);
+            if (new_buf == RT_NULL)
+            {
+                LOG_E("Failed to allocate dma memory %u.", (unsigned int)new_cap);
+                result = -RT_ENOMEM;
+                goto exit_nu_pdma_uart_rx_config;
+            }
+            if (psNuUart->dmabuf.pvRxBuf != RT_NULL)
+            {
+                rt_free_align(psNuUart->dmabuf.pvRxBuf);
+            }
+            psNuUart->dmabuf.pvRxBuf = new_buf;
+            psNuUart->dmabuf_cap = new_cap;
+        }
+        else
+        {
+            if (psNuUart->dmabuf.pvRxBuf == RT_NULL)
+            {
+                result = -RT_ENOMEM;
+                goto exit_nu_pdma_uart_rx_config;
+            }
+            u32TriggerLen = psNuUart->dmabuf_cap;
+        }
+    }
+
     /* Store user buffer context */
     psNuUart->userbuf.pvRxBuf = pu8Buf;
-    psNuUart->userbuf.bufsize = i32TriggerLen;
+    psNuUart->userbuf.bufsize = u32TriggerLen;
     psNuUart->userbuf.wrote_offset = 0;
 
-    psNuUart->dmabuf.pvRxBuf = rt_malloc_align(i32TriggerLen, 64);
-    psNuUart->dmabuf.bufsize = 0;
-    if (psNuUart->dmabuf.pvRxBuf == RT_NULL)
-    {
-        LOG_E("Failed to allocate dma memory %d.", i32TriggerLen);
-        result = -RT_ENOMEM;
-        goto exit_nu_pdma_uart_rx_config;
-    }
-    psNuUart->dmabuf.bufsize = i32TriggerLen;
+    psNuUart->dmabuf.bufsize = u32TriggerLen;
     psNuUart->dmabuf.wrote_offset = 0;
 
     /* Disable Receive Line interrupt & Start DMA RX transfer. */
@@ -881,8 +943,8 @@ static rt_err_t nu_pdma_uart_rx_config(nu_uart_t psNuUart, uint8_t *pu8Buf, int3
         goto exit_nu_pdma_uart_rx_config;
     }
 
-    /* Assign head descriptor & go */
-    result = nu_pdma_sg_transfer(psNuUart->pdma_chanid_rx, psNuUart->pdma_rx_desc, 100);
+    /* Assign head descriptor & go (500 us idle timeout avoids SysTick preemption mid-burst). */
+    result = nu_pdma_sg_transfer(psNuUart->pdma_chanid_rx, psNuUart->pdma_rx_desc, 500);
     if (result != RT_EOK)
     {
         goto exit_nu_pdma_uart_rx_config;
@@ -890,7 +952,7 @@ static rt_err_t nu_pdma_uart_rx_config(nu_uart_t psNuUart, uint8_t *pu8Buf, int3
 
     UART_SetTimeoutCnt(base, 255);
 
-    /* Enable Receive Line interrupt & Start DMA RX transfer. */
+    /* Enable Receive Line Status, RX PDMA, and RX idle timeout (PTOIF) for <8B FIFO tail drain. */
     UART_ENABLE_INT(base, UART_INTEN_RLSIEN_Msk | UART_INTEN_RXPDMAEN_Msk | UART_INTEN_RXTOIEN_Msk);
 
 exit_nu_pdma_uart_rx_config:
@@ -903,43 +965,11 @@ static void nu_pdma_uart_rx_cb(void *pvOwner, uint32_t u32Events)
     nu_uart_t psNuUart = (nu_uart_t)pvOwner;
     RT_ASSERT(psNuUart);
 
-    if (psNuUart->dmabuf.bufsize == 0)
-    {
-        return;
-    }
-
     if (u32Events & (NU_PDMA_EVENT_TRANSFER_DONE | NU_PDMA_EVENT_TIMEOUT))
     {
-        uint32_t dma_put_index = 0;
-        uint32_t recv_len = 0;
-        int xfer = nu_pdma_transferred_byte_get(psNuUart->pdma_chanid_rx, (int32_t)psNuUart->dmabuf.bufsize);
-
-        if (xfer < 0)
-        {
-            return;
-        }
-        dma_put_index = (uint32_t)xfer;
-
-        if ((u32Events & NU_PDMA_EVENT_TRANSFER_DONE) && (dma_put_index == 0U))
-        {
-            dma_put_index = psNuUart->dmabuf.bufsize;
-        }
-
-        if (dma_put_index > psNuUart->dmabuf.wrote_offset)
-        {
-            recv_len = dma_put_index - psNuUart->dmabuf.wrote_offset;
-        }
-        else if ((dma_put_index < psNuUart->dmabuf.wrote_offset) ||
-                 (u32Events & NU_PDMA_EVENT_TRANSFER_DONE))
-        {
-            recv_len = psNuUart->dmabuf.bufsize - psNuUart->dmabuf.wrote_offset + dma_put_index;
-        }
-
-        if (recv_len > 0U)
-        {
-            nu_uart_flush(psNuUart, recv_len);
-            psNuUart->dmabuf.wrote_offset = dma_put_index % psNuUart->dmabuf.bufsize;
-        }
+        /* Only drain <8B UART RX FIFO tail on idle timeout; TRANSFER_DONE keeps RXPDMA running. */
+        rt_bool_t drain_fifo = (u32Events & NU_PDMA_EVENT_TIMEOUT) ? RT_TRUE : RT_FALSE;
+        nu_pdma_uart_rx_sync(psNuUart, u32Events, drain_fifo);
     }
 }
 
@@ -1017,8 +1047,8 @@ static rt_ssize_t nu_uart_dma_transmit(struct rt_serial_device *serial, rt_uint8
     {
         UART_DISABLE_INT(base, UART_INTEN_RLSIEN_Msk | UART_INTEN_RXPDMAEN_Msk | UART_INTEN_TOCNTEN_Msk);
 
-        // If config.bufsz = 0, serial will trigger once.
-        result = nu_pdma_uart_rx_config(psNuUart, buf, (int32_t)size);
+        // If config.bufsz = 0, serial will trigger once (called under spinlock, no heap alloc allowed).
+        result = nu_pdma_uart_rx_config(psNuUart, buf, (int32_t)size, RT_FALSE);
     }
     else
     {
@@ -1055,6 +1085,12 @@ static int nu_hw_uart_dma_allocate(nu_uart_t psNuUart)
             psNuUart->dma_flag |= RT_DEVICE_FLAG_DMA_RX;
             ret = nu_pdma_sgtbls_allocate(&psNuUart->pdma_rx_desc, 1);
             RT_ASSERT(ret == RT_EOK);
+
+            psNuUart->dmabuf.pvRxBuf = rt_malloc_align(NU_UART_DMA_RX_BUFSZ, 64);
+            RT_ASSERT(psNuUart->dmabuf.pvRxBuf != RT_NULL);
+            psNuUart->dmabuf_cap = NU_UART_DMA_RX_BUFSZ;
+            psNuUart->dmabuf.bufsize = 0;
+            psNuUart->dmabuf.wrote_offset = 0;
         }
     }
 
@@ -1139,7 +1175,7 @@ static rt_err_t nu_uart_control(struct rt_serial_device *serial, int cmd, void *
         if (ctrl_arg == RT_DEVICE_FLAG_DMA_RX) /* Configure and trigger DMA-RX */
         {
             struct rt_serial_rx_fifo *rx_fifo = (struct rt_serial_rx_fifo *)serial->serial_rx;
-            result = nu_pdma_uart_rx_config(psNuUart, &rx_fifo->buffer[0], serial->config.bufsz);  // Config & trigger
+            result = nu_pdma_uart_rx_config(psNuUart, &rx_fifo->buffer[0], serial->config.bufsz, RT_TRUE);  // Config & trigger
         }
         else if (ctrl_arg == RT_DEVICE_FLAG_DMA_TX) /* Configure DMA-TX */
         {
@@ -1255,6 +1291,7 @@ rt_err_t rt_hw_uart_init(void)
         nu_uart_arr[i].dev.config = nu_uart_default_config;
 
 #if defined(RT_SERIAL_USING_DMA)
+        rt_spin_lock_init(&nu_uart_arr[i].rx_lock);
         nu_uart_arr[i].dma_flag = 0;
         nu_hw_uart_dma_allocate(&nu_uart_arr[i]);
         flag |= nu_uart_arr[i].dma_flag;

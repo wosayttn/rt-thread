@@ -153,7 +153,7 @@ static int buzzer_test(void)
     play_ring_tone();
     return RT_EOK;
 }
-MSH_CMD_EXPORT(buzzer_test, Buzzer - Play ring tone);
+MSH_CMD_EXPORT_ALIAS(buzzer_test, nu_buzzer_test, Buzzer - Play ring tone);
 #endif
 #endif /* BOARD_USING_BUZZER */
 
@@ -302,7 +302,7 @@ static int test_rs485(int argc, char **argv)
 
     return RT_EOK;
 }
-MSH_CMD_EXPORT(test_rs485, test rs485 communication);
+MSH_CMD_EXPORT_ALIAS(test_rs485, nu_test_rs485, test rs485 communication);
 
 #endif /* defined(BOARD_USING_RS485) && defined(BSP_USING_UART) && defined(FINSH_USING_MSH) */
 

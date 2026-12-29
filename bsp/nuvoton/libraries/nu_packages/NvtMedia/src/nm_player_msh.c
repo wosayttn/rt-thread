@@ -106,7 +106,7 @@ static int nvtmedia_playfile(int argc, char **argv)
 
     return 0;
 }
-MSH_CMD_EXPORT(nvtmedia_playfile, play specified .mp4 or .avi file);
+MSH_CMD_EXPORT_ALIAS(nvtmedia_playfile, nu_nvtmedia_playfile, play specified .mp4 or .avi file);
 
 static int nvtmedia_pause(int argc, char **argv)
 {
@@ -120,7 +120,7 @@ static int nvtmedia_pause(int argc, char **argv)
 
     return nm_player_pause();
 }
-MSH_CMD_EXPORT(nvtmedia_pause, pause media playback);
+MSH_CMD_EXPORT_ALIAS(nvtmedia_pause, nu_nvtmedia_pause, pause media playback);
 
 static int nvtmedia_play(int argc, char **argv)
 {
@@ -134,7 +134,7 @@ static int nvtmedia_play(int argc, char **argv)
 
     return nm_player_play();
 }
-MSH_CMD_EXPORT(nvtmedia_play, start or resume media playback);
+MSH_CMD_EXPORT_ALIAS(nvtmedia_play, nu_nvtmedia_play, start or resume media playback);
 
 static int nvtmedia_seek(int argc, char **argv)
 {
@@ -162,7 +162,7 @@ static int nvtmedia_seek(int argc, char **argv)
 
     return 0;
 }
-MSH_CMD_EXPORT(nvtmedia_seek, seek playback position in ms);
+MSH_CMD_EXPORT_ALIAS(nvtmedia_seek, nu_nvtmedia_seek, seek playback position in ms);
 
 static int nvtmedia_status(int argc, char **argv)
 {
@@ -198,7 +198,7 @@ static int nvtmedia_status(int argc, char **argv)
                (unsigned int)stats.audio_frames_flushed);
     return 0;
 }
-MSH_CMD_EXPORT(nvtmedia_status, show current player status);
+MSH_CMD_EXPORT_ALIAS(nvtmedia_status, nu_nvtmedia_status, show current player status);
 
 static int nvtmedia_stop(int argc, char **argv)
 {
@@ -212,7 +212,7 @@ static int nvtmedia_stop(int argc, char **argv)
 
     return nm_player_stop();
 }
-MSH_CMD_EXPORT(nvtmedia_stop, stop media playback);
+MSH_CMD_EXPORT_ALIAS(nvtmedia_stop, nu_nvtmedia_stop, stop media playback);
 
 static int nvtmedia_volume(int argc, char **argv)
 {
@@ -238,7 +238,7 @@ static int nvtmedia_volume(int argc, char **argv)
 
     return 0;
 }
-MSH_CMD_EXPORT(nvtmedia_volume, set audio volume 0..99);
+MSH_CMD_EXPORT_ALIAS(nvtmedia_volume, nu_nvtmedia_volume, set audio volume 0..99);
 
 static int nvtmedia_auto_play(int argc, char **argv)
 {
@@ -258,7 +258,7 @@ static int nvtmedia_auto_play(int argc, char **argv)
 
     return 0;
 }
-MSH_CMD_EXPORT(nvtmedia_auto_play, loop all media files in directory);
+MSH_CMD_EXPORT_ALIAS(nvtmedia_auto_play, nu_nvtmedia_auto_play, loop all media files in directory);
 
 static int nvtmedia_auto_stop(int argc, char **argv)
 {
@@ -272,7 +272,7 @@ static int nvtmedia_auto_stop(int argc, char **argv)
 
     return nm_player_auto_stop();
 }
-MSH_CMD_EXPORT(nvtmedia_auto_stop, stop directory auto-play worker);
+MSH_CMD_EXPORT_ALIAS(nvtmedia_auto_stop, nu_nvtmedia_auto_stop, stop directory auto-play worker);
 
 /* -------------------------------------------------------------------------- */
 /* Automated MP4 (H.264 + AAC-LC) Verification Command (`mp4_demo`)           */
@@ -508,6 +508,6 @@ static int mp4_demo(int argc, char **argv)
                path, (unsigned int)errors, (unsigned int)pool_leaked);
     return -1;
 }
-MSH_CMD_EXPORT(mp4_demo, automated MP4 H.264+AAC verification: mp4_demo [loops] [path]);
+MSH_CMD_EXPORT_ALIAS(mp4_demo, nu_mp4_demo, automated MP4 H.264+AAC verification: nu_mp4_demo [loops] [path]);
 
 #endif /* defined(NU_PKG_USING_NVTMEDIA) && defined(NU_PKG_USING_NVTMEDIA_PLAYER) */

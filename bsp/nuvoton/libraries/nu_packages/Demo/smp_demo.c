@@ -114,7 +114,7 @@ void go_happy_counter(void)
     (void)rt_thread_control(tid, RT_THREAD_CTRL_BIND_CPU, (void *)(uintptr_t)1);
     (void)rt_thread_startup(tid);
 }
-MSH_CMD_EXPORT(go_happy_counter, go happy counter);
+MSH_CMD_EXPORT_ALIAS(go_happy_counter, nu_go_happy_counter, go happy counter);
 
 void stop_happy_counter(void)
 {
@@ -137,7 +137,7 @@ void stop_happy_counter(void)
 
     rt_kprintf("happy_counter stopped\n");
 }
-MSH_CMD_EXPORT(stop_happy_counter, stop happy counter);
+MSH_CMD_EXPORT_ALIAS(stop_happy_counter, nu_stop_happy_counter, stop happy counter);
 
 void happy_memcpy(void *pdata)
 {
@@ -211,7 +211,7 @@ void go_happy_memcpy_0_1(void)
         (void)rt_thread_startup(tid1);
     }
 }
-MSH_CMD_EXPORT(go_happy_memcpy_0_1, go happy memcpy on dual-core);
+MSH_CMD_EXPORT_ALIAS(go_happy_memcpy_0_1, nu_go_happy_memcpy_0_1, go happy memcpy on dual-core);
 
 void go_happy_memcpy_0(void)
 {
@@ -223,7 +223,7 @@ void go_happy_memcpy_0(void)
         (void)rt_thread_startup(tid0);
     }
 }
-MSH_CMD_EXPORT(go_happy_memcpy_0, go happy memcpy on core0);
+MSH_CMD_EXPORT_ALIAS(go_happy_memcpy_0, nu_go_happy_memcpy_0, go happy memcpy on core0);
 
 void go_happy_memcpy_1(void)
 {
@@ -235,7 +235,7 @@ void go_happy_memcpy_1(void)
         (void)rt_thread_startup(tid1);
     }
 }
-MSH_CMD_EXPORT(go_happy_memcpy_1, go happy memcpy on core1);
+MSH_CMD_EXPORT_ALIAS(go_happy_memcpy_1, nu_go_happy_memcpy_1, go happy memcpy on core1);
 
 static void happy_mutex(void *parameter)
 {
@@ -355,6 +355,6 @@ static int go_happy_mutex(void)
 
     return 0;
 }
-MSH_CMD_EXPORT(go_happy_mutex, demo mutex);
+MSH_CMD_EXPORT_ALIAS(go_happy_mutex, nu_go_happy_mutex, demo mutex);
 
 #endif /* defined(RT_USING_SMP) */

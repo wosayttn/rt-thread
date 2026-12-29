@@ -438,7 +438,7 @@ static void cherryusb_init(void)
 {
     nu_cherryusb_start_stacks();
 }
-MSH_CMD_EXPORT(cherryusb_init, start cherryusb stack);
+MSH_CMD_EXPORT_ALIAS(cherryusb_init, nu_cherryusb_init, start cherryusb stack);
 
 static void cherryusb_test(void)
 {
@@ -459,7 +459,7 @@ static void cherryusb_test(void)
 
     if (!usb_device_is_configured(0))
     {
-        LOG_W("HS USB device not configured yet. Please check cable connection or run 'cherryusb_init'.");
+        LOG_W("HS USB device not configured yet. Please check cable connection or run 'nu_cherryusb_init'.");
     }
     else
     {
@@ -468,7 +468,7 @@ static void cherryusb_test(void)
     }
 #endif
 }
-MSH_CMD_EXPORT(cherryusb_test, test cherryusb device stack);
+MSH_CMD_EXPORT_ALIAS(cherryusb_test, nu_cherryusb_test, test cherryusb device stack);
 #endif /* RT_USING_FINSH */
 
 #endif /* defined(RT_USING_CHERRYUSB) */

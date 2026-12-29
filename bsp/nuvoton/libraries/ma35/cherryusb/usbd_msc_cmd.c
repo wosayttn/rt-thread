@@ -1442,7 +1442,7 @@ static rt_err_t msc_start_session(const char *target_arg, rt_bool_t readonly)
 
         if (prepared_cnt == 0U)
         {
-            LOG_E("No valid storage block devices found for 'usbd_msc all'.");
+            LOG_E("No valid storage block devices found for 'nu_usbd_msc all'.");
             if (was_msc_active)
             {
                 (void)nu_cherryusb_usbd_restore_default();
@@ -1728,11 +1728,11 @@ static void msc_print_status(void)
 static void msc_print_usage(void)
 {
     rt_kprintf("Usage:\n");
-    rt_kprintf("  usbd_msc start <nfi|spinand|emmc|sd|all|<blk_dev>> [ro]\n");
-    rt_kprintf("  usbd_msc <nfi|spinand|emmc|sd|all> [ro]\n");
-    rt_kprintf("  usbd_msc stop\n");
-    rt_kprintf("  usbd_msc sync\n");
-    rt_kprintf("  usbd_msc status\n");
+    rt_kprintf("  nu_usbd_msc start <nfi|spinand|emmc|sd|all|<blk_dev>> [ro]\n");
+    rt_kprintf("  nu_usbd_msc <nfi|spinand|emmc|sd|all> [ro]\n");
+    rt_kprintf("  nu_usbd_msc stop\n");
+    rt_kprintf("  nu_usbd_msc sync\n");
+    rt_kprintf("  nu_usbd_msc status\n");
 }
 
 static rt_bool_t msc_is_shorthand_target(const char *arg)
@@ -1873,7 +1873,7 @@ static int usbd_msc(int argc, char **argv)
     ret = msc_start_session(target, readonly);
     return (ret == RT_EOK) ? 0 : -1;
 }
-MSH_CMD_EXPORT(usbd_msc, CherryUSB HS Mass Storage Device control);
+MSH_CMD_EXPORT_ALIAS(usbd_msc, nu_usbd_msc, CherryUSB HS Mass Storage Device control);
 #endif /* RT_USING_FINSH */
 
 #endif /* RT_USING_CHERRYUSB && RT_CHERRYUSB_DEVICE && RT_CHERRYUSB_DEVICE_MSC ... */

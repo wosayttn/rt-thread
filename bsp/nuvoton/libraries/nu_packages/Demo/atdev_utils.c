@@ -37,7 +37,7 @@ static void at_wifi_set(int argc, char **argv)
 }
 
 #ifdef FINSH_USING_MSH
-    MSH_CMD_EXPORT(at_wifi_set, AT device wifi set ssid / password function);
+    MSH_CMD_EXPORT_ALIAS(at_wifi_set, nu_at_wifi_set, AT device wifi set ssid / password function);
 #endif
 
 #endif /* #if defined(PKG_USING_AT_DEVICE) */

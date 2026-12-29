@@ -587,6 +587,6 @@ exit_devmem:
     rt_kprintf("Read: whc_devmem <physical address in hex>\n");
     rt_kprintf("Write: whc_devmem <physical address in hex> <value in hex format>\n");
 }
-MSH_CMD_EXPORT(whc_devmem, dump device registers);
+MSH_CMD_EXPORT_ALIAS(whc_devmem, nu_whc_devmem, dump device registers);
 
 #endif /* defined(BSP_USING_WHC) */

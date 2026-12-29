@@ -497,5 +497,5 @@ int ccap_saver(void)
 #endif
     return 0;
 }
-MSH_CMD_EXPORT(ccap_saver, camera saver demo);
+MSH_CMD_EXPORT_ALIAS(ccap_saver, nu_ccap_saver, camera saver demo);
 #endif

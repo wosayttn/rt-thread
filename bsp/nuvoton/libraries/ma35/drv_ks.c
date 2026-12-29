@@ -113,6 +113,6 @@ static int ks_read_key(int argc, char *argv[])
 
     return 0;
 }
-MSH_CMD_EXPORT(ks_read_key, test ks read function);
+MSH_CMD_EXPORT_ALIAS(ks_read_key, nu_ks_read_key, test ks read function);
 
 #endif /* defined(BSP_USING_KS) */

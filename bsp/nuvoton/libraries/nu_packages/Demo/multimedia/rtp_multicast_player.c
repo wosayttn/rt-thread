@@ -101,7 +101,7 @@ static int rtp_multicast_stop(int argc, char **argv)
     LOG_I("RTP multicast player stopped");
     return 0;
 }
-MSH_CMD_EXPORT(rtp_multicast_stop, stop RTP multicast player);
+MSH_CMD_EXPORT_ALIAS(rtp_multicast_stop, nu_rtp_multicast_stop, stop RTP multicast player);
 
 static int rtp_multicast_start(int argc, char **argv)
 {
@@ -155,6 +155,6 @@ static int rtp_multicast_start(int argc, char **argv)
     s_mcast_active = RT_TRUE;
     return 0;
 }
-MSH_CMD_EXPORT(rtp_multicast_start, start RTP multicast player: rtp_multicast_start [mcast_ip] [port]);
+MSH_CMD_EXPORT_ALIAS(rtp_multicast_start, nu_rtp_multicast_start, start RTP multicast player: nu_rtp_multicast_start [mcast_ip] [port]);
 
 #endif /* defined(NU_PKG_USING_MULTIMEDIA_DEMO) */

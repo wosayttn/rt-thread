@@ -144,6 +144,6 @@ int llsi_marquee(int argc, char **argv)
 
     return 0;
 }
-MSH_CMD_EXPORT(llsi_marquee, llsi marquee demo);
+MSH_CMD_EXPORT_ALIAS(llsi_marquee, nu_llsi_marquee, llsi marquee demo);
 
 #endif /* defined(BSP_USING_LLSI) || defined(BSP_USING_ELLSI) */

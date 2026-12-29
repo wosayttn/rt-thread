@@ -631,7 +631,7 @@ int ccap_binarization_config(int argc, char *argv[])
 
     return 0;
 }
-MSH_CMD_EXPORT(ccap_binarization_config, config binarization);
+MSH_CMD_EXPORT_ALIAS(ccap_binarization_config, nu_ccap_binarization_config, config binarization);
 
 #endif
 
@@ -845,7 +845,7 @@ int ccap_save_image_test(void)
 
     return 0;
 }
-MSH_CMD_EXPORT(ccap_save_image_test, test ccap_save_image);
+MSH_CMD_EXPORT_ALIAS(ccap_save_image_test, nu_ccap_save_image_test, test ccap_save_image);
 
 #endif
 
@@ -956,7 +956,7 @@ exit_ccap_sensor_register:
 
     return -1;
 }
-MSH_CMD_EXPORT(ccap_sensor_set_register, set ccap sensor register);
+MSH_CMD_EXPORT_ALIAS(ccap_sensor_set_register, nu_ccap_sensor_set_register, set ccap sensor register);
 
 static void hm1055_calibrate_60hz_flicker(ccap_grabber_context_t psGrabberContext,
                                           const char *devname_sensor,
@@ -1446,7 +1446,7 @@ int ccap_demo(void)
 
     return 0;
 }
-MSH_CMD_EXPORT(ccap_demo, camera capture demo);
+MSH_CMD_EXPORT_ALIAS(ccap_demo, nu_ccap_demo, camera capture demo);
 
 int ccap_demo_stop(void)
 {
@@ -1496,6 +1496,6 @@ int ccap_demo_stop(void)
     LOG_I("ccap_demo stopped");
     return 0;
 }
-MSH_CMD_EXPORT(ccap_demo_stop, stop camera capture demo);
+MSH_CMD_EXPORT_ALIAS(ccap_demo_stop, nu_ccap_demo_stop, stop camera capture demo);
 
 #endif /* defined(BSP_USING_CCAP) */

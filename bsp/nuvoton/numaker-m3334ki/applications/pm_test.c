@@ -43,7 +43,7 @@ static int pm_cko_enable(void)
 
     return RT_EOK;
 }
-MSH_CMD_EXPORT(pm_cko_enable, enable CLKO HCLK / 4 output);
+MSH_CMD_EXPORT_ALIAS(pm_cko_enable, nu_pm_cko_enable, enable CLKO HCLK / 4 output);
 
 #if defined(BOARD_USING_NUFUN_BUTTON)
 static int pm_test_pin_init(void)
@@ -79,7 +79,7 @@ static int pm_test_pin_init(void)
 
     return RT_EOK;
 }
-MSH_CMD_EXPORT(pm_test_pin_init, init PM test wakeup buttons);
+MSH_CMD_EXPORT_ALIAS(pm_test_pin_init, nu_pm_test_pin_init, init PM test wakeup buttons);
 #endif
 #endif /* RT_USING_PIN */
 
@@ -184,7 +184,7 @@ static int pm_test_rtc_alarm(void)
 
     return ret;
 }
-MSH_CMD_EXPORT(pm_test_rtc_alarm, test rtc alarm);
+MSH_CMD_EXPORT_ALIAS(pm_test_rtc_alarm, nu_pm_test_rtc_alarm, test rtc alarm);
 #endif /* RT_USING_ALARM */
 
 #endif /* RT_USING_PM */

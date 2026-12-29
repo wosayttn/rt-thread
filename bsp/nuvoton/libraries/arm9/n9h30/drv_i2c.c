@@ -731,5 +731,5 @@ static int i2c_scan(int argc, char **argv)
 
     return 0;
 }
-MSH_CMD_EXPORT(i2c_scan, scan 7-bit I2C bus slaves);
+MSH_CMD_EXPORT_ALIAS(i2c_scan, nu_i2c_scan, scan 7-bit I2C bus slaves);
 #endif /* defined(FINSH_USING_MSH) */

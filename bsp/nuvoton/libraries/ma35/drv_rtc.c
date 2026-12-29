@@ -474,7 +474,7 @@ static rt_err_t msh_rtc_set_date(int argc, char **argv)
 
     return set_date(arg[0], arg[1], arg[2]);
 }
-MSH_CMD_EXPORT_ALIAS(msh_rtc_set_date, rtc_set_date, e.g: rtc_set_date 2026 1 20);
+MSH_CMD_EXPORT_ALIAS(msh_rtc_set_date, nu_rtc_set_date, e.g: nu_rtc_set_date 2026 1 20);
 
 static rt_err_t msh_rtc_set_time(int argc, char **argv)
 {
@@ -490,7 +490,7 @@ static rt_err_t msh_rtc_set_time(int argc, char **argv)
 
     return set_time(arg[0], arg[1], arg[2]);
 }
-MSH_CMD_EXPORT_ALIAS(msh_rtc_set_time, rtc_set_time, e.g: rtc_set_time 18 30 00);
+MSH_CMD_EXPORT_ALIAS(msh_rtc_set_time, nu_rtc_set_time, e.g: nu_rtc_set_time 18 30 00);
 #endif
 
 #endif /* defined(BSP_USING_RTC) */

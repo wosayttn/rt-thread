@@ -858,7 +858,7 @@ static void lcd_test(int argc, char *argv[])
     lt7381_lcd_get_pixel((char *)&color, x, y);
     rt_kprintf("lcd get pixel, pixel: 0x%X, x: %d, y: %d\n", color, x, y);
 }
-MSH_CMD_EXPORT(lcd_test, test lcd display);
+MSH_CMD_EXPORT_ALIAS(lcd_test, nu_lcd_test, test lcd display);
 #endif
 
 #endif /* if defined(NU_PKG_USING_LT7381) */

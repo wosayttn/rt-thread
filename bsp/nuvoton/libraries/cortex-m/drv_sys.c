@@ -168,12 +168,12 @@ void devmem(int argc, char *argv[])
 
 exit_devmem:
 
-    rt_kprintf("Read: devmem <physical address in hex>\n");
-    rt_kprintf("Write: devmem <physical address in hex> <value in hex format>\n");
+    rt_kprintf("Read: nu_devmem <physical address in hex>\n");
+    rt_kprintf("Write: nu_devmem <physical address in hex> <value in hex format>\n");
 
     return;
 }
-MSH_CMD_EXPORT(devmem, dump device registers);
+MSH_CMD_EXPORT_ALIAS(devmem, nu_devmem, dump device registers);
 
 #if defined(RT_USING_ULOG)
 void devmem2(int argc, char *argv[])
@@ -223,11 +223,11 @@ void devmem2(int argc, char *argv[])
 
 exit_devmem:
 
-    rt_kprintf("devmem2: <physical address in hex> <count in dec>\n");
+    rt_kprintf("nu_devmem2: <physical address in hex> <count in dec>\n");
 
     return;
 }
-MSH_CMD_EXPORT(devmem2, dump device registers);
+MSH_CMD_EXPORT_ALIAS(devmem2, nu_devmem2, dump device registers);
 #endif
 
 #if defined(RT_USING_SPI)

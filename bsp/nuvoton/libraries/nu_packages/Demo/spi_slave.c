@@ -168,8 +168,8 @@ static int spi_echo_start(int argc, char **argv)
     LOG_I("SPI slave echo worker started");
     return 0;
 }
-MSH_CMD_EXPORT(spi_echo_start, start SPI1 slave echo worker);
-MSH_CMD_EXPORT_ALIAS(spi_echo_start, test_spi_slave, start SPI1 slave echo worker);
+MSH_CMD_EXPORT_ALIAS(spi_echo_start, nu_spi_echo_start, start SPI1 slave echo worker);
+MSH_CMD_EXPORT_ALIAS(spi_echo_start, nu_test_spi_slave, start SPI1 slave echo worker);
 
 static int spi_echo_stop(int argc, char **argv)
 {
@@ -186,7 +186,7 @@ static int spi_echo_stop(int argc, char **argv)
     LOG_I("Stop requested for SPI slave echo worker (completes after next transfer)");
     return 0;
 }
-MSH_CMD_EXPORT(spi_echo_stop, request SPI1 slave echo worker to stop);
+MSH_CMD_EXPORT_ALIAS(spi_echo_stop, nu_spi_echo_stop, request SPI1 slave echo worker to stop);
 
 static int test_spi_master(int argc, char **argv)
 {
@@ -292,6 +292,6 @@ exit_test_spi_master:
 
     return rc;
 }
-MSH_CMD_EXPORT(test_spi_master, SPI0 master echo test command);
+MSH_CMD_EXPORT_ALIAS(test_spi_master, nu_test_spi_master, SPI0 master echo test command);
 
 #endif /* defined(RT_USING_SPI) && defined(BSP_USING_SPI0) && defined(BSP_USING_SPI1) */

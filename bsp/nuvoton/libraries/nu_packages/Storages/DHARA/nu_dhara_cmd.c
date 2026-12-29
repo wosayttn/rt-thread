@@ -204,7 +204,7 @@ static int dhara_info(int argc, char **argv)
     }
     return 0;
 }
-MSH_CMD_EXPORT(dhara_info, Print Dhara NFTL block device status and geometry);
+MSH_CMD_EXPORT_ALIAS(dhara_info, nu_dhara_info, Print Dhara NFTL block device status and geometry);
 
 static int dhara_sync(int argc, char **argv)
 {
@@ -228,7 +228,7 @@ static int dhara_sync(int argc, char **argv)
     rt_kprintf("dhara_sync %s: %s (%d)\n", argv[1], (ret == RT_EOK) ? "OK" : "FAIL", ret);
     return (int)ret;
 }
-MSH_CMD_EXPORT(dhara_sync, Flush pending Dhara NFTL journal changes to NAND);
+MSH_CMD_EXPORT_ALIAS(dhara_sync, nu_dhara_sync, Flush pending Dhara NFTL journal changes to NAND);
 
 static int dhara_format(int argc, char **argv)
 {
@@ -267,7 +267,7 @@ static int dhara_format(int argc, char **argv)
     rt_kprintf("dhara_format %s: %s (%d)\n", argv[1], (ret == RT_EOK) ? "OK" : "FAIL", ret);
     return (int)ret;
 }
-MSH_CMD_EXPORT(dhara_format, Clear and sync a Dhara NFTL block device);
+MSH_CMD_EXPORT_ALIAS(dhara_format, nu_dhara_format, Clear and sync a Dhara NFTL block device);
 
 static int dhara_mtd_init(int argc, char **argv)
 {
@@ -302,7 +302,7 @@ static int dhara_mtd_init(int argc, char **argv)
     }
     return (int)ret;
 }
-MSH_CMD_EXPORT(dhara_mtd_init, Attach Dhara NFTL block device onto an MTD NAND partition);
+MSH_CMD_EXPORT_ALIAS(dhara_mtd_init, nu_dhara_mtd_init, Attach Dhara NFTL block device onto an MTD NAND partition);
 
 static int dhara_mtd_deinit(int argc, char **argv)
 {
@@ -331,7 +331,7 @@ static int dhara_mtd_deinit(int argc, char **argv)
     rt_kprintf("dhara_mtd_deinit %s: %s (%d)\n", argv[1], (ret == RT_EOK) ? "OK" : "FAIL", ret);
     return (int)ret;
 }
-MSH_CMD_EXPORT(dhara_mtd_deinit, Sync and unregister a Dhara NFTL block device);
+MSH_CMD_EXPORT_ALIAS(dhara_mtd_deinit, nu_dhara_mtd_deinit, Sync and unregister a Dhara NFTL block device);
 
 /* Simulated MTD-NAND Driver (SPINAND + RAWNAND Contract Verification) -------*/
 #if defined(RT_USING_DFS) && defined(RT_USING_DFS_ELMFAT)
@@ -1418,7 +1418,7 @@ static int dhara_fatfs_test(int argc, char **argv)
     rt_kprintf("\n[DHARA FATFS PASS] (sim=PASS, physical_volumes_tested=%u)\n", hw_tested);
     return 0;
 }
-MSH_CMD_EXPORT(dhara_fatfs_test, End-to-end Dhara NFTL + FatFs verification suite);
+MSH_CMD_EXPORT_ALIAS(dhara_fatfs_test, nu_dhara_fatfs_test, End-to-end Dhara NFTL + FatFs verification suite);
 
 #endif /* defined(RT_USING_DFS) && defined(RT_USING_DFS_ELMFAT) */
 

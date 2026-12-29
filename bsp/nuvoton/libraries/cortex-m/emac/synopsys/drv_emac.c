@@ -787,5 +787,5 @@ void lwiperf_example_init(void)
 {
     lwiperf_start_tcp_server_default(lwiperf_report, NULL);
 }
-MSH_CMD_EXPORT(lwiperf_example_init, start lwip tcp server);
+MSH_CMD_EXPORT_ALIAS(lwiperf_example_init, nu_lwiperf_example_init, start lwip tcp server);
 #endif

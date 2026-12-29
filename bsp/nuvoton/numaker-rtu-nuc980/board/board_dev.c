@@ -83,7 +83,7 @@ static int test_rs485(int argc, char **argv)
 
     return RT_EOK;
 }
-MSH_CMD_EXPORT(test_rs485, test rs485 communication);
+MSH_CMD_EXPORT_ALIAS(test_rs485, nu_test_rs485, test rs485 communication);
 
 #endif /* defined(BOARD_USING_UART8_RS485) && defined(FINSH_USING_MSH) */
 

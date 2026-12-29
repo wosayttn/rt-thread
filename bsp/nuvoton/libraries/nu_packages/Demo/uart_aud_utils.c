@@ -114,6 +114,6 @@ static void uart_aud(int argc, char **argv)
 
     LOG_W("Unknown command, please enter 'uart_aud' to get help information!");
 }
-MSH_CMD_EXPORT(uart_aud, Nuvoton UART RS-485 AUD utility);
+MSH_CMD_EXPORT_ALIAS(uart_aud, nu_uart_aud, Nuvoton UART RS-485 AUD utility);
 
 #endif /* defined(BSP_USING_UART) && defined(RT_USING_SERIAL) */

@@ -44,7 +44,7 @@ static int rtsp_player_stop(int argc, char **argv)
     LOG_I("RTSP player stopped");
     return 0;
 }
-MSH_CMD_EXPORT(rtsp_player_stop, stop RTSP client player);
+MSH_CMD_EXPORT_ALIAS(rtsp_player_stop, nu_rtsp_player_stop, stop RTSP client player);
 
 static int rtsp_player_start(int argc, char **argv)
 {
@@ -100,6 +100,6 @@ static int rtsp_player_start(int argc, char **argv)
     s_rtsp_active = RT_TRUE;
     return 0;
 }
-MSH_CMD_EXPORT(rtsp_player_start, start RTSP client player: rtsp_player_start [server_ip] [rtp_port]);
+MSH_CMD_EXPORT_ALIAS(rtsp_player_start, nu_rtsp_player_start, start RTSP client player: nu_rtsp_player_start [server_ip] [rtp_port]);
 
 #endif /* defined(NU_PKG_USING_MULTIMEDIA_DEMO) */

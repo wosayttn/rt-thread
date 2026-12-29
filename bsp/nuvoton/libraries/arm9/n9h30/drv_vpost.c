@@ -446,7 +446,7 @@ static rt_err_t vpost_set_osd_colkey(int argc, char **argv)
 
     return 0;
 }
-MSH_CMD_EXPORT(vpost_set_osd_colkey, e.g : vpost_set_osd_colkey R G B);
+MSH_CMD_EXPORT_ALIAS(vpost_set_osd_colkey, nu_vpost_set_osd_colkey, e.g : nu_vpost_set_osd_colkey R G B);
 #endif
 
 /* Support "vpost_show_layer" command line in msh mode */
@@ -470,7 +470,7 @@ static rt_err_t vpost_show_layer(int argc, char **argv)
 
     return rt_device_open(&psVpostLayer->dev, RT_DEVICE_FLAG_RDWR);
 }
-MSH_CMD_EXPORT(vpost_show_layer, e.g : vpost_show_layer layer);
+MSH_CMD_EXPORT_ALIAS(vpost_show_layer, nu_vpost_show_layer, e.g : nu_vpost_show_layer layer);
 
 /* Support "vpost_hide_layer" command line in msh mode */
 static rt_err_t vpost_hide_layer(int argc, char **argv)
@@ -493,7 +493,7 @@ static rt_err_t vpost_hide_layer(int argc, char **argv)
 
     return rt_device_close(&psVpostLayer->dev);
 }
-MSH_CMD_EXPORT(vpost_hide_layer, e.g : vpost_hide_layer layer);
+MSH_CMD_EXPORT_ALIAS(vpost_hide_layer, nu_vpost_hide_layer, e.g : nu_vpost_hide_layer layer);
 
 /* Support "vpost_fill_color" command line in msh mode */
 static rt_err_t vpost_fill_color(int argc, char **argv)
@@ -541,4 +541,4 @@ static rt_err_t vpost_fill_color(int argc, char **argv)
     }
     return 0;
 }
-MSH_CMD_EXPORT(vpost_fill_color, e.g : vpost_fill_color layer R G B);
+MSH_CMD_EXPORT_ALIAS(vpost_fill_color, nu_vpost_fill_color, e.g : nu_vpost_fill_color layer R G B);

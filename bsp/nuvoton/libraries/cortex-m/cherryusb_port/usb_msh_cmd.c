@@ -53,7 +53,7 @@ static void cherryusb_init(void)
     swotg_init();
 #endif
 }
-MSH_CMD_EXPORT(cherryusb_init, start cherryusb stack);
+MSH_CMD_EXPORT_ALIAS(cherryusb_init, nu_cherryusb_init, start cherryusb stack);
 
 static void cherryusb_test(void)
 {
@@ -69,7 +69,7 @@ static void cherryusb_test(void)
 
     if (!usb_device_is_configured(DEF_DC_USBID_FS))
     {
-        LOG_W("FS USB device not configured yet. Please check cable connection or run 'cherryusb_init'.");
+        LOG_W("FS USB device not configured yet. Please check cable connection or run 'nu_cherryusb_init'.");
     }
     else
     {
@@ -87,7 +87,7 @@ static void cherryusb_test(void)
 
     if (!usb_device_is_configured(DEF_DC_USBID_HS))
     {
-        LOG_W("HS USB device not configured yet. Please check cable connection or run 'cherryusb_init'.");
+        LOG_W("HS USB device not configured yet. Please check cable connection or run 'nu_cherryusb_init'.");
     }
     else
     {
@@ -98,7 +98,7 @@ static void cherryusb_test(void)
 
 #endif
 }
-MSH_CMD_EXPORT(cherryusb_test, test cherryusb device stack);
+MSH_CMD_EXPORT_ALIAS(cherryusb_test, nu_cherryusb_test, test cherryusb device stack);
 
 #if defined(BSP_USING_HSOTG)
 /* Check current usb role */
@@ -121,7 +121,7 @@ static void hsusb_role(void)
 
     return;
 }
-MSH_CMD_EXPORT(hsusb_role, check hsusb role);
+MSH_CMD_EXPORT_ALIAS(hsusb_role, nu_hsusb_role, check hsusb role);
 #endif
 
 #if defined(BSP_USING_OTG)
@@ -145,5 +145,5 @@ static void usb_role(void)
 
     return;
 }
-MSH_CMD_EXPORT(usb_role, check usb role);
+MSH_CMD_EXPORT_ALIAS(usb_role, nu_usb_role, check usb role);
 #endif

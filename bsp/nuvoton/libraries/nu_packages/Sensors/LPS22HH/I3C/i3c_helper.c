@@ -21,7 +21,7 @@ static int i3c_ccc(void)
 
     return 0;
 }
-MSH_CMD_EXPORT(i3c_ccc, i3c CCC);
+MSH_CMD_EXPORT_ALIAS(i3c_ccc, nu_i3c_ccc, i3c CCC);
 
 static uint8_t s_u8tgt = 255;
 static void I3C_ControllerRoleEx(I3C_DEVICE_T *dev, uint32_t u32IsInit)

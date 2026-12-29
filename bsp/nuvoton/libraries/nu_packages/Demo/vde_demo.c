@@ -721,8 +721,8 @@ static int vde_demo(int argc, char **argv)
     rt_thread_startup(tid);
     return RT_EOK;
 }
-MSH_CMD_EXPORT(vde_demo, H.264 VDE hardware playback demo: vde_demo [loops] [vsync:1|0]);
-MSH_CMD_EXPORT_ALIAS(vde_demo, h264_demo, H.264 VDE hardware playback demo: h264_demo [loops] [vsync:1|0]);
+MSH_CMD_EXPORT_ALIAS(vde_demo, nu_vde_demo, H.264 VDE hardware playback demo: nu_vde_demo [loops] [vsync:1|0]);
+MSH_CMD_EXPORT_ALIAS(vde_demo, nu_h264_demo, H.264 VDE hardware playback demo: nu_h264_demo [loops] [vsync:1|0]);
 
 /*---------------------------------------------------------------------------*/
 /* 2. Multi-Instance H.264 Worker & `vde_multi_demo`                         */
@@ -1075,7 +1075,7 @@ static int vde_multi_demo(int argc, char **argv)
     rt_thread_startup(tid);
     return RT_EOK;
 }
-MSH_CMD_EXPORT(vde_multi_demo, Multi-instance H.264 2x2 playback: vde_multi_demo [instances:1..4] [loops] [vsync:0|1]);
+MSH_CMD_EXPORT_ALIAS(vde_multi_demo, nu_vde_multi_demo, Multi-instance H.264 2x2 playback: nu_vde_multi_demo [instances:1..4] [loops] [vsync:0|1]);
 
 /*---------------------------------------------------------------------------*/
 /* 3. JPEG Hardware Decode Verification (`vde_jpeg_demo` & Soak Worker)      */
@@ -1410,7 +1410,7 @@ static int vde_jpeg_demo(int argc, char **argv)
     rt_thread_startup(tid);
     return RT_EOK;
 }
-MSH_CMD_EXPORT(vde_jpeg_demo, JPEG VDE hardware decode verification: vde_jpeg_demo [loops]);
+MSH_CMD_EXPORT_ALIAS(vde_jpeg_demo, nu_vde_jpeg_demo, JPEG VDE hardware decode verification: nu_vde_jpeg_demo [loops]);
 
 /*---------------------------------------------------------------------------*/
 /* 4. Long-Duration Combined Multi-H.264 + Multi-JPEG Soak Test              */
@@ -1747,7 +1747,7 @@ static int vde_soak_test(int argc, char **argv)
     rt_thread_startup(tid);
     return RT_EOK;
 }
-MSH_CMD_EXPORT(vde_soak_test, Long-duration multi-H264 + JPEG soak test: vde_soak_test [duration_sec] [h264_instances:1..4]);
+MSH_CMD_EXPORT_ALIAS(vde_soak_test, nu_vde_soak_test, Long-duration multi-H264 + JPEG soak test: nu_vde_soak_test [duration_sec] [h264_instances:1..4]);
 
 static int vde_stop(int argc, char **argv)
 {
@@ -1764,6 +1764,6 @@ static int vde_stop(int argc, char **argv)
     LOG_I("Stop signal sent to active VDE session.");
     return RT_EOK;
 }
-MSH_CMD_EXPORT(vde_stop, Stop active VDE demo or soak session);
+MSH_CMD_EXPORT_ALIAS(vde_stop, nu_vde_stop, Stop active VDE demo or soak session);
 
 #endif /* defined(BSP_USING_VDE) && defined(BSP_USING_DISP) */

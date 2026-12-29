@@ -158,7 +158,7 @@ static int rv3032c7_eeprom_pmu_bsm_init(void)
     return 0;
 }
 INIT_APP_EXPORT(rv3032c7_eeprom_pmu_bsm_init);
-MSH_CMD_EXPORT(rv3032c7_eeprom_pmu_bsm_init, RV3032 PMU);
+MSH_CMD_EXPORT_ALIAS(rv3032c7_eeprom_pmu_bsm_init, nu_rv3032c7_eeprom_pmu_bsm_init, RV3032 PMU);
 
 static rt_err_t rv3032c7_set_time(rtc_rv3032c7_t rtc, time_t *time)
 {

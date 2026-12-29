@@ -278,7 +278,7 @@ int qspi_unprotect(int argc, char *argv[])
 
     return 0;
 }
-MSH_CMD_EXPORT_ALIAS(qspi_unprotect, qunp, unprotect qspi status register);
+MSH_CMD_EXPORT_ALIAS(qspi_unprotect, nu_qunp, unprotect qspi status register);
 
 int qspi_protect(int argc, char *argv[])
 {
@@ -320,7 +320,7 @@ int qspi_protect(int argc, char *argv[])
     return 0;
 }
 
-MSH_CMD_EXPORT_ALIAS(qspi_protect, qpro, protect qspi status register);
+MSH_CMD_EXPORT_ALIAS(qspi_protect, nu_qpro, protect qspi status register);
 
 int qspi_status(int argc, char *argv[])
 {
@@ -354,4 +354,4 @@ int qspi_status(int argc, char *argv[])
     return 0;
 }
 
-MSH_CMD_EXPORT_ALIAS(qspi_status, qstat, read qspi status register);
+MSH_CMD_EXPORT_ALIAS(qspi_status, nu_qstat, read qspi status register);

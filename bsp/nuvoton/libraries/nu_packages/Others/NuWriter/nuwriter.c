@@ -1209,6 +1209,6 @@ exit_nuwriter:
 
     return result;
 }
-MSH_CMD_EXPORT(nuwriter, A nuwriter pack file writer);
+MSH_CMD_EXPORT_ALIAS(nuwriter, nu_nuwriter, A nu_nuwriter pack file writer);
 
 #endif

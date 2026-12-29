@@ -89,7 +89,7 @@ static int rtp_broadcast_stop(int argc, char **argv)
     LOG_I("RTP broadcast player stopped");
     return 0;
 }
-MSH_CMD_EXPORT(rtp_broadcast_stop, stop RTP broadcast player);
+MSH_CMD_EXPORT_ALIAS(rtp_broadcast_stop, nu_rtp_broadcast_stop, stop RTP broadcast player);
 
 static int rtp_broadcast_start(int argc, char **argv)
 {
@@ -135,6 +135,6 @@ static int rtp_broadcast_start(int argc, char **argv)
     s_bcast_active = RT_TRUE;
     return 0;
 }
-MSH_CMD_EXPORT(rtp_broadcast_start, start RTP broadcast player: rtp_broadcast_start [port]);
+MSH_CMD_EXPORT_ALIAS(rtp_broadcast_start, nu_rtp_broadcast_start, start RTP broadcast player: nu_rtp_broadcast_start [port]);
 
 #endif /* defined(NU_PKG_USING_MULTIMEDIA_DEMO) */

@@ -436,10 +436,10 @@ void devmem(int argc, char *argv[])
     return;
 
 exit_devmem:
-    rt_kprintf("Read: devmem <address in hex>\n");
-    rt_kprintf("Write: devmem <address in hex> <value in hex format>\n");
+    rt_kprintf("Read: nu_devmem <address in hex>\n");
+    rt_kprintf("Write: nu_devmem <address in hex> <value in hex format>\n");
 }
-MSH_CMD_EXPORT(devmem, dump device registers);
+MSH_CMD_EXPORT_ALIAS(devmem, nu_devmem, dump device registers);
 
 void devmem2(int argc, char *argv[])
 {
@@ -476,7 +476,7 @@ void devmem2(int argc, char *argv[])
     return;
 
 exit_devmem:
-    rt_kprintf("devmem2: <address in hex> <count in dec>\n");
+    rt_kprintf("nu_devmem2: <address in hex> <count in dec>\n");
 }
-MSH_CMD_EXPORT(devmem2, dump device registers);
+MSH_CMD_EXPORT_ALIAS(devmem2, nu_devmem2, dump device registers);
 

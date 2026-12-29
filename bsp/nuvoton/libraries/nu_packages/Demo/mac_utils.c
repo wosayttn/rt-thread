@@ -148,7 +148,7 @@ static int mac_change(void)
 
     return -1;
 }
-MSH_CMD_EXPORT(mac_change, change random mac address);
+MSH_CMD_EXPORT_ALIAS(mac_change, nu_mac_change, change random mac address);
 
 #endif /* defined(BSP_USING_EMAC) && defined(ARCH_ARM_ARM9) */
 

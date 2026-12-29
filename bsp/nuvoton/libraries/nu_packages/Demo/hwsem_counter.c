@@ -97,7 +97,7 @@ static int hwsem_counter_app(void)
 
     return 0;
 }
-MSH_CMD_EXPORT(hwsem_counter_app, demo hwsem);
+MSH_CMD_EXPORT_ALIAS(hwsem_counter_app, nu_hwsem_counter_app, demo hwsem);
 
 #endif /* defined(BSP_USING_HWSEM) */
 

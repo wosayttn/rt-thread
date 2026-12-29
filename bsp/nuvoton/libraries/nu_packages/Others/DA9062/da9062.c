@@ -951,6 +951,6 @@ int da9062_dump(void)
     rt_hw_da9062_init("i2c0");
     return da9062_regs_dump();
 }
-MSH_CMD_EXPORT(da9062_dump, dump da9062 registers);
+MSH_CMD_EXPORT_ALIAS(da9062_dump, nu_da9062_dump, dump da9062 registers);
 
 #endif //#if defined(NU_PKG_USING_DA9062)

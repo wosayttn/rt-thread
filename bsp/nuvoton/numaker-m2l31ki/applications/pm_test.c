@@ -65,7 +65,7 @@ static int pm_test_pin(void)
 
     return RT_EOK;
 }
-MSH_CMD_EXPORT(pm_test_pin, enable PM wake - up buttons on PB2 and PB3);
+MSH_CMD_EXPORT_ALIAS(pm_test_pin, nu_pm_test_pin, enable PM wake - up buttons on PB2 and PB3);
 #endif /* defined(RT_USING_PIN) */
 
 void pm_sleep_before(rt_uint8_t mode)
@@ -153,7 +153,7 @@ static int pm_cko_init(void)
 
     return RT_EOK;
 }
-MSH_CMD_EXPORT(pm_cko_init, enable CLKO HCLK / 4 output on PC.13);
+MSH_CMD_EXPORT_ALIAS(pm_cko_init, nu_pm_cko_init, enable CLKO HCLK / 4 output on PC.13);
 
 #if defined(RT_USING_ALARM)
 
@@ -274,7 +274,7 @@ static int pm_test_rtc_alarm(void)
 
     return ret;
 }
-MSH_CMD_EXPORT(pm_test_rtc_alarm, test rtc alarm);
+MSH_CMD_EXPORT_ALIAS(pm_test_rtc_alarm, nu_pm_test_rtc_alarm, test rtc alarm);
 #endif /* defined(RT_USING_ALARM) */
 
 #endif /* defined(RT_USING_PM) */

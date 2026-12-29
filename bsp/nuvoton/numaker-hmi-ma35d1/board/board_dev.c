@@ -230,18 +230,25 @@ static int buzzer_test(void)
     play_ring_tone();
     return RT_EOK;
 }
-MSH_CMD_EXPORT(buzzer_test, Buzzer - Play ring tone);
+MSH_CMD_EXPORT_ALIAS(buzzer_test, nu_buzzer_test, Buzzer - Play ring tone);
 #endif
 #endif /* BOARD_USING_BUZZER */
 
 #if defined(BOARD_USING_LCM)
+/* LCM_BLEN pin: PK7 */
 #define LCM_BACKLIGHT_CTRL  NU_GET_PININDEX(NU_PK, 7)
+
+#if defined(BOARD_USING_LCM_RGB_CONVERTER)
+/* For RGB to LVDS 1080p board (TI DS90C189 PDB): PK5 */
+#define LCM_DS90C189_PDB    NU_GET_PININDEX(NU_PK, 5)
+#else
 #define LCM_PWM_DEV_NAME    "epwm1"
 #define LCM_PWM_CHANNEL     (1)
+#endif
 
 void nu_lcd_backlight_on(void)
 {
-#if defined(RT_USING_PWM)
+#if defined(BOARD_USING_LCM_FW070TFT_WSVGA) && defined(RT_USING_PWM)
     struct rt_device_pwm *pwm_dev;
 
     pwm_dev = (struct rt_device_pwm *)rt_device_find(LCM_PWM_DEV_NAME);
@@ -264,7 +271,7 @@ void nu_lcd_backlight_on(void)
 
 void nu_lcd_backlight_off(void)
 {
-#if defined(RT_USING_PWM)
+#if defined(BOARD_USING_LCM_FW070TFT_WSVGA) && defined(RT_USING_PWM)
     struct rt_device_pwm *pwm_dev;
 
     pwm_dev = (struct rt_device_pwm *)rt_device_find(LCM_PWM_DEV_NAME);
@@ -283,6 +290,18 @@ void nu_lcd_backlight_off(void)
     rt_pin_write(LCM_BACKLIGHT_CTRL, PIN_LOW);
 #endif
 }
+
+#if defined(BOARD_USING_LCM_RGB_CONVERTER) && defined(RT_USING_PIN)
+static int rt_hw_lcm_port(void)
+{
+    /* Enable TI DS90C189 RGB-to-LVDS serializer (PDB active high) */
+    rt_pin_mode(LCM_DS90C189_PDB, PIN_MODE_OUTPUT);
+    rt_pin_write(LCM_DS90C189_PDB, PIN_HIGH);
+
+    return RT_EOK;
+}
+INIT_COMPONENT_EXPORT(rt_hw_lcm_port);
+#endif
 #endif /* BOARD_USING_LCM */
 
 #if defined(BOARD_USING_SENSOR0) && defined(NU_PKG_USING_CCAP_SENSORS)

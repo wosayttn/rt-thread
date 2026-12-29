@@ -127,7 +127,67 @@ menu "Hardware Drivers Config"
                     select BSP_USING_DISP
                     help
                         Choose this option if you use 7" 1024x600x32b LCD panel.
+
+                config BOARD_USING_LCM_RGB_CONVERTER
+                    bool "RGB Converter (LVDS / HDMI / MIPI / eDP / VGA)"
+                    select BSP_USING_DISP
+                    help
+                        Choose this option if you use an RGB Converter daughter board (e.g. RGB to LVDS DS90C189, LT8618, LT8718, LT8918, ADV7125).
             endchoice
+
+            if BOARD_USING_LCM_RGB_CONVERTER
+                choice BOARD_LCM_RGB_CONV_SEL
+                    prompt "Select RGB Converter daughter board"
+                    default BOARD_USING_LCM_RGB2LVDS
+
+                    config BOARD_USING_LCM_RGB2LVDS
+                        bool "RGB to LVDS (TI DS90C189, 1920x1200, VDDIO4=1.8V)"
+                        select BOARD_USING_VDDIO4_1_8V
+                        help
+                            TI DS90C189 RGB-to-LVDS 1080p/WUXGA daughter board (1920x1200, default 50 FPS = 122.512 MHz, PK5 PDB active high, VDDIO4=1.8V).
+
+                    config BOARD_USING_LCM_RGB2HDMI
+                        bool "RGB to HDMI (Lontium LT8618, 1920x1080, VDDIO4=3.3V)"
+                        select BSP_USING_I2C
+                        select BSP_USING_I2C1
+                        select NU_PKG_USING_DISPLIB
+                        help
+                            Lontium LT8618 RGB-to-HDMI daughter board (1920x1080 @ 148.5 MHz, over i2c1, VDDIO4=3.3V).
+
+                    config BOARD_USING_LCM_RGB2MIPI
+                        bool "RGB to MIPI (Lontium LT8918, 1920x1200, VDDIO4=1.8V)"
+                        select BSP_USING_I2C
+                        select BSP_USING_I2C1
+                        select NU_PKG_USING_DISPLIB
+                        select BOARD_USING_VDDIO4_1_8V
+                        help
+                            Lontium LT8918 RGB-to-MIPI-DSI daughter board (1920x1200 @ 148 MHz, over i2c1, VDDIO4=1.8V).
+
+                    config BOARD_USING_LCM_RGB2EDP
+                        bool "RGB to eDP (Lontium LT8718, 1920x1080, VDDIO4=3.3V)"
+                        select BSP_USING_I2C
+                        select BSP_USING_I2C1
+                        select NU_PKG_USING_DISPLIB
+                        help
+                            Lontium LT8718 RGB-to-eDP daughter board (1920x1080 @ 148 MHz, over i2c1, VDDIO4=3.3V).
+
+                    config BOARD_USING_LCM_RGB2VGA
+                        bool "RGB to VGA (ADV7125, 1024x768)"
+                        help
+                            ADV7125 RGB-to-VGA board (1024x768 @ 65 MHz).
+
+                    config BOARD_USING_LCM_RGB_CUSTOM
+                        bool "Custom RGB Converter timing"
+                        help
+                            Manually specify LCD timing parameters under BSP_USING_DISP.
+                endchoice
+            endif
+
+            config BOARD_USING_VDDIO4_1_8V
+                bool "Set VDDIO4 to 1.8V (for RGB to LVDS / MIPI)"
+                default n
+                help
+                    Enable 1.8V I/O power mode on VDDIO4 (PG10) when using 1.8V RGB Converter daughter boards.
 
             choice TOUCH_DEVICES_SEL
                 prompt "Select Touch devices"

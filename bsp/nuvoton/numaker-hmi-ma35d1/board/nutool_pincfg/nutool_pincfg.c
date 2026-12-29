@@ -13,6 +13,7 @@
 MCU:MA35D16A887C(BGA312)
 ********************/
 
+#include "rtconfig.h"
 #include "ma35d1.h"
 
 void nutool_pincfg_init_adc0(void)
@@ -85,8 +86,11 @@ void nutool_pincfg_init_epwm1(void)
     SYS->GPM_MFPH &= ~(SYS_GPM_MFPH_PM13MFP_Msk);
     SYS->GPM_MFPH |= (SYS_GPM_MFPH_PM13MFP_EPWM1_CH5);
 
+#if !defined(BOARD_USING_LCM_RGB_CONVERTER)
+    /* PK5 is used as LCM_DS90C189_PDB GPIO on RGB-to-LVDS 1080p board */
     SYS->GPK_MFPL &= ~(SYS_GPK_MFPL_PK5MFP_Msk);
     SYS->GPK_MFPL |= (SYS_GPK_MFPL_PK5MFP_EPWM1_CH1);
+#endif
 
     return;
 }
@@ -95,7 +99,9 @@ void nutool_pincfg_deinit_epwm1(void)
 {
     SYS->GPM_MFPH &= ~(SYS_GPM_MFPH_PM13MFP_Msk);
 
+#if !defined(BOARD_USING_LCM_RGB_CONVERTER)
     SYS->GPK_MFPL &= ~(SYS_GPK_MFPL_PK5MFP_Msk);
+#endif
     return;
 }
 
@@ -251,6 +257,39 @@ void nutool_pincfg_init_lcm(void)
     SYS->GPI_MFPH |= (SYS_GPI_MFPH_PI15MFP_LCM_DATA7 | SYS_GPI_MFPH_PI14MFP_LCM_DATA6 | SYS_GPI_MFPH_PI13MFP_LCM_DATA5 | SYS_GPI_MFPH_PI12MFP_LCM_DATA4 | SYS_GPI_MFPH_PI11MFP_LCM_DATA3 | SYS_GPI_MFPH_PI10MFP_LCM_DATA2 | SYS_GPI_MFPH_PI9MFP_LCM_DATA1 | SYS_GPI_MFPH_PI8MFP_LCM_DATA0);
     SYS->GPK_MFPL &= ~(SYS_GPK_MFPL_PK4MFP_Msk);
     SYS->GPK_MFPL |= (SYS_GPK_MFPL_PK4MFP_LCM_DEN);
+
+#if defined(BOARD_USING_VDDIO4_1_8V)
+    /* Set 1.8V on VDDIO4 */
+    GPIO_SetPowerMode(PG, BIT10, 0);
+#endif
+
+    GPIO_SetPullCtl(PG, (BIT8 | BIT9 | BIT10), GPIO_PUSEL_DISABLE);
+    GPIO_SetPullCtl(PK, (BIT4), GPIO_PUSEL_DISABLE);
+    GPIO_SetPullCtl(PI, (BIT8 | BIT9 | BIT10 | BIT11 | BIT12 | BIT13 | BIT14 | BIT15), GPIO_PUSEL_DISABLE);
+    GPIO_SetPullCtl(PH, (BIT0 | BIT1 | BIT2 | BIT3 | BIT4 | BIT5 | BIT6 | BIT7), GPIO_PUSEL_DISABLE);
+    GPIO_SetPullCtl(PC, (BIT12 | BIT13 | BIT14 | BIT15), GPIO_PUSEL_DISABLE);
+    GPIO_SetPullCtl(PH, (BIT12 | BIT13 | BIT14 | BIT15), GPIO_PUSEL_DISABLE);
+
+    GPIO_SetSchmittTriggere(PG, (BIT8 | BIT9), 1); /* Except clk, PG10 */
+    GPIO_SetSchmittTriggere(PK, (BIT4), 1);
+    GPIO_SetSchmittTriggere(PI, (BIT8 | BIT9 | BIT10 | BIT11 | BIT12 | BIT13 | BIT14 | BIT15), 1);
+    GPIO_SetSchmittTriggere(PH, (BIT0 | BIT1 | BIT2 | BIT3 | BIT4 | BIT5 | BIT6 | BIT7), 1);
+    GPIO_SetSchmittTriggere(PC, (BIT12 | BIT13 | BIT14 | BIT15), 1);
+    GPIO_SetSchmittTriggere(PH, (BIT12 | BIT13 | BIT14 | BIT15), 1);
+
+    GPIO_SetSlewCtl(PG, (BIT8 | BIT9 | BIT10), GPIO_SLEWCTL_NORMAL);
+    GPIO_SetSlewCtl(PK, (BIT4), GPIO_SLEWCTL_NORMAL);
+    GPIO_SetSlewCtl(PI, (BIT8 | BIT9 | BIT10 | BIT11 | BIT12 | BIT13 | BIT14 | BIT15), GPIO_SLEWCTL_NORMAL);
+    GPIO_SetSlewCtl(PH, (BIT0 | BIT1 | BIT2 | BIT3 | BIT4 | BIT5 | BIT6 | BIT7), GPIO_SLEWCTL_NORMAL);
+    GPIO_SetSlewCtl(PC, (BIT12 | BIT13 | BIT14 | BIT15), GPIO_SLEWCTL_NORMAL);
+    GPIO_SetSlewCtl(PH, (BIT12 | BIT13 | BIT14 | BIT15), GPIO_SLEWCTL_NORMAL);
+
+    GPIO_SetDrivingCtl(PG, (BIT8 | BIT9 | BIT10), 7);
+    GPIO_SetDrivingCtl(PK, (BIT4), 7);
+    GPIO_SetDrivingCtl(PI, (BIT8 | BIT9 | BIT10 | BIT11 | BIT12 | BIT13 | BIT14 | BIT15), 7);
+    GPIO_SetDrivingCtl(PH, (BIT0 | BIT1 | BIT2 | BIT3 | BIT4 | BIT5 | BIT6 | BIT7), 7);
+    GPIO_SetDrivingCtl(PC, (BIT12 | BIT13 | BIT14 | BIT15), 7);
+    GPIO_SetDrivingCtl(PH, (BIT12 | BIT13 | BIT14 | BIT15), 7);
 
     return;
 }

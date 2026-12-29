@@ -1,7 +1,7 @@
 #ifndef RT_CONFIG_H__
 #define RT_CONFIG_H__
 
-#define USE_MA35D1_SUBM
+#define USE_MA35_RTP
 
 /* RT-Thread Kernel */
 
@@ -108,16 +108,16 @@
 #define RT_CONSOLEBUF_SIZE 256
 #define RT_CONSOLE_DEVICE_NAME "uart16"
 #define RT_USING_CONSOLE_OUTPUT_CTL
-#define RT_VER_NUM 0x50300
+#define RT_VER_NUM 0x50400
 #define RT_BACKTRACE_LEVEL_MAX_NR 32
 /* end of RT-Thread Kernel */
 #define RT_USING_HW_ATOMIC
 #define ARCH_USING_HW_ATOMIC_8
 #define ARCH_USING_HW_ATOMIC_16
-#define RT_USING_CPU_FFS
 #define ARCH_ARM
 #define ARCH_ARM_CORTEX_M
 #define ARCH_ARM_CORTEX_M4
+#define RT_USING_CPU_FFS
 
 /* RT-Thread Components */
 
@@ -229,22 +229,62 @@
 /* Drivers */
 
 
+/* CAN Test */
+
+/* end of CAN Test */
+
 /* IPC Test */
 
 /* end of IPC Test */
+
+/* DAC Test */
+
+/* end of DAC Test */
+
+/* PWM Test */
+
+/* end of PWM Test */
+
+/* Pin Test */
+
+/* end of Pin Test */
 
 /* Serial Test */
 
 /* end of Serial Test */
 
+/* SDIO Test */
+
+/* end of SDIO Test */
+
 /* SMP-Call Test */
 
 /* end of SMP-Call Test */
+
+/* SPI Test */
+
+/* end of SPI Test */
 /* end of Drivers */
+
+/* Tmpfs Testcase */
+
+/* end of Tmpfs Testcase */
+
+/* C Library Test */
+
+/* end of C Library Test */
 
 /* CPP11 */
 
 /* end of CPP11 */
+
+/* LWP Testcase */
+
+/* end of LWP Testcase */
+
+/* Memory Management Subsytem Testcase */
+
+/* end of Memory Management Subsytem Testcase */
 
 /* Network */
 
@@ -255,14 +295,6 @@
 #define RT_UTEST_SELF_PASS
 /* end of Utest Framework */
 /* end of Kernel Components */
-
-/* Memory Management Subsytem Testcase */
-
-/* end of Memory Management Subsytem Testcase */
-
-/* Tmpfs Testcase */
-
-/* end of Tmpfs Testcase */
 /* end of RT-Thread Utestcases */
 
 /* RT-Thread online packages */
@@ -363,6 +395,10 @@
 
 /* end of Kendryte SDK */
 
+/* MM32 HAL & SDK Drivers */
+
+/* end of MM32 HAL & SDK Drivers */
+
 /* WCH HAL & SDK Drivers */
 
 /* end of WCH HAL & SDK Drivers */
@@ -396,6 +432,14 @@
 /* FT32 HAL & SDK Drivers */
 
 /* end of FT32 HAL & SDK Drivers */
+
+/* NOVOSNS Drivers */
+
+/* end of NOVOSNS Drivers */
+
+/* N32 Drivers */
+
+/* end of N32 Drivers */
 /* end of HAL & SDK Drivers */
 
 /* sensors drivers */
@@ -480,7 +524,9 @@
 
 /* On-chip Peripheral Drivers */
 
+#define SOC_FAMILY_NUMICRO
 #define SOC_SERIES_MA35D1
+#define BSP_CAPLL_FREQUENCY 800000000
 #define BSP_USING_PDMA
 #define BSP_USING_PDMA2
 #define BSP_USING_PDMA3
@@ -503,8 +549,39 @@
 
 /* Nuvoton Packages Config */
 
-#define NU_PKG_USING_UTILS
+/* Sensors */
+
+/* end of Sensors */
+
+/* Audio Codecs */
+
+/* end of Audio Codecs */
+
+/* Displays */
+
+/* end of Displays */
+
+/* Touch */
+
+/* end of Touch */
+
+/* Storages */
+
+/* end of Storages */
+
+/* Others */
+
+#define NU_PKG_USING_NUUTILS
+/* end of Others */
+
+/* NvtMedia */
+
+/* end of NvtMedia */
+
+/* Demo */
+
 #define NU_PKG_USING_DEMO
+/* end of Demo */
 /* end of Nuvoton Packages Config */
 /* end of Hardware Drivers Config */
 

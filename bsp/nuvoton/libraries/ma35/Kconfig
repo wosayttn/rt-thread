@@ -988,6 +988,7 @@ config SOC_FAMILY_NUMICRO
         if BSP_USING_DISP
             choice
                 prompt "Select Supported LCM panel"
+                default LCD_USING_CUSTOMER if BOARD_USING_LCM_RGB_CONVERTER
                 default LCD_USING_FW070TFT_WVGA if BOARD_USING_LCM_FW070TFT_WVGA
                 default LCD_USING_FW070TFT_WSVGA
                 config LCD_USING_FW070TFT_WSVGA
@@ -1027,38 +1028,61 @@ config SOC_FAMILY_NUMICRO
             if LCD_USING_CUSTOMER
                 config BSP_LCD_WIDTH
                     int "Specify Width of Resolution"
+                    default 1024 if BOARD_USING_LCM_RGB2VGA
                     default 1920
 
                 config BSP_LCD_HEIGHT
                     int "Specify Height of Resolution"
+                    default 1080 if BOARD_USING_LCM_RGB2HDMI || BOARD_USING_LCM_RGB2EDP
+                    default 768  if BOARD_USING_LCM_RGB2VGA
                     default 1200
 
                 config BSP_LCD_HSL
                     int "Specify Horizontal Sync Length"
+                    default 44   if BOARD_USING_LCM_RGB2HDMI
+                    default 160  if BOARD_USING_LCM_RGB2EDP
+                    default 136  if BOARD_USING_LCM_RGB2VGA
                     default 16
 
                 config BSP_LCD_HFP
                     int "Specify Horizontal Front Porch"
+                    default 88   if BOARD_USING_LCM_RGB2HDMI
+                    default 48   if BOARD_USING_LCM_RGB2EDP
+                    default 24   if BOARD_USING_LCM_RGB2VGA
                     default 32
 
                 config BSP_LCD_HBP
                     int "Specify Horizontal Back Porch"
+                    default 148  if BOARD_USING_LCM_RGB2HDMI
+                    default 32   if BOARD_USING_LCM_RGB2EDP
+                    default 160  if BOARD_USING_LCM_RGB2VGA
                     default 16
 
                 config BSP_LCD_VSL
                     int "Specify Vertical Sync Len"
+                    default 5    if BOARD_USING_LCM_RGB2HDMI
+                    default 31   if BOARD_USING_LCM_RGB2EDP
+                    default 6    if BOARD_USING_LCM_RGB2VGA
                     default 2
 
                 config BSP_LCD_VFP
                     int "Specify Vertical Front Porch"
+                    default 4    if BOARD_USING_LCM_RGB2HDMI
+                    default 3    if BOARD_USING_LCM_RGB2EDP || BOARD_USING_LCM_RGB2VGA
                     default 15
 
                 config BSP_LCD_VBP
                     int "Specify Vertical Back Porch"
+                    default 36   if BOARD_USING_LCM_RGB2HDMI
+                    default 5    if BOARD_USING_LCM_RGB2EDP
+                    default 29   if BOARD_USING_LCM_RGB2VGA
                     default 18
 
                 config BSP_LCD_PIXEL_CLOCK
                     int "Specify Pixel Clock frequency"
+                    default 122512000 if BOARD_USING_LCM_RGB2LVDS
+                    default 148500000 if BOARD_USING_LCM_RGB2HDMI
+                    default 65000000  if BOARD_USING_LCM_RGB2VGA
                     default 148000000
             endif
 

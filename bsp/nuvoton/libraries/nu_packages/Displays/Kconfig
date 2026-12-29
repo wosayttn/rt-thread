@@ -212,6 +212,8 @@ menu "Displays"
         if NU_PKG_USING_DISPLIB
             choice
                 prompt "Select one DISP converter"
+                default NU_PKG_USING_DISPLIB_LT8918 if BOARD_USING_LCM_RGB2MIPI
+                default NU_PKG_USING_DISPLIB_LT8718 if BOARD_USING_LCM_RGB2EDP
                 default NU_PKG_USING_DISPLIB_LT8618
 
                 config NU_PKG_USING_DISPLIB_LT8918

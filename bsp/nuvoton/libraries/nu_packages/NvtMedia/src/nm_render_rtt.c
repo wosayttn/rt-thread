@@ -32,6 +32,9 @@
 #define NM_DEFAULT_OFFSCREEN_W  480U
 #define NM_DEFAULT_OFFSCREEN_H  272U
 #define NM_DEFAULT_VOLUME       60
+#define NM_VDISP_STACK_SIZE     4096U
+#define NM_VDISP_PRIO           11U
+#define NM_VDISP_SLICE          5U
 
 #if !defined(RTGRAPHIC_PIXEL_FORMAT_NV12)
 #define RTGRAPHIC_PIXEL_FORMAT_NV12 (RTGRAPHIC_PIXEL_FORMAT_RESERVED + 1)
@@ -45,6 +48,126 @@ static struct rt_device_graphic_info s_gfx_info;
 static rt_int32_t                    s_cur_volume     = NM_DEFAULT_VOLUME;
 static volatile rt_uint32_t          s_lcd_flushes    = 0U;
 static volatile rt_uint32_t          s_audio_writes   = 0U;
+static rt_thread_t                   s_disp_thread    = RT_NULL;
+static rt_sem_t                      s_disp_sem       = RT_NULL;
+static rt_sem_t                      s_disp_done_sem  = RT_NULL;
+static void *volatile                s_pending_fb     = RT_NULL;
+static volatile rt_bool_t            s_disp_exit      = RT_FALSE;
+
+static void nm_rtt_disp_worker_entry(void *param)
+{
+    RT_UNUSED(param);
+
+    while (!s_disp_exit)
+    {
+        if (rt_sem_take(s_disp_sem, RT_WAITING_FOREVER) != RT_EOK)
+        {
+            continue;
+        }
+
+        while (!s_disp_exit)
+        {
+            rt_base_t level = rt_hw_interrupt_disable();
+            void *fb        = s_pending_fb;
+            s_pending_fb    = RT_NULL;
+            rt_hw_interrupt_enable(level);
+
+            if (fb == RT_NULL)
+            {
+                break;
+            }
+
+            if (s_lcd_dev != RT_NULL)
+            {
+                (void)rt_device_control(s_lcd_dev, RTGRAPHIC_CTRL_PAN_DISPLAY, fb);
+            }
+            s_lcd_flushes++;
+        }
+    }
+
+    if (s_disp_done_sem != RT_NULL)
+    {
+        (void)rt_sem_release(s_disp_done_sem);
+    }
+}
+
+static rt_err_t nm_rtt_disp_worker_start(void)
+{
+    rt_uint8_t prio = (NM_VDISP_PRIO < RT_THREAD_PRIORITY_MAX)
+                      ? (rt_uint8_t)NM_VDISP_PRIO
+                      : (rt_uint8_t)(RT_THREAD_PRIORITY_MAX - 2U);
+
+    s_disp_exit  = RT_FALSE;
+    s_pending_fb = RT_NULL;
+
+    s_disp_sem = rt_sem_create("nm_dsem", 0, RT_IPC_FLAG_PRIO);
+    if (s_disp_sem == RT_NULL)
+    {
+        return -RT_ENOMEM;
+    }
+
+    s_disp_done_sem = rt_sem_create("nm_ddone", 0, RT_IPC_FLAG_PRIO);
+    if (s_disp_done_sem == RT_NULL)
+    {
+        (void)rt_sem_delete(s_disp_sem);
+        s_disp_sem = RT_NULL;
+        return -RT_ENOMEM;
+    }
+
+    s_disp_thread = rt_thread_create("nm_vdisp",
+                                     nm_rtt_disp_worker_entry,
+                                     RT_NULL,
+                                     NM_VDISP_STACK_SIZE,
+                                     prio,
+                                     NM_VDISP_SLICE);
+    if (s_disp_thread == RT_NULL)
+    {
+        (void)rt_sem_delete(s_disp_done_sem);
+        (void)rt_sem_delete(s_disp_sem);
+        s_disp_done_sem = RT_NULL;
+        s_disp_sem      = RT_NULL;
+        return -RT_ENOMEM;
+    }
+
+    (void)rt_thread_startup(s_disp_thread);
+    return RT_EOK;
+}
+
+static void nm_rtt_disp_worker_stop(void)
+{
+    if (s_disp_thread != RT_NULL)
+    {
+        rt_base_t level = rt_hw_interrupt_disable();
+        s_disp_exit     = RT_TRUE;
+        s_pending_fb    = RT_NULL;
+        rt_hw_interrupt_enable(level);
+
+        if (s_disp_sem != RT_NULL)
+        {
+            (void)rt_sem_release(s_disp_sem);
+        }
+        if (s_disp_done_sem != RT_NULL)
+        {
+            (void)rt_sem_take(s_disp_done_sem, RT_WAITING_FOREVER);
+        }
+        rt_thread_mdelay(2);
+        s_disp_thread = RT_NULL;
+    }
+
+    if (s_disp_done_sem != RT_NULL)
+    {
+        (void)rt_sem_delete(s_disp_done_sem);
+        s_disp_done_sem = RT_NULL;
+    }
+    if (s_disp_sem != RT_NULL)
+    {
+        (void)rt_sem_delete(s_disp_sem);
+        s_disp_sem = RT_NULL;
+    }
+
+    s_disp_exit  = RT_FALSE;
+    s_pending_fb = RT_NULL;
+}
 
 static void nm_rtt_fill_nv12_black_slot(rt_uint8_t *slot_base, rt_uint32_t width, rt_uint32_t height, rt_uint32_t slot_bytes)
 {
@@ -203,6 +326,7 @@ static rt_err_t nm_rtt_init_video(S_NM_VIDEO_CTX *flush_video_ctx)
         flush_video_ctx->u32DataSize  = slot_bytes;
         flush_video_ctx->u32DataLimit = vram_limit;
         flush_video_ctx->pu8DataBuf   = (uint8_t *)PA2VA(s_video_ring_fb);
+        (void)nm_rtt_disp_worker_start();
         return RT_EOK;
     }
 
@@ -213,6 +337,7 @@ static rt_err_t nm_rtt_init_video(S_NM_VIDEO_CTX *flush_video_ctx)
     flush_video_ctx->u32DataSize  = slot_bytes;
     flush_video_ctx->u32DataLimit = vram_limit;
     flush_video_ctx->pu8DataBuf   = (uint8_t *)s_gfx_info.framebuffer;
+    (void)nm_rtt_disp_worker_start();
 
     return RT_EOK;
 }
@@ -292,6 +417,8 @@ static rt_err_t nm_rtt_init_audio(rt_uint32_t sample_rate, rt_uint32_t channels)
 
 static void nm_rtt_render_final(void)
 {
+    nm_rtt_disp_worker_stop();
+
     if (s_snd_dev != RT_NULL)
     {
         (void)rt_device_close(s_snd_dev);
@@ -355,6 +482,20 @@ static void nm_rtt_render_video_flush(S_NM_VIDEO_CTX *video_ctx)
 {
     if ((video_ctx == RT_NULL) || (video_ctx->pu8DataBuf == RT_NULL))
     {
+        return;
+    }
+
+    if ((s_disp_thread != RT_NULL) && (s_disp_sem != RT_NULL))
+    {
+        rt_base_t level     = rt_hw_interrupt_disable();
+        rt_bool_t need_wake = (s_pending_fb == RT_NULL) ? RT_TRUE : RT_FALSE;
+        s_pending_fb        = video_ctx->pu8DataBuf;
+        rt_hw_interrupt_enable(level);
+
+        if (need_wake)
+        {
+            (void)rt_sem_release(s_disp_sem);
+        }
         return;
     }
 

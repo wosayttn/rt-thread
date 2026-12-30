@@ -79,6 +79,10 @@ void machine_reset(void)
     rt_kprintf("machine_reset...\n");
     rt_hw_interrupt_disable();
 
+#if defined(BSP_USING_SSMCC)
+    SSMCC_CloseChannels();
+#endif
+
     SYS->IPRST0 = SYS_IPRST0_CHIPRST_Msk;
     SYS->IPRST0 = 0;
     while (1);
@@ -284,11 +288,17 @@ void nu_clock_raise(void)
         return;
     }
 
+    /* Park SYSCLK0 on SYSPLL while reprogramming EPLL */
+    CLK->CLKSEL0 = (CLK->CLKSEL0 & (~CLK_CLKSEL0_SYSCK0SEL_Msk)) | CLK_CLKSEL0_SYSCK0SEL_SYSPLL;
+
     CLK_SetPLLFreq(APLL, PLL_OPMODE_INTEGER, u32PllRefClk, 144000000ul);
     CLK_SetPLLFreq(EPLL, PLL_OPMODE_INTEGER, u32PllRefClk, 500000000ul);
 
     /* Waiting clock ready */
     CLK_WaitClockReady(CLK_STATUS_APLLSTB_Msk | CLK_STATUS_EPLLSTB_Msk);
+
+    /* Switch SYSCLK0 (VDEC / AXI0) to EPLL/2 = 250 MHz */
+    CLK->CLKSEL0 = (CLK->CLKSEL0 & (~CLK_CLKSEL0_SYSCK0SEL_Msk)) | CLK_CLKSEL0_SYSCK0SEL_EPLL_DIV2;
 
 #if defined(DEF_RAISING_CPU_FREQUENCY)
     /* Switch clock source of CA35 to DDRPLL before raising CA-PLL */

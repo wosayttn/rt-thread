@@ -58,7 +58,7 @@ objs += group
 
 subdir_deps = {
     'aarch64': 'USE_MA35_AARCH64',
-    'cherryusb': 'RT_USING_CHERRYUSB',
+    'cherryusb_port': 'RT_USING_CHERRYUSB',
     'gfx': 'BSP_USING_GFX',
     'gmac': 'BSP_USING_GMAC',
     'nfi': 'BSP_USING_NFI',

@@ -98,7 +98,11 @@ static int I2C_WriteNAU8822(uint8_t u8addr, uint16_t u16data)
 
     if (g_I2cBusDev && rt_i2c_transfer(g_I2cBusDev, &msg, 1) != 1)
     {
-        rt_kprintf("[Failed] addr=%d, data=%d\n", u8addr, u16data);
+        /* Reg 0 write triggers immediate software reset; NACK on the final byte is expected. */
+        if (u8addr != 0U)
+        {
+            LOG_E("[Failed] addr=%d, data=%d", u8addr, u16data);
+        }
         return -RT_ERROR;
     }
 

@@ -91,7 +91,7 @@ static int audio_test(int argc, char **argv)
 }
 
 #ifdef FINSH_USING_MSH
-    MSH_CMD_EXPORT_ALIAS(audio_test, nu_audio_test, Audio record / replay);
+    MSH_CMD_EXPORT_ALIAS(audio_test, nu_audio_test, audio record/replay test: nu_audio_test [replay]);
 #endif
 
 
@@ -142,7 +142,7 @@ static int audio_overnight(int argc, char **argv)
 }
 
 #ifdef FINSH_USING_MSH
-    MSH_CMD_EXPORT_ALIAS(audio_overnight, nu_audio_overnight, auto test record / replay);
+    MSH_CMD_EXPORT_ALIAS(audio_overnight, nu_audio_overnight, audio loop record/replay test: nu_audio_overnight [once]);
 #endif
 
 #endif /* PKG_USING_WAVPLAYER */

@@ -24,6 +24,11 @@
 
 static struct rt_i2c_bus_device *g_I2cBusDev = NULL;
 S_NU_NAU8822_CONFIG *g_psCodecConfig = NULL;
+static rt_bool_t s_bCodecInited = RT_FALSE;
+static rt_bool_t s_bAnalogMuted = RT_TRUE;
+static rt_bool_t s_bPhonejackEnabled = RT_FALSE;
+static rt_uint32_t s_u32Volume = 60U;
+static struct rt_audio_configure s_sCurDspConfig = { 0 };
 
 static rt_err_t nau8822_init(void);
 static rt_err_t nau8822_reset(void);
@@ -35,7 +40,7 @@ nu_acodec_ops nu_acodec_ops_nau8822 = {
     .name = "NAU8822",
     .role = NU_ACODEC_ROLE_MASTER,
     .config = { // Default settings.
-                .samplerate = 16000,
+                .samplerate = 44100,
                 .channels = 2,
                 .samplebits = 16 },
     .nu_acodec_init = nau8822_init,
@@ -129,11 +134,39 @@ static void nau8822_phonejack_set(S_NU_NAU8822_CONFIG *psCodecConfig, int bEnabl
     if (bEnable)
     {
         rt_pin_write(psCodecConfig->pin_phonejack_en, PIN_LOW);
+        s_bPhonejackEnabled = RT_TRUE;
     }
     else
     {
         rt_pin_write(psCodecConfig->pin_phonejack_en, PIN_HIGH);
+        s_bPhonejackEnabled = RT_FALSE;
     }
+}
+
+static void nau8822_apply_volume_regs(rt_uint32_t ui32Value, rt_bool_t bAnalogMute)
+{
+    uint16_t u16MuteBit = bAnalogMute ? 0x040U : 0x000U;
+    uint8_t u8DacGain;
+    uint8_t u8SpkGain;
+
+    if (ui32Value > 100U)
+    {
+        ui32Value = 100U;
+    }
+
+    u8DacGain = (uint8_t)((255U * ui32Value) / 100U);
+    u8SpkGain = (uint8_t)((0x3FU * ui32Value) / 100U);
+
+    I2C_WriteNAU8822(11, (uint16_t)(0x100U | u8DacGain));
+    I2C_WriteNAU8822(12, (uint16_t)(0x100U | u8DacGain));
+
+    /* Keep HP gain at 0x3F (matching legacy loudness); avoid ZC bit since Reg 7[0] CLKEN is 0 */
+    I2C_WriteNAU8822(52, (uint16_t)(0x100U | u16MuteBit | (bAnalogMute ? 0x00U : 0x3FU)));
+    I2C_WriteNAU8822(53, (uint16_t)(0x100U | u16MuteBit | (bAnalogMute ? 0x00U : 0x3FU)));
+
+    /* Speaker gain; avoid ZC bit since Reg 7[0] CLKEN is 0 */
+    I2C_WriteNAU8822(54, (uint16_t)(0x100U | u16MuteBit | (bAnalogMute ? 0x00U : u8SpkGain)));
+    I2C_WriteNAU8822(55, (uint16_t)(0x100U | u16MuteBit | (bAnalogMute ? 0x00U : u8SpkGain)));
 }
 
 static rt_err_t nau8822_probe(void)
@@ -143,8 +176,22 @@ static rt_err_t nau8822_probe(void)
 
 static rt_err_t nau8822_reset(void)
 {
+    /* Mute DAC and isolate external output before resetting internal VMID bias */
+    if (s_bCodecInited)
+    {
+        I2C_WriteNAU8822(10, 0x048); /* DAC soft mute ON */
+        nau8822_delay_ms(15);
+        nau8822_apply_volume_regs(s_u32Volume, RT_TRUE);
+    }
+    nau8822_phonejack_set(g_psCodecConfig, 0);
+    nau8822_delay_ms(10);
+
     I2C_WriteNAU8822(0, 0x000); /* Reset all registers */
     nau8822_delay_ms(30);
+
+    s_bCodecInited = RT_FALSE;
+    s_bAnalogMuted = RT_TRUE;
+    rt_memset(&s_sCurDspConfig, 0, sizeof(s_sCurDspConfig));
 
     LOG_I("Software Reset.");
 
@@ -322,66 +369,58 @@ static rt_err_t nau8822_dsp_config(rt_uint32_t ui32SamplRate, rt_uint8_t u8ChNum
 
 static rt_err_t nau8822_init(void)
 {
-    //input source is MIC
+    /* Keep external amp/jack disabled and DAC/outputs muted during analog bias ramp */
+    nau8822_phonejack_set(g_psCodecConfig, 0);
+
+    /* Tie disabled outputs to VREF via 30k (VROI=1) and mute DAC + HP/SPK at gain 0 first */
+    I2C_WriteNAU8822(49, 0x041); /* Output control + VROI=1 (30k soft tie-off) */
+    I2C_WriteNAU8822(10, 0x048); /* DAC soft mute ENABLED, 128x oversampling */
+    nau8822_apply_volume_regs(s_u32Volume, RT_TRUE); /* HP/SPK muted at min gain */
+
+    /* Step 1: Soft-charge VMID using REFIMP=80k (0b01) instead of 3k fast surge to eliminate pop */
     if (nu_acodec_ops_nau8822.role == NU_ACODEC_ROLE_MASTER)
     {
-        I2C_WriteNAU8822(1, 0x03F); /* PLLEN, MICBIASEN, ABIASEN, IOBUFEN, REFIMP(3kohm)  */
+        I2C_WriteNAU8822(1, 0x03D); /* PLLEN, MICBIASEN, ABIASEN, IOBUFEN, REFIMP(80kohm) */
     }
     else
     {
-        I2C_WriteNAU8822(1, 0x01F); /* MICBIASEN, ABIASEN, IOBUFEN, REFIMP(3kohm)  */
+        I2C_WriteNAU8822(1, 0x01D); /* MICBIASEN, ABIASEN, IOBUFEN, REFIMP(80kohm) */
     }
+    nau8822_delay_ms(150);
 
-    I2C_WriteNAU8822(2, 0x1BF); /* Enable L/R Headphone, ADC Mix/Boost, ADC */
-    I2C_WriteNAU8822(3, 0x07F); /* Enable L/R main mixer, DAC */
+    /* Step 2: Configure audio interface, ADC, mixers, and routing while outputs remain muted */
     I2C_WriteNAU8822(4, 0x010); /* 16-bit word length, I2S format, Stereo */
     I2C_WriteNAU8822(5, 0x000); /* Companding control and loop back mode (all disable) */
-    nau8822_delay_ms(30);
-
     I2C_WriteNAU8822(6, 0x1AD); /* Divide by 6, 16K */
     I2C_WriteNAU8822(7, 0x006); /* 16K for internal filter coefficients */
 
-    //R9 GPIO pin selection for jack detect function, jack detection enable, VREF jack enable
-    //R13 bit mapped selection of which outputs are to be enabled when jack detect is in a logic 1 state
-    //R13 bit mapped selection of which outputs are to be enabled when jack detect is in a logic 0 state
-    //I2C_WriteNAU8822(9,  0x1D0);   /* jack detect 1 */
-    //I2C_WriteNAU8822(13,  0x121);   /* jack detect 2 */
-
-    I2C_WriteNAU8822(10, 0x008); /* DAC soft mute is disabled, DAC oversampling rate is 128x */
     I2C_WriteNAU8822(14, 0x108); /* ADC HP filter is disabled, ADC oversampling rate is 128x */
     I2C_WriteNAU8822(15, 0x1EF); /* ADC left digital volume control */
     I2C_WriteNAU8822(16, 0x1EF); /* ADC right digital volume control */
     I2C_WriteNAU8822(44, 0x033); /* LMICN/LMICP is connected to PGA */
     I2C_WriteNAU8822(47, 0x100); /* Gain value */
     I2C_WriteNAU8822(48, 0x100); /* Gain value */
-
-    I2C_WriteNAU8822(49, 0x40); /* Gain value */
-
     I2C_WriteNAU8822(50, 0x001); /* Left DAC connected to LMIX */
     I2C_WriteNAU8822(51, 0x001); /* Right DAC connected to RMIX */
 
-    I2C_WriteNAU8822(0x34, 0x13F);
-    I2C_WriteNAU8822(0x35, 0x13F);
+    /* Step 3: Enable DAC, mixers, HP, and speaker output stages while still muted */
+    I2C_WriteNAU8822(2, 0x1BF); /* Enable L/R Headphone, ADC Mix/Boost, ADC */
+    I2C_WriteNAU8822(3, 0x07F); /* Enable L/R main mixer, DAC, Speaker */
+    nau8822_delay_ms(30);
 
-#if 1
-    I2C_WriteNAU8822(11, 0x100 | 240);
-    I2C_WriteNAU8822(12, 0x100 | 240);
-    I2C_WriteNAU8822(54, 0x100 | 0x3B);
-    I2C_WriteNAU8822(55, 0x100 | 0x3B);
-#else
-    I2C_WriteNAU8822(11, 0x100 | 255);  // volume 95%
-    I2C_WriteNAU8822(12, 0x100 | 255);  // volume 95%
-    I2C_WriteNAU8822(54, 0x100 | 0x3F); // volume 95%
-    I2C_WriteNAU8822(55, 0x100 | 0x3F); // volume 95%
-#endif
-
-    nu_acodec_ops_nau8822.config.samplerate = 16000;
-    nu_acodec_ops_nau8822.config.channels = 2;
-    nu_acodec_ops_nau8822.config.samplebits = 16;
+    /* Step 4: Settle analog HP/SPK stage & external phonejack once while DAC stays soft-muted */
+    s_bAnalogMuted = RT_FALSE;
+    nau8822_apply_volume_regs(s_u32Volume, RT_FALSE);
+    nau8822_delay_ms(10);
+    nau8822_phonejack_set(g_psCodecConfig, 1);
+    nau8822_delay_ms(10);
 
     nu_acodec_ops_nau8822.config.samplerate = 16000;
     nu_acodec_ops_nau8822.config.channels   = 2;
     nu_acodec_ops_nau8822.config.samplebits = 16;
+
+    s_bCodecInited = RT_TRUE;
+    rt_memset(&s_sCurDspConfig, 0, sizeof(s_sCurDspConfig));
 
     LOG_I("Initialized done.");
 
@@ -391,11 +430,28 @@ static rt_err_t nau8822_init(void)
 static rt_err_t nau8822_dsp_control(struct rt_audio_configure *config)
 {
     rt_err_t result = RT_EOK;
+    rt_bool_t bRateChanged;
     RT_ASSERT(config != RT_NULL);
+
+    if (s_bCodecInited &&
+        (s_sCurDspConfig.samplerate == config->samplerate) &&
+        (s_sCurDspConfig.channels == config->channels) &&
+        (s_sCurDspConfig.samplebits == config->samplebits))
+    {
+        return RT_EOK;
+    }
+
+    bRateChanged = (s_sCurDspConfig.samplerate != config->samplerate) ? RT_TRUE : RT_FALSE;
 
     if ((result = nau8822_dsp_config(config->samplerate, config->channels, config->samplebits)) == RT_EOK)
     {
         rt_memcpy((void *)&nu_acodec_ops_nau8822.config, (void *)config, sizeof(struct rt_audio_configure));
+        rt_memcpy((void *)&s_sCurDspConfig, (void *)config, sizeof(struct rt_audio_configure));
+        if (bRateChanged)
+        {
+            /* Wait for NAU8822 internal PLL to settle cleanly while DAC is soft-muted */
+            nau8822_delay_ms(20);
+        }
     }
     return result;
 }
@@ -406,29 +462,55 @@ static rt_err_t nau8822_mixer_control(rt_uint32_t ui32Units, rt_uint32_t ui32Val
     {
     case AUDIO_MIXER_MUTE:
     {
-        uint16_t u16Data;
+        uint16_t u16Data = 0x008U;
+
+        if (!s_bCodecInited)
+        {
+            return RT_EOK;
+        }
+
         I2C_ReadNAU8822(10, &u16Data);
         if (ui32Value)
         {
-            I2C_WriteNAU8822(10, u16Data | (1 << 6));
-            nau8822_phonejack_set(g_psCodecConfig, 0);
+            /* Use smooth digital DAC soft-mute; keep VMID and phonejack steady to avoid amp click */
+            if (!(u16Data & (1U << 6)))
+            {
+                I2C_WriteNAU8822(10, (uint16_t)(u16Data | (1U << 6)));
+                nau8822_delay_ms(15);
+            }
         }
         else
         {
-            I2C_WriteNAU8822(10, u16Data & ~(1 << 6));
-            nau8822_phonejack_set(g_psCodecConfig, 1);
+            /* Release analog HP/SPK mute and enable external phonejack once after cold init */
+            if (s_bAnalogMuted)
+            {
+                s_bAnalogMuted = RT_FALSE;
+                nau8822_apply_volume_regs(s_u32Volume, RT_FALSE);
+                nau8822_delay_ms(5);
+            }
+            if (!s_bPhonejackEnabled)
+            {
+                nau8822_phonejack_set(g_psCodecConfig, 1);
+                nau8822_delay_ms(10);
+            }
+            if (u16Data & (1U << 6))
+            {
+                I2C_WriteNAU8822(10, (uint16_t)(u16Data & ~(1U << 6)));
+            }
         }
     }
     break;
     case AUDIO_MIXER_VOLUME:
     {
-        uint8_t u8GAIN = 256 * ui32Value / 100;
-        I2C_WriteNAU8822(11, 0x100 | u8GAIN);
-        I2C_WriteNAU8822(12, 0x100 | u8GAIN);
-
-        u8GAIN = 0x3F * ui32Value / 100;
-        I2C_WriteNAU8822(54, 0x100 | u8GAIN);
-        I2C_WriteNAU8822(55, 0x100 | u8GAIN);
+        if (ui32Value > 100U)
+        {
+            ui32Value = 100U;
+        }
+        s_u32Volume = ui32Value;
+        if (s_bCodecInited)
+        {
+            nau8822_apply_volume_regs(s_u32Volume, s_bAnalogMuted);
+        }
     }
     break;
     case AUDIO_MIXER_QUERY:

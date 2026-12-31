@@ -128,7 +128,7 @@ static int rtp_broadcast_start(int argc, char **argv)
     {
         (void)render_fini();
         render_release_session();
-        LOG_E("rtp_broadcast_start failed (%d)", (int)ret);
+        LOG_E("nu_rtp_broadcast_start failed (%d)", (int)ret);
         return -1;
     }
 

@@ -822,22 +822,6 @@ static int rt_hw_sdh_init(void)
 }
 INIT_DEVICE_EXPORT(rt_hw_sdh_init);
 
-void nu_sd_attach(void)
-{
-    int i;
-
-    /* ready to change */
-    for (i = (SDH_START + 1); i < SDH_CNT; i++)
-    {
-        if (nu_sdh_arr[i].host &&
-            (SDH_GetCD((SDH_T *)nu_sdh_arr[i].m_module.base) || nu_sdh_arr[i].host->card))
-        {
-            mmcsd_change(nu_sdh_arr[i].host);
-        }
-    }
-}
-MSH_CMD_EXPORT(nu_sd_attach, attach card);
-
 void nu_sd_regdump(void)
 {
     int i;

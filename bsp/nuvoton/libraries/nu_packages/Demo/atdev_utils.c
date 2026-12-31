@@ -18,8 +18,7 @@ static void at_wifi_set(int argc, char **argv)
     /* If the number of arguments less than 2 */
     if (argc != 3)
     {
-        rt_kprintf("\n");
-        rt_kprintf("at_wifi_set <ssid> <password>\n");
+        rt_kprintf("Usage: nu_at_wifi_set <ssid> <password>\n");
         return ;
     }
 
@@ -37,7 +36,7 @@ static void at_wifi_set(int argc, char **argv)
 }
 
 #ifdef FINSH_USING_MSH
-    MSH_CMD_EXPORT_ALIAS(at_wifi_set, nu_at_wifi_set, AT device wifi set ssid / password function);
+    MSH_CMD_EXPORT_ALIAS(at_wifi_set, nu_at_wifi_set, set AT Wi-Fi credentials: nu_at_wifi_set <ssid> <password>);
 #endif
 
 #endif /* #if defined(PKG_USING_AT_DEVICE) */

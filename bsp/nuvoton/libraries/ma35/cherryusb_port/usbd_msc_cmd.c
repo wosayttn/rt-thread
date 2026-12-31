@@ -1006,11 +1006,11 @@ static rt_err_t msc_resolve_target(const char *target_arg,
             }
         }
 #endif
-        rt_strncpy(canonical_target, "nfi", canonical_sz - 1U);
+        rt_strncpy(canonical_target, "rawnand", canonical_sz - 1U);
         canonical_target[canonical_sz - 1U] = '\0';
         rt_strncpy(dev_name, "blk_rawnd1", dev_name_sz - 1U);
         dev_name[dev_name_sz - 1U] = '\0';
-        rt_strncpy(mnt_path, "/nfi", mnt_path_sz - 1U);
+        rt_strncpy(mnt_path, "/rawnand", mnt_path_sz - 1U);
         mnt_path[mnt_path_sz - 1U] = '\0';
         return (rt_device_find(dev_name) != RT_NULL) ? RT_EOK : -RT_ENOENT;
     }
@@ -1032,7 +1032,7 @@ static rt_err_t msc_resolve_target(const char *target_arg,
         canonical_target[canonical_sz - 1U] = '\0';
         rt_strncpy(dev_name, "blk_nand1", dev_name_sz - 1U);
         dev_name[dev_name_sz - 1U] = '\0';
-        rt_strncpy(mnt_path, "/nand", mnt_path_sz - 1U);
+        rt_strncpy(mnt_path, "/spinand", mnt_path_sz - 1U);
         mnt_path[mnt_path_sz - 1U] = '\0';
         return (rt_device_find(dev_name) != RT_NULL) ? RT_EOK : -RT_ENOENT;
     }
@@ -1176,11 +1176,11 @@ static rt_err_t msc_resolve_target(const char *target_arg,
 
     if (rt_strcmp(target_arg, "blk_rawnd1") == 0)
     {
-        rt_strncpy(mnt_path, "/nfi", mnt_path_sz - 1U);
+        rt_strncpy(mnt_path, "/rawnand", mnt_path_sz - 1U);
     }
     else if (rt_strcmp(target_arg, "blk_nand1") == 0)
     {
-        rt_strncpy(mnt_path, "/nand", mnt_path_sz - 1U);
+        rt_strncpy(mnt_path, "/spinand", mnt_path_sz - 1U);
     }
     else if ((rt_strcmp(target_arg, "sd1") == 0) || (rt_strncmp(target_arg, "sd1p", 4U) == 0))
     {
@@ -1192,7 +1192,7 @@ static rt_err_t msc_resolve_target(const char *target_arg,
     }
     else if (rt_strcmp(target_arg, "filesystem") == 0)
     {
-        rt_strncpy(mnt_path, "/sf", mnt_path_sz - 1U);
+        rt_strncpy(mnt_path, "/spinor", mnt_path_sz - 1U);
     }
     mnt_path[mnt_path_sz - 1U] = '\0';
 

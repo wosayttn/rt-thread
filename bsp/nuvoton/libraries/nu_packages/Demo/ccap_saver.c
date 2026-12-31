@@ -42,6 +42,7 @@ typedef struct
     char *thread_name;
     char *devname_ccap;
     char *devname_sensor;
+    char  save_dir[96];
 } ccap_grabber_param;
 typedef ccap_grabber_param *ccap_grabber_param_t;
 
@@ -402,25 +403,31 @@ static void ccap_grabber(void *parameter)
 
         if (sGrabberContext.u32FrameEnd == 30)
         {
-            char szFilename[64];
+            char szFilename[160];
+            const char *dir_prefix = (rt_strcmp(psGrabberParam->save_dir, "/") == 0) ? "" : psGrabberParam->save_dir;
             uint32_t u32Factor = 0;
 
-            LOG_I("%s Capturing %d", psGrabberParam->devname_ccap, sGrabberContext.u32FrameEnd);
+            LOG_I("%s Capturing %d -> '%s'",
+                  psGrabberParam->devname_ccap,
+                  sGrabberContext.u32FrameEnd,
+                  psGrabberParam->save_dir);
 
 #if defined(CCAP_CTL_PLNEN)
             if (sGrabberContext.sCcapConfig.sPipeInfo_Planar.u32PixFmt == CCAP_PAR_PLNFMT_YUV420)
             {
                 u32Factor = 3;
-                rt_snprintf(szFilename, sizeof(szFilename), "/%08d_%dx%d.yuv420p",
-                            rt_tick_get(),
+                rt_snprintf(szFilename, sizeof(szFilename), "%s/%08u_%dx%d.yuv420p",
+                            dir_prefix,
+                            (unsigned int)rt_tick_get(),
                             sGrabberContext.sCcapConfig.sPipeInfo_Planar.u32Width,
                             sGrabberContext.sCcapConfig.sPipeInfo_Planar.u32Height);
             }
             else if (sGrabberContext.sCcapConfig.sPipeInfo_Planar.u32PixFmt == CCAP_PAR_PLNFMT_YUV422)
             {
                 u32Factor = 4;
-                rt_snprintf(szFilename, sizeof(szFilename), "/%08d_%s_%dx%d.yuv422p",
-                            rt_tick_get(),
+                rt_snprintf(szFilename, sizeof(szFilename), "%s/%08u_%s_%dx%d.yuv422p",
+                            dir_prefix,
+                            (unsigned int)rt_tick_get(),
                             psGrabberParam->devname_ccap,
                             sGrabberContext.sCcapConfig.sPipeInfo_Planar.u32Width,
                             sGrabberContext.sCcapConfig.sPipeInfo_Planar.u32Height);
@@ -428,14 +435,15 @@ static void ccap_grabber(void *parameter)
 
             if (u32Factor > 0)
             {
-                /* Save YUV422 or YUV420 frame from packet pipe*/
+                /* Save YUV422 or YUV420 frame from planar pipe */
                 ccap_save_frame(szFilename, (const void *)sGrabberContext.sCcapConfig.sPipeInfo_Planar.pu8FarmAddr, sGrabberContext.sCcapConfig.sPipeInfo_Planar.u32Width * sGrabberContext.sCcapConfig.sPipeInfo_Planar.u32Height * u32Factor / 2);
             }
 #endif
 
-            /* Save RGB565 frame from packet pipe*/
-            rt_snprintf(szFilename, sizeof(szFilename), "/%08d_%s_%dx%d.rgb565",
-                        rt_tick_get(),
+            /* Save RGB565 frame from packet pipe */
+            rt_snprintf(szFilename, sizeof(szFilename), "%s/%08u_%s_%dx%d.rgb565",
+                        dir_prefix,
+                        (unsigned int)rt_tick_get(),
                         psGrabberParam->devname_ccap,
                         sGrabberContext.sCcapConfig.sPipeInfo_Packet.u32Width,
                         sGrabberContext.sCcapConfig.sPipeInfo_Packet.u32Height);
@@ -485,17 +493,98 @@ static void ccap_grabber_create(ccap_grabber_param_t psGrabberParam)
     }
 }
 
-int ccap_saver(void)
+static const char *ccap_saver_resolve_dir(const char *arg_dir)
 {
+    static const char *const s_candidates[] =
+    {
+        "/sd1",
+        "/sd0",
+        "/rawnand",
+        "/spinand",
+        "/udisk",
+        "/spinor",
+        "/nfi",
+        "/nand",
+        "/sf",
+        "/tmp",
+        "/",
+    };
+    rt_size_t i;
+
+    if ((arg_dir != RT_NULL) && (arg_dir[0] != '\0'))
+    {
+        return arg_dir;
+    }
+
+    for (i = 0U; i < (sizeof(s_candidates) / sizeof(s_candidates[0])); i++)
+    {
+        char probe[64];
+        int fd;
+
+        if (rt_strcmp(s_candidates[i], "/") == 0)
+        {
+            rt_snprintf(probe, sizeof(probe), "/.ccap_wtest");
+        }
+        else
+        {
+            rt_snprintf(probe, sizeof(probe), "%s/.ccap_wtest", s_candidates[i]);
+        }
+
+        fd = open(probe, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+        if (fd >= 0)
+        {
+            close(fd);
+            (void)unlink(probe);
+            return s_candidates[i];
+        }
+    }
+
+    return RT_NULL;
+}
+
+int ccap_saver(int argc, char **argv)
+{
+    char dir_buf[96];
+    const char *save_dir;
+    rt_size_t len;
+
+    if ((argc > 2) ||
+        ((argc == 2) && ((rt_strcmp(argv[1], "-h") == 0) || (rt_strcmp(argv[1], "--help") == 0))))
+    {
+        rt_kprintf("Usage: nu_ccap_saver [dir]\n");
+        rt_kprintf("  Capture 30 frames from CCAP and save planar/RGB565 frames to [dir].\n");
+        rt_kprintf("  Example: nu_ccap_saver /sd1\n");
+        return 0;
+    }
+
+    save_dir = ccap_saver_resolve_dir((argc == 2) ? argv[1] : RT_NULL);
+    if (save_dir == RT_NULL)
+    {
+        LOG_E("No writable filesystem found (root '/' is read-only ROMFS); mount SD/NAND or pass <dir>.");
+        return -1;
+    }
+
+    rt_strncpy(dir_buf, save_dir, sizeof(dir_buf) - 1U);
+    dir_buf[sizeof(dir_buf) - 1U] = '\0';
+    len = rt_strlen(dir_buf);
+    while ((len > 1U) && (dir_buf[len - 1U] == '/'))
+    {
+        dir_buf[--len] = '\0';
+    }
+
 #if defined(BSP_USING_CCAP0)
-    static ccap_grabber_param ccap0_grabber_param = {"grab0", "ccap0", "sensor0"};
+    static ccap_grabber_param ccap0_grabber_param = {"grab0", "ccap0", "sensor0", ""};
+    rt_strncpy(ccap0_grabber_param.save_dir, dir_buf, sizeof(ccap0_grabber_param.save_dir) - 1U);
+    ccap0_grabber_param.save_dir[sizeof(ccap0_grabber_param.save_dir) - 1U] = '\0';
     ccap_grabber_create(&ccap0_grabber_param);
 #endif
 #if defined(BSP_USING_CCAP1)
-    static ccap_grabber_param ccap1_grabber_param = {"grab1", "ccap1", "sensor1"};
+    static ccap_grabber_param ccap1_grabber_param = {"grab1", "ccap1", "sensor1", ""};
+    rt_strncpy(ccap1_grabber_param.save_dir, dir_buf, sizeof(ccap1_grabber_param.save_dir) - 1U);
+    ccap1_grabber_param.save_dir[sizeof(ccap1_grabber_param.save_dir) - 1U] = '\0';
     ccap_grabber_create(&ccap1_grabber_param);
 #endif
     return 0;
 }
-MSH_CMD_EXPORT_ALIAS(ccap_saver, nu_ccap_saver, camera saver demo);
+MSH_CMD_EXPORT_ALIAS(ccap_saver, nu_ccap_saver, camera saver demo: nu_ccap_saver [dir]);
 #endif

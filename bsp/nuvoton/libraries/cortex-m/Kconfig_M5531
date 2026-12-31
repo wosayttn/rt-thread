@@ -382,9 +382,6 @@ menuconfig BSP_USING_RTC
     if BSP_USING_RTC
         config NU_RTC_SUPPORT_IO_RW
             bool "Support device RW entry"
-
-        config NU_RTC_SUPPORT_MSH_CMD
-            bool "Support module shell command"
     endif
 
 menuconfig BSP_USING_SCUART

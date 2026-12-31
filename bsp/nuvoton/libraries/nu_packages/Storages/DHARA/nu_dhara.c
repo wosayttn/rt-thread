@@ -14,6 +14,7 @@
 #include <rtthread.h>
 
 #if defined(RT_USING_DFS)
+#include <dfs_file.h>
 #include <dfs_fs.h>
 #endif
 
@@ -382,15 +383,29 @@ rt_err_t nu_dhara_mount_fatfs(const char *mtd_name,
 #endif
 }
 
+#if defined(RT_USING_DFS) && defined(RT_USING_DFS_ROMFS)
+static const char *nu_dhara_pick_mnt(const char *preferred, const char *fallback)
+{
+    struct stat st;
+
+    if (dfs_file_stat(preferred, &st) == 0)
+    {
+        return preferred;
+    }
+
+    return fallback;
+}
+#endif
+
 int nu_dhara_mnt_init(void)
 {
 #if defined(RT_USING_DFS) && defined(RT_USING_DFS_ELMFAT) && !defined(PKG_USING_DFS_YAFFS)
-    const char *nand_mnt = "/nand";
-    const char *nfi_mnt = "/nfi";
-
-#if !defined(RT_USING_DFS_ROMFS)
-    nand_mnt = "/";
-    nfi_mnt = "/";
+#if defined(RT_USING_DFS_ROMFS)
+    const char *nand_mnt = nu_dhara_pick_mnt("/spinand", "/nand");
+    const char *nfi_mnt = nu_dhara_pick_mnt("/rawnand", "/nfi");
+#else
+    const char *nand_mnt = "/";
+    const char *nfi_mnt = "/";
 #endif
 
     if (rt_device_find("nand1") != RT_NULL)

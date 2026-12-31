@@ -706,22 +706,26 @@ static void nu_disp_dump_info(void)
     LOG_I("Blank:%d", g_u32VSyncBlank);
     LOG_I("FIFO underflow - Video:%d Overlay:%d", s_u32VideoUnderFlow, s_u32OverlayUnderFlow);
 }
-MSH_CMD_EXPORT(nu_disp_dump_info, dump some information);
+MSH_CMD_EXPORT(nu_disp_dump_info, dump DISP VSync and underflow counters);
 
 
 static int nu_disp_set_fps(int argc, char **argv)
 {
     uint32_t arg;
 
-    if (argc < 2 || sscanf(argv[1], "%u", &arg) != 1)
+    if (argc != 2 || sscanf(argv[1], "%u", &arg) != 1 || arg == 0U)
+    {
+        rt_kprintf("Usage: nu_disp_set_fps <fps>\n");
+        rt_kprintf("  Example: nu_disp_set_fps 50\n");
         return -1;
+    }
 
     DISP_LCDTIMING_SetFPS(arg);
     LOG_I("Set FPS to %u", arg);
 
     return 0;
 }
-MSH_CMD_EXPORT(nu_disp_set_fps, e.g: nu_disp_set_fps fps);
+MSH_CMD_EXPORT(nu_disp_set_fps, set LCD target FPS: nu_disp_set_fps <fps>);
 
 
 #if defined(DISP_USING_OVERLAY)
@@ -739,15 +743,19 @@ static int nu_disp_set_colkey(int argc, char **argv)
 {
     uint32_t arg;
 
-    if (argc < 2 || sscanf(argv[1], "%x", &arg) != 1)
+    if (argc != 2 || sscanf(argv[1], "%x", &arg) != 1)
+    {
+        rt_kprintf("Usage: nu_disp_set_colkey <hex_color>\n");
+        rt_kprintf("  Example: nu_disp_set_colkey 0xFF00FF\n");
         return -1;
+    }
 
     LOG_I("colkey:0x%08x", arg);
     nu_disp_overlay_set_colkey(arg);
 
     return 0;
 }
-MSH_CMD_EXPORT(nu_disp_set_colkey, e.g: nu_disp_set_colkey colkey);
+MSH_CMD_EXPORT(nu_disp_set_colkey, set overlay color key: nu_disp_set_colkey <hex_color>);
 
 static void nu_disp_show_overlay(void)
 {
@@ -784,25 +792,21 @@ MSH_CMD_EXPORT(nu_disp_overlay_fill_color, fill random color on overlay layer);
 
 static int nu_disp_set_alphablend_opmode(int argc, char **argv)
 {
-    unsigned int index, len, arg[1];
+    unsigned int opmode = 0U;
 
-    rt_memset(arg, 0, sizeof(arg));
-    len = (argc >= 2) ? 2 : argc;
-
-    for (index = 0; index < (len - 1); index ++)
+    if (argc != 2 || sscanf(argv[1], "%x", &opmode) != 1 || opmode > DC_BLEND_MODE_SRC_OUT)
     {
-        if (sscanf(argv[index + 1], "%x", &arg[index]) != 1)
-            return -1;
+        rt_kprintf("Usage: nu_disp_set_alphablend_opmode <mode_hex:0..%u>\n",
+                   (unsigned int)DC_BLEND_MODE_SRC_OUT);
+        return -1;
     }
 
-    LOG_I("opmode:0x%08x", arg[0]);
-
-    if (arg[0] <= DC_BLEND_MODE_SRC_OUT)
-        DISP_SetBlendOpMode(arg[0], eGloAM_NORMAL, eGloAM_NORMAL);
+    LOG_I("opmode:0x%08x", opmode);
+    DISP_SetBlendOpMode(opmode, eGloAM_NORMAL, eGloAM_NORMAL);
 
     return 0;
 }
-MSH_CMD_EXPORT(nu_disp_set_alphablend_opmode, Set alpha blending opmode);
+MSH_CMD_EXPORT(nu_disp_set_alphablend_opmode, set overlay alpha blend mode: nu_disp_set_alphablend_opmode <mode>);
 #endif
 
 #if defined(DISP_USING_CURSOR)

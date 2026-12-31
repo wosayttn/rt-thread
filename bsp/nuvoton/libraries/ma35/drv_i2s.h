@@ -74,6 +74,8 @@ struct nu_i2s
 {
     struct rt_audio_device audio;
     struct rt_audio_configure config;
+    struct rt_audio_configure hw_config;
+    rt_bool_t acodec_inited;
 
     char *name;
     I2S_T *i2s_base;

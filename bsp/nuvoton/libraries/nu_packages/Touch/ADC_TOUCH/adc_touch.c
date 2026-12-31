@@ -756,7 +756,7 @@ static rt_err_t nu_touch_start(int argc, char **argv)
     }
     return 0;
 }
-MSH_CMD_EXPORT(nu_touch_start, e.g : start adc touch);
+MSH_CMD_EXPORT(nu_touch_start, start ADC touch polling thread);
 
 /* Support "nu_touch_stop" command line in msh mode */
 static rt_err_t nu_touch_stop(int argc, char **argv)
@@ -765,7 +765,7 @@ static rt_err_t nu_touch_stop(int argc, char **argv)
     adc_touch_thread = RT_NULL;
     return 0;
 }
-MSH_CMD_EXPORT(nu_touch_stop, e.g : stop adc touch);
+MSH_CMD_EXPORT(nu_touch_stop, stop ADC touch polling thread);
 
 static int nu_touch_autostart(void)
 {
@@ -780,6 +780,6 @@ static rt_err_t nu_touch_calibration(int argc, char **argv)
 
     return 0;
 }
-MSH_CMD_EXPORT(nu_touch_calibration, for adc touch);
+MSH_CMD_EXPORT(nu_touch_calibration, reset ADC touch calibration matrix);
 
 #endif //#if defined(NU_PKG_USING_ADC_TOUCH)

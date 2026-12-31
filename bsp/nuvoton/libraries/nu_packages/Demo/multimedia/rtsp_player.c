@@ -93,7 +93,7 @@ static int rtsp_player_start(int argc, char **argv)
     {
         (void)render_fini();
         render_release_session();
-        LOG_E("rtsp_player_start failed (%d)", (int)ret);
+        LOG_E("nu_rtsp_player_start failed (%d)", (int)ret);
         return -1;
     }
 

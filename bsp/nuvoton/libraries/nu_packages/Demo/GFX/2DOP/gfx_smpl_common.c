@@ -10,8 +10,6 @@
 rt_uint32_t g_gfx_smpl_fb_paddr = 0U;
 uintptr_t g_gfx_smpl_fb_vaddr = 0U;
 
-static rt_bool_t s_demo_lcd_opened = RT_FALSE;
-
 int gfx_demo_printf(const char *fmt, ...)
 {
     va_list args;
@@ -66,12 +64,9 @@ rt_err_t gfx_demo_fb_acquire(struct gfx_demo_fb_ctx *ctx)
         (void)rt_device_control(ctx->lcd_dev, RTGRAPHIC_CTRL_SET_MODE, &pixfmt);
         if (rt_device_control(ctx->lcd_dev, RTGRAPHIC_CTRL_GET_INFO, &ctx->lcd_info) == RT_EOK)
         {
-            if (!s_demo_lcd_opened)
+            if ((ctx->lcd_dev->open_flag & RT_DEVICE_OFLAG_OPEN) == 0U)
             {
-                if (rt_device_open(ctx->lcd_dev, RT_DEVICE_FLAG_RDWR) == RT_EOK)
-                {
-                    s_demo_lcd_opened = RT_TRUE;
-                }
+                (void)rt_device_open(ctx->lcd_dev, RT_DEVICE_FLAG_RDWR);
             }
             (void)rt_device_control(ctx->lcd_dev, RTGRAPHIC_CTRL_POWERON, RT_NULL);
         }
@@ -142,12 +137,15 @@ void gfx_demo_fb_present(struct gfx_demo_fb_ctx *ctx)
         dst.height = (int)ctx->lcd_info.height;
         dst.stride = (int)ctx->lcd_info.pitch;
         dst.format = (ctx->lcd_info.bits_per_pixel == 16) ? GFX_RGB565 : GFX_ARGB8888;
+        dst.clrcolor = (int)COLOR_LCD_BACKGROUND;
         dst.rot = GFX_ROTATION_0;
         dst.rect.tl.x = 0;
         dst.rect.tl.y = 0;
         dst.rect.br.x = (int)ctx->lcd_info.width;
         dst.rect.br.y = (int)ctx->lcd_info.height;
 
+        /* Reset GC520L ROP/Transparency HW state (e.g. after Op 19 glyph session) before stretch-blit */
+        (void)gfx_fill(handle, &dst);
         (void)gfx_blt(handle, &src, &dst);
         (void)gfx_finish(handle);
         (void)gfx_close(handle);

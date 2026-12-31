@@ -78,10 +78,27 @@ typedef struct
 
 static struct rt_semaphore tx_sem;
 static struct rt_semaphore rx_sem;
+static struct rt_semaphore resp_sem;
 static rt_mutex_t          s_tx_mutex  = RT_NULL;
 static rt_device_t         device      = RT_NULL;
 static volatile rt_bool_t  s_whc_ready = RT_FALSE;
+static volatile uint32_t   s_resp_cmd  = 0U;
+static volatile uint32_t   s_resp_val  = 0U;
 static whc_alloc_slot_t    s_alloc_slots[WHC_ALLOC_SLOTS];
+
+static const char *whc_cmd_name(uint32_t raw_cmd)
+{
+    switch ((nu_whc_cmd)(raw_cmd & (~CMD_TYPE_Msk)))
+    {
+    case evCMD_MEM_ALLOCATE: return "MEM_ALLOC";
+    case evCMD_MEM_FREE:     return "MEM_FREE";
+    case evCMD_MEM_COPY:     return "MEM_COPY";
+    case evCMD_DEVMEM_WRITE: return "DEVMEM_WRITE";
+    case evCMD_DEVMEM_READ:  return "DEVMEM_READ";
+    case evCMD_MEM_SET:      return "MEM_SET";
+    default:                 return "UNKNOWN";
+    }
+}
 
 static rt_err_t whc_tx_complete(rt_device_t dev, void *buffer)
 {
@@ -418,6 +435,9 @@ static void whc_daemon(void *parameter)
     ret = rt_sem_init(&rx_sem, "whc_rx", 0, RT_IPC_FLAG_PRIO);
     RT_ASSERT(ret == RT_EOK);
 
+    ret = rt_sem_init(&resp_sem, "whc_rsp", 0, RT_IPC_FLAG_PRIO);
+    RT_ASSERT(ret == RT_EOK);
+
     ret = rt_device_set_tx_complete(device, whc_tx_complete);
     RT_ASSERT(ret == RT_EOK);
 
@@ -457,7 +477,11 @@ static void whc_daemon(void *parameter)
             }
             else if (CMD_IS_RESP(psWhcMem->msg))
             {
-                LOG_I("Get Resp. 0x%08x 0x%08x 0x%08x %u",
+                s_resp_cmd = psWhcMem->msg.u32Cmd;
+                s_resp_val = psWhcMem->msg.u32Addr0;
+                (void)rt_sem_release(&resp_sem);
+                LOG_I("RX RESP [%s] (cmd=0x%08x) val/addr0=0x%08x addr1=0x%08x size=%u",
+                      whc_cmd_name(psWhcMem->msg.u32Cmd),
                       (unsigned int)psWhcMem->msg.u32Cmd,
                       (unsigned int)psWhcMem->msg.u32Addr0,
                       (unsigned int)psWhcMem->msg.u32Addr1,
@@ -511,9 +535,10 @@ void *whc_memcpy(void *pvDst, void *pvSrc, uint32_t u32Size)
 }
 RTM_EXPORT(whc_memcpy);
 
-uint32_t whc_devmem_write(void *pvaddr, uint32_t u32value)
+static rt_err_t whc_devmem_write_sync(void *pvaddr, uint32_t u32value)
 {
     whc_mem sWhcMem;
+    rt_err_t ret;
 
     rt_memset(&sWhcMem, 0, sizeof(sWhcMem));
     sWhcMem.msg.u32Cmd   = PACK_MSG_CMD(evCMD_REQ, evCMD_DEVMEM_WRITE);
@@ -521,14 +546,38 @@ uint32_t whc_devmem_write(void *pvaddr, uint32_t u32value)
     sWhcMem.msg.u32Addr1 = u32value;
     sWhcMem.msg.u32Size  = sizeof(uint32_t);
 
-    (void)send_msg(&sWhcMem);
+    while (rt_sem_trytake(&resp_sem) == RT_EOK)
+    {
+    }
+
+    ret = send_msg(&sWhcMem);
+    if (ret != RT_EOK)
+    {
+        return ret;
+    }
+
+    ret = rt_sem_take(&resp_sem, rt_tick_from_millisecond(500));
+    if (ret != RT_EOK)
+    {
+        LOG_W("Timeout waiting for WHC DEVMEM_WRITE response on %s (is peer whcD running?)",
+              USE_WORMHOLE_CHNAME);
+        return -RT_ETIMEOUT;
+    }
+
+    return RT_EOK;
+}
+
+uint32_t whc_devmem_write(void *pvaddr, uint32_t u32value)
+{
+    (void)whc_devmem_write_sync(pvaddr, u32value);
     return 0U;
 }
 RTM_EXPORT(whc_devmem_write);
 
-uint32_t whc_devmem_read(void *pvaddr)
+static rt_err_t whc_devmem_read_sync(void *pvaddr, uint32_t *pu32OutVal)
 {
     whc_mem sWhcMem;
+    rt_err_t ret;
 
     rt_memset(&sWhcMem, 0, sizeof(sWhcMem));
     sWhcMem.msg.u32Cmd   = PACK_MSG_CMD(evCMD_REQ, evCMD_DEVMEM_READ);
@@ -536,16 +585,63 @@ uint32_t whc_devmem_read(void *pvaddr)
     sWhcMem.msg.u32Addr1 = 0U;
     sWhcMem.msg.u32Size  = sizeof(uint32_t);
 
-    (void)send_msg(&sWhcMem);
-    return 0U;
+    while (rt_sem_trytake(&resp_sem) == RT_EOK)
+    {
+    }
+
+    ret = send_msg(&sWhcMem);
+    if (ret != RT_EOK)
+    {
+        return ret;
+    }
+
+    ret = rt_sem_take(&resp_sem, rt_tick_from_millisecond(500));
+    if (ret != RT_EOK)
+    {
+        LOG_W("Timeout waiting for WHC DEVMEM_READ response on %s (is peer whcD running?)",
+              USE_WORMHOLE_CHNAME);
+        return -RT_ETIMEOUT;
+    }
+
+    if (pu32OutVal != RT_NULL)
+    {
+        *pu32OutVal = s_resp_val;
+    }
+
+    return RT_EOK;
+}
+
+uint32_t whc_devmem_read(void *pvaddr)
+{
+    uint32_t val = 0U;
+
+    (void)whc_devmem_read_sync(pvaddr, &val);
+    return val;
 }
 RTM_EXPORT(whc_devmem_read);
+
+static void whc_devmem_usage(void)
+{
+    rt_kprintf("Usage:\n");
+    rt_kprintf("  nu_whc_devmem <addr>          - Read 32-bit MMIO register via WHC peer core\n");
+    rt_kprintf("  nu_whc_devmem <addr> <value>  - Write 32-bit MMIO register via WHC peer core and read back\n");
+    rt_kprintf("Notes:\n");
+    rt_kprintf("  - <addr> must be 4-byte aligned physical MMIO address in [0x%08x..0x%08x]\n",
+               (unsigned int)WHC_MMIO_PA_START, (unsigned int)WHC_MMIO_PA_END);
+    rt_kprintf("  - Peer core WHC daemon ('whcD' on %s) must be running (e.g. nu_rtp_load_run)\n",
+               USE_WORMHOLE_CHNAME);
+    rt_kprintf("Examples:\n");
+    rt_kprintf("  nu_whc_devmem 0x40460000\n");
+    rt_kprintf("  nu_whc_devmem 0x40460000 0x12345678\n");
+}
 
 void whc_devmem(int argc, char *argv[])
 {
     unsigned int u32Addr = 0U;
     unsigned int value   = 0U;
     unsigned int mode    = 0U;
+    uint32_t read_val    = 0U;
+    rt_err_t ret;
 
     if (!s_whc_ready)
     {
@@ -555,38 +651,59 @@ void whc_devmem(int argc, char *argv[])
 
     if ((argc < 2) || (argc > 3))
     {
-        goto exit_devmem;
+        whc_devmem_usage();
+        return;
     }
 
     if (argc == 3)
     {
         if (rt_sscanf(argv[2], "0x%x", &value) != 1)
         {
-            goto exit_devmem;
+            whc_devmem_usage();
+            return;
         }
         mode = 1U;
     }
 
     if (rt_sscanf(argv[1], "0x%x", &u32Addr) != 1)
     {
-        goto exit_devmem;
+        whc_devmem_usage();
+        return;
     }
     if ((u32Addr & 0x3U) != 0U)
     {
-        goto exit_devmem;
+        rt_kprintf("[whc_devmem] invalid address 0x%08x (must be 4-byte aligned)\n", u32Addr);
+        whc_devmem_usage();
+        return;
     }
 
     if (mode != 0U)
     {
-        (void)whc_devmem_write((void *)(uintptr_t)u32Addr, (uint32_t)value);
+        rt_kprintf("[whc_devmem] TX REQ (%s) -> peer: WRITE [0x%08x] = 0x%08x\n",
+                   USE_WORMHOLE_CHNAME, u32Addr, value);
+        ret = whc_devmem_write_sync((void *)(uintptr_t)u32Addr, (uint32_t)value);
+        if (ret != RT_EOK)
+        {
+            rt_kprintf("[whc_devmem] WRITE FAILED (%d): [0x%08x]\n", (int)ret, u32Addr);
+            return;
+        }
+        rt_kprintf("[whc_devmem] WRITE OK: [0x%08x] = 0x%08x\n", u32Addr, value);
     }
-    rt_kprintf("0x%08x\n", (unsigned int)whc_devmem_read((void *)(uintptr_t)u32Addr));
-    return;
 
-exit_devmem:
-    rt_kprintf("Read: whc_devmem <physical address in hex>\n");
-    rt_kprintf("Write: whc_devmem <physical address in hex> <value in hex format>\n");
+    rt_kprintf("[whc_devmem] TX REQ (%s) -> peer: READ  [0x%08x]\n",
+               USE_WORMHOLE_CHNAME, u32Addr);
+    ret = whc_devmem_read_sync((void *)(uintptr_t)u32Addr, &read_val);
+    if (ret == RT_EOK)
+    {
+        rt_kprintf("[whc_devmem] READ  OK: [0x%08x] = 0x%08x (via %s)\n",
+                   u32Addr, (unsigned int)read_val, USE_WORMHOLE_CHNAME);
+    }
+    else
+    {
+        rt_kprintf("[whc_devmem] READ  FAILED (%d): no response from peer on %s\n",
+                   (int)ret, USE_WORMHOLE_CHNAME);
+    }
 }
-MSH_CMD_EXPORT_ALIAS(whc_devmem, nu_whc_devmem, dump device registers);
+MSH_CMD_EXPORT_ALIAS(whc_devmem, nu_whc_devmem, read/write peer MMIO register via WHC: nu_whc_devmem <addr> [value]);
 
 #endif /* defined(BSP_USING_WHC) */

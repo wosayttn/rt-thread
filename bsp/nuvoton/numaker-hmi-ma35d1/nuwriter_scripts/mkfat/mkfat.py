@@ -75,7 +75,7 @@ PRESETS: Dict[str, NandPreset] = {
     "rawnand": NandPreset(
         name="rawnand",
         pynuwriter_media="nand",
-        mount_point="/nfi",
+        mount_point="/rawnand",
         mtd_name="rawnd1",
         blk_name="blk_rawnd1",
         start_block=64,
@@ -90,7 +90,7 @@ PRESETS: Dict[str, NandPreset] = {
     "spinand": NandPreset(
         name="spinand",
         pynuwriter_media="spinand",
-        mount_point="/nand",
+        mount_point="/spinand",
         mtd_name="nand1",
         blk_name="blk_nand1",
         start_block=64,

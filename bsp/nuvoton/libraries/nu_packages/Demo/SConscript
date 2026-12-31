@@ -12,7 +12,6 @@ core_demo_srcs = [
     'llsi_demo.c',
     'mac_utils.c',
     'slcd_show_tick.c',
-    'wormhole_demo.c',
 ]
 
 modular_demos = [
@@ -20,6 +19,7 @@ modular_demos = [
     ('nu_pkgs_spi_slave_demo', ['spi_slave.c'], 'NU_PKG_USING_SPI_SLAVE_DEMO'),
     ('nu_pkgs_uart_aud_demo', ['uart_aud_utils.c'], 'NU_PKG_USING_UART_AUD_DEMO'),
     ('nu_pkgs_smp_demo', ['smp_demo.c'], 'NU_PKG_USING_SMP_DEMO'),
+    ('nu_pkgs_wormhole_demo', ['wormhole_demo.c'], 'NU_PKG_USING_WORMHOLE_DEMO'),
 ]
 
 group = group + DefineGroup('nu_pkgs_demo', core_demo_srcs, depend=['NU_PKG_USING_DEMO'], CPPPATH=CPPPATH)

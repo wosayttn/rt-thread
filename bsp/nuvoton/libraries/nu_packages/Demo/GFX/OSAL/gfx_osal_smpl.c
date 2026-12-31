@@ -489,7 +489,7 @@ int gfx_osal_start_bg(void)
     }
     else
     {
-        gfx_demo_printf("[GFX OSAL] Background two-thread visual demo started (use gfx_osal_stop to stop).\r\n");
+        gfx_demo_printf("[GFX OSAL] Background two-thread visual demo started (use 'nu_gfx_osal_stop' to stop).\r\n");
     }
 
     gfx_osal_unlock_lifecycle();
@@ -631,7 +631,7 @@ static int gfx_osal_demo(int argc, char **argv)
 
     return gfx_osal_run(rounds);
 }
-MSH_CMD_EXPORT_ALIAS(gfx_osal_demo, nu_gfx_osal_demo, Run MA35 GC520L RT - Thread two - thread OSAL test[rounds]);
+MSH_CMD_EXPORT_ALIAS(gfx_osal_demo, nu_gfx_osal_demo, run MA35 GC520L RT-Thread two-thread OSAL test: nu_gfx_osal_demo [rounds]);
 
 static int gfx_osal_start(int argc, char **argv)
 {
@@ -640,7 +640,7 @@ static int gfx_osal_start(int argc, char **argv)
 
     return gfx_osal_start_bg();
 }
-MSH_CMD_EXPORT_ALIAS(gfx_osal_start, nu_gfx_osal_start, Start continuous background GFX OSAL dual - panel demo);
+MSH_CMD_EXPORT_ALIAS(gfx_osal_start, nu_gfx_osal_start, start continuous background GFX OSAL dual-panel demo);
 
 static int gfx_osal_stop(int argc, char **argv)
 {
@@ -649,7 +649,7 @@ static int gfx_osal_stop(int argc, char **argv)
 
     return gfx_osal_stop_bg();
 }
-MSH_CMD_EXPORT_ALIAS(gfx_osal_stop, nu_gfx_osal_stop, Stop background GFX OSAL dual - panel demo);
+MSH_CMD_EXPORT_ALIAS(gfx_osal_stop, nu_gfx_osal_stop, stop background GFX OSAL dual-panel demo);
 
 static int gfx_demo(int argc, char **argv)
 {
@@ -679,4 +679,4 @@ static int gfx_demo(int argc, char **argv)
                     (ret_osal == 0) ? "PASS" : "FAIL");
     return -1;
 }
-MSH_CMD_EXPORT_ALIAS(gfx_demo, nu_gfx_demo, Run full MA35 GC520L 2DOP + RT - Thread OSAL verification suite);
+MSH_CMD_EXPORT_ALIAS(gfx_demo, nu_gfx_demo, run full MA35 GC520L 2DOP + OSAL verification: nu_gfx_demo [rounds]);

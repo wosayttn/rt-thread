@@ -247,42 +247,6 @@ static rt_err_t nu_rtc_set_alarm(struct rt_rtc_wkalarm *alarm)
 #endif
 }
 
-#if defined(NU_RTC_SUPPORT_MSH_CMD)
-/* Support "rtc_set_date" command line in msh mode */
-static rt_err_t msh_rtc_set_date(int argc, char **argv)
-{
-    rt_uint32_t index, len, arg[3];
-
-    rt_memset(arg, 0, sizeof(arg));
-    len = (argc >= 4) ? 4 : argc;
-
-    for (index = 0; index < (len - 1); index++)
-    {
-        arg[index] = atol(argv[index + 1]);
-    }
-
-    return set_date(arg[0], arg[1], arg[2]);
-}
-MSH_CMD_EXPORT_ALIAS(msh_rtc_set_date, nu_rtc_set_date, e.g : nu_rtc_set_date 2026 1 20);
-
-/* Support "rtc_set_time" command line in msh mode */
-static rt_err_t msh_rtc_set_time(int argc, char **argv)
-{
-    rt_uint32_t index, len, arg[3];
-
-    rt_memset(arg, 0, sizeof(arg));
-    len = (argc >= 4) ? 4 : argc;
-
-    for (index = 0; index < (len - 1); index++)
-    {
-        arg[index] = atol(argv[index + 1]);
-    }
-
-    return set_time(arg[0], arg[1], arg[2]);
-}
-MSH_CMD_EXPORT_ALIAS(msh_rtc_set_time, nu_rtc_set_time, e.g : nu_rtc_set_time 18 30 00);
-#endif
-
 /* rtc device driver initialise. */
 int rt_hw_rtc_init(void)
 {

@@ -399,6 +399,9 @@ static rt_err_t nm_rtt_init_audio(rt_uint32_t sample_rate, rt_uint32_t channels)
         LOG_W("AUDIO_CTL_CONFIGURE failed on '%s' (%d).", NM_SOUND_DEV_NAME, (int)ret);
     }
 
+    /* Apply target volume before AUDIO_CTL_START so codec unmutes directly at target level */
+    nm_rtt_apply_volume(s_snd_dev, s_cur_volume);
+
     stream = AUDIO_STREAM_REPLAY;
     ret = rt_device_control(s_snd_dev, AUDIO_CTL_START, &stream);
     if (ret != RT_EOK)
@@ -406,7 +409,6 @@ static rt_err_t nm_rtt_init_audio(rt_uint32_t sample_rate, rt_uint32_t channels)
         LOG_W("AUDIO_CTL_START failed on '%s' (%d).", NM_SOUND_DEV_NAME, (int)ret);
     }
 
-    nm_rtt_apply_volume(s_snd_dev, s_cur_volume);
     return RT_EOK;
 #else
     RT_UNUSED(sample_rate);

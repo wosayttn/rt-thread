@@ -62,8 +62,13 @@ menu "Demo"
         default n
 
     config NU_PKG_USING_SMP_DEMO
-        bool "Built-in Dual-Core SMP stress demo (go_happy_memcpy / go_happy_mutex)."
+        bool "Built-in Dual-Core SMP stress demo (nu_smp_memcpy_* / nu_smp_mutex_test / nu_smp_counter_*)."
         depends on RT_USING_SMP
+        default n
+
+    config NU_PKG_USING_WORMHOLE_DEMO
+        bool "Built-in Wormhole IPC demo (whcD daemon & nu_whc_devmem)."
+        depends on BSP_USING_WHC
         default n
 
 endmenu

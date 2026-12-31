@@ -616,7 +616,8 @@ int ccap_binarization_config(int argc, char *argv[])
     int index, y_thd, b_onoff, lcd_toggle;
     if (argc != 5)
     {
-        rt_kprintf("ccap_binarization_config <E_CCAP_INDEX> <y_threshold> <bOnOff> <toggle>\n");
+        rt_kprintf("Usage: nu_ccap_binarization_config <ccap_idx:0|1> <y_threshold:0..255> <on:0|1> <lcd_toggle:0|1>\n");
+        rt_kprintf("  Example: nu_ccap_binarization_config 0 128 1 0\n");
         return -1;
     }
 
@@ -631,7 +632,7 @@ int ccap_binarization_config(int argc, char *argv[])
 
     return 0;
 }
-MSH_CMD_EXPORT_ALIAS(ccap_binarization_config, nu_ccap_binarization_config, config binarization);
+MSH_CMD_EXPORT_ALIAS(ccap_binarization_config, nu_ccap_binarization_config, configure CCAP binarization: nu_ccap_binarization_config <idx> <thresh> <on> <toggle>);
 
 #endif
 
@@ -709,7 +710,7 @@ int ccap_save_image(E_CCAP_INDEX evCCAPIdx, const char *szSavedFileFolderPath, E
         (psCCAPViewInfo->u32Width == 0U) ||
         (psCCAPViewInfo->u32Height == 0U))
     {
-        LOG_W("CCAP%d pipe %d is not active; start 'ccap_demo' first",
+        LOG_W("CCAP%d pipe %d is not active; start 'nu_ccap_demo' first",
               (int)evCCAPIdx,
               (int)evSavePipe);
         return -1;
@@ -830,22 +831,103 @@ int ccap_save_image(E_CCAP_INDEX evCCAPIdx, const char *szSavedFileFolderPath, E
                           (size_t)filesize);
 }
 
-int ccap_save_image_test(void)
+static const char *ccap_resolve_save_dir(const char *arg_dir)
 {
+    static const char *const s_candidates[] =
+    {
+        "/sd1",
+        "/sd0",
+        "/rawnand",
+        "/spinand",
+        "/udisk",
+        "/spinor",
+        "/nfi",
+        "/nand",
+        "/sf",
+        "/tmp",
+        "/",
+    };
+    rt_size_t i;
+
+    if ((arg_dir != RT_NULL) && (arg_dir[0] != '\0'))
+    {
+        return arg_dir;
+    }
+
+    for (i = 0U; i < (sizeof(s_candidates) / sizeof(s_candidates[0])); i++)
+    {
+        char probe[64];
+        int fd;
+
+        if (rt_strcmp(s_candidates[i], "/") == 0)
+        {
+            rt_snprintf(probe, sizeof(probe), "/.ccap_wtest");
+        }
+        else
+        {
+            rt_snprintf(probe, sizeof(probe), "%s/.ccap_wtest", s_candidates[i]);
+        }
+
+        fd = open(probe, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+        if (fd >= 0)
+        {
+            close(fd);
+            (void)unlink(probe);
+            return s_candidates[i];
+        }
+    }
+
+    return RT_NULL;
+}
+
+int ccap_save_image_test(int argc, char **argv)
+{
+    char dir_buf[96];
+    const char *save_dir;
+    rt_size_t len;
+
+    if ((argc > 2) ||
+        ((argc == 2) && ((rt_strcmp(argv[1], "-h") == 0) || (rt_strcmp(argv[1], "--help") == 0))))
+    {
+        rt_kprintf("Usage: nu_ccap_save_image_test [dir]\n");
+        rt_kprintf("  Save active CCAP pipe frames (binarization/packet/planar) to [dir].\n");
+        rt_kprintf("  When [dir] is omitted, auto-selects a writable mount (/sd1, /sd0, /rawnand, /spinand, /udisk, /spinor).\n");
+        rt_kprintf("  Example: nu_ccap_save_image_test /sd1\n");
+        return 0;
+    }
+
+    save_dir = ccap_resolve_save_dir((argc == 2) ? argv[1] : RT_NULL);
+    if (save_dir == RT_NULL)
+    {
+        LOG_E("No writable filesystem found (root '/' is read-only ROMFS); mount SD/NAND or pass <dir>.");
+        rt_kprintf("Usage: nu_ccap_save_image_test [dir]  (e.g. nu_ccap_save_image_test /sd1)\n");
+        return -1;
+    }
+
+    rt_strncpy(dir_buf, save_dir, sizeof(dir_buf) - 1U);
+    dir_buf[sizeof(dir_buf) - 1U] = '\0';
+    len = rt_strlen(dir_buf);
+    while ((len > 1U) && (dir_buf[len - 1U] == '/'))
+    {
+        dir_buf[--len] = '\0';
+    }
+
+    LOG_I("Saving CCAP images to '%s'", dir_buf);
+
 #if defined(BSP_USING_CCAP0)
-    ccap_save_image(evCCAP0, "/", evSP_BINARIZATION);
-    ccap_save_image(evCCAP0, "/", evSP_PACKET);
-    ccap_save_image(evCCAP0, "/", evSP_PLANAR);
+    ccap_save_image(evCCAP0, dir_buf, evSP_BINARIZATION);
+    ccap_save_image(evCCAP0, dir_buf, evSP_PACKET);
+    ccap_save_image(evCCAP0, dir_buf, evSP_PLANAR);
 #endif
 #if defined(BSP_USING_CCAP1)
-    ccap_save_image(evCCAP1, "/", evSP_BINARIZATION);
-    ccap_save_image(evCCAP1, "/", evSP_PACKET);
-    ccap_save_image(evCCAP1, "/", evSP_PLANAR);
+    ccap_save_image(evCCAP1, dir_buf, evSP_BINARIZATION);
+    ccap_save_image(evCCAP1, dir_buf, evSP_PACKET);
+    ccap_save_image(evCCAP1, dir_buf, evSP_PLANAR);
 #endif
 
     return 0;
 }
-MSH_CMD_EXPORT_ALIAS(ccap_save_image_test, nu_ccap_save_image_test, test ccap_save_image);
+MSH_CMD_EXPORT_ALIAS(ccap_save_image_test, nu_ccap_save_image_test, save CCAP frames: nu_ccap_save_image_test [dir]);
 
 #endif
 
@@ -901,8 +983,10 @@ int ccap_sensor_set_register(int argc, char *argv[])
 
     if (!((argc == 3) || (argc == 4)))
     {
-        rt_kprintf("Read: ccap_sensor_register <E_CCAP_INDEX> <addr_in_hex>\n");
-        rt_kprintf("Write: ccap_sensor_register <E_CCAP_INDEX> <addr_in_hex> <value_in_hex>\n");
+        rt_kprintf("Usage:\n");
+        rt_kprintf("  Read : nu_ccap_sensor_set_register <ccap_idx:0|1> <addr_hex>\n");
+        rt_kprintf("  Write: nu_ccap_sensor_set_register <ccap_idx:0|1> <addr_hex> <val_hex>\n");
+        rt_kprintf("  Example: nu_ccap_sensor_set_register 0 0x0001\n");
         return -1;
     }
 
@@ -953,10 +1037,10 @@ int ccap_sensor_set_register(int argc, char *argv[])
     return 0;
 
 exit_ccap_sensor_register:
-
+    rt_kprintf("Usage: nu_ccap_sensor_set_register <ccap_idx:0|1> <addr_hex> [val_hex]\n");
     return -1;
 }
-MSH_CMD_EXPORT_ALIAS(ccap_sensor_set_register, nu_ccap_sensor_set_register, set ccap sensor register);
+MSH_CMD_EXPORT_ALIAS(ccap_sensor_set_register, nu_ccap_sensor_set_register, read/write CCAP sensor reg: nu_ccap_sensor_set_register <idx> <addr_hex> [val_hex]);
 
 static void hm1055_calibrate_60hz_flicker(ccap_grabber_context_t psGrabberContext,
                                           const char *devname_sensor,
@@ -1404,7 +1488,7 @@ int ccap_demo(void)
     if (s_ccap_demo_active)
     {
         rt_hw_interrupt_enable(level);
-        LOG_W("ccap_demo is already running; use 'ccap_demo_stop' first");
+        LOG_W("nu_ccap_demo is already running; use 'nu_ccap_demo_stop' first");
         return -1;
     }
     for (idx = 0U; idx < (rt_uint32_t)evCCAP_Cnt; idx++)
@@ -1412,7 +1496,7 @@ int ccap_demo(void)
         if (ccap_grabber_param_array[idx].running)
         {
             rt_hw_interrupt_enable(level);
-            LOG_W("ccap_demo grabber is still running; use 'ccap_demo_stop' first");
+            LOG_W("nu_ccap_demo grabber is still running; use 'nu_ccap_demo_stop' first");
             return -1;
         }
     }

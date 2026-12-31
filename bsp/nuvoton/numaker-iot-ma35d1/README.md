@@ -28,8 +28,8 @@ The NuMaker-IoT-MA35D1 is an IIoT gateway and connectivity evaluation board for 
 | User LEDs & Keys | LEDs (`PN.6`, `PN.7`, `PN.10`) and Push Buttons (`PN.2`, `PN.3`, `PN.12`, `PN.13`) | Supported |
 | Dual Ethernet | `GMAC0` RGMII (`e0`) + `GMAC1` RMII (`e1`) with lwIP v2.2.1 | Supported |
 | MicroSD Slot | SD3.0 card slot (`SDH1` -> `/sd1`) | Supported |
-| Quad SPI-NAND Flash | 512 MB SPI-NAND (`QSPI0`, W25N04KW, Dhara FTL -> `/nand`; optional QSPI NOR via `SFUD`/`FAL`) | Supported |
-| Raw NAND Flash | 1 GB Raw NAND (`NFI` HW BCH ECC, Dhara FTL -> `/nfi`) | Supported |
+| Quad SPI-NAND Flash | 512 MB SPI-NAND (`QSPI0`, W25N04KW, Dhara FTL -> `/spinand`; optional QSPI NOR -> `/spinor` via `SFUD`/`FAL`) | Supported |
+| Raw NAND Flash | 1 GB Raw NAND (`NFI` HW BCH ECC, Dhara FTL -> `/rawnand`) | Supported |
 | Audio Codec | NAU8822 (`I2S0` + `I2C1`, mic in & headphone/speaker out) | Supported |
 | USB 2.0 HS | CherryUSB EHCI Host (`HSUSBH0`/`HSUSBH1` -> `/udisk`) & DWC2 HS Device (`HSUSBD`) | Supported |
 | Camera Capture | CMOS sensor port (`CCAP0` + `I2C2`) | Supported |
@@ -42,13 +42,44 @@ The NuMaker-IoT-MA35D1 is an IIoT gateway and connectivity evaluation board for 
 
 | Toolchain | Version | Linker Script |
 | --------- | ------- | ------------- |
-| AArch64 Bare-Metal GCC | Arm GNU Toolchain `aarch64-none-elf-gcc` 10.3-2021.07+ (RT-Thread Env v2.1+) | `linking_scripts/link.ld` |
+| AArch64 Bare-Metal GCC | Arm GNU Toolchain `aarch64-none-elf-gcc` **13.2.rel1** (RT-Thread Env v2.1+ SDK) | `linking_scripts/link.ld` |
 
-Note: This BSP executes natively in **64-bit AArch64** state (EL3/EL2 entry dropping cleanly to Secure EL1h with SMP CPU0 + CPU1 enabled). Set `RTT_EXEC_PATH` if `aarch64-none-elf-gcc` is installed in a custom location.
+Note: This BSP executes natively in **64-bit AArch64** state (EL3/EL2 entry dropping cleanly to Secure EL1h with SMP CPU0 + CPU1 enabled).
+
+### 2.1 Toolchain Installation (Windows / RT-Thread Env)
+
+**Option A — RT-Thread Env `sdk` Manager (Recommended)**
+
+1. Open **RT-Thread Env** (`env-windows` v2.1+).
+2. Clone the official [RT-Thread/sdk](https://github.com/RT-Thread/sdk) index into `%ENV_ROOT%\packages\sdk` if not already present:
+   ```bat
+   git clone --depth 1 https://github.com/RT-Thread/sdk.git "%ENV_ROOT%\packages\sdk"
+   ```
+3. Launch the SDK manager in Env:
+   ```bat
+   sdk
+   ```
+   Enable **`aarch64-none-elf-gcc toolchain`** (`v13.2.rel1`), save and exit. Env downloads and extracts the toolchain to:
+   ```text
+   %ENV_ROOT%\tools\scripts\packages\aarch64-none-elf-gcc-v13.2.rel1\bin
+   ```
+4. `rtconfig.py` automatically discovers `%ENV_ROOT%\tools\scripts\packages\aarch64-none-elf-gcc-v13.2.rel1\bin` via `sdk_list.json`—no extra environment variable is required.
+
+**Option B — Manual / Offline Installation**
+
+1. Download `arm-gnu-toolchain-13.2.rel1-mingw-w64-i686-aarch64-none-elf.zip` from [Arm GNU Toolchain Downloads](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads) (or extract from the [RT-Thread/sdk](https://github.com/RT-Thread/sdk) URL).
+2. Extract to a local folder and set `RTT_EXEC_PATH` (or add the `bin` folder to `PATH`):
+   ```bat
+   set RTT_EXEC_PATH=D:\Tools\arm-gnu-toolchain-13.2.rel1-mingw-w64-i686-aarch64-none-elf\bin
+   ```
+3. Verify the toolchain:
+   ```bat
+   aarch64-none-elf-gcc --version
+   ```
 
 ## 3. Build Instructions
 
-The `.config` and `demo.config` files provide the full AArch64 SMP configuration (`UART0`, Dual `GMAC` lwIP v2.2.1, ROMFS `/`, MicroSD `/sd1`, SPI-NAND `/nand` & Raw NAND `/nfi` via Dhara FTL, NAU8822 Audio, CherryUSB Host/Device, `CCAP0` Sensor0, `CANFD1`, SPI, UART, `ADC0`, RTC, Timer, WDT, Crypto).
+The `.config` and `demo.config` files provide the full AArch64 SMP configuration (`UART0`, Dual `GMAC` lwIP v2.2.1, ROMFS `/`, MicroSD `/sd1`, SPI-NAND `/spinand`, Raw NAND `/rawnand` via Dhara FTL, NAU8822 Audio, CherryUSB Host/Device, `CCAP0` Sensor0, `CANFD1`, SPI, UART, `ADC0`, RTC, Timer, WDT, Crypto).
 
 Ensure `packages/nuvoton-series-latest` links to the unified `nuvoton-series` SDK repository (do **not** run `pkgs --update`), then build from RT-Thread Env:
 
@@ -90,13 +121,13 @@ Set the **SW7** power-on boot DIP switch on `NuMaker-IoT-MA35D1` (`ON` = High, `
    - Switch `SW7` to the target **Boot From Storage** setting above and press Reset.
 3. **Serial Console**:
    - Open the Nuvoton Virtual COM Port (`CON9`, `UART0`) at **115200 8-N-1** to access the RT-Thread `msh />` shell.
-   ![Serial Setting](./figures/SerialSetting.png)
 
 ## 5. Resources
 
 - [NuMaker-IoT-MA35D1 User Manual & Quick Start Guide](https://www.nuvoton.com/resource-download.jsp?tp_GUID=UG132022101707255524)
 - [NuMaker-IoT-MA35D1 Schematic, PCB & Gerber File](https://www.nuvoton.com/resource-download.jsp?tp_GUID=HL102022101207193137)
 - [NuMicro MA35D1 Series Datasheet](https://www.nuvoton.com/resource-download.jsp?tp_GUID=DA00-MA35D16)
+- [RT-Thread SDK Toolchain Index](https://github.com/RT-Thread/sdk)
 - [MA35D1 NuWriter Programming Tool](https://github.com/OpenNuvoton/MA35D1_NuWriter)
 - [PyNuWriter Programming Tool](https://github.com/wosayttn/PyNuWriter)
 - [NuMicro ICP Programming Tool](https://www.nuvoton.com/resource-download.jsp?tp_GUID=UG1320200721113745)

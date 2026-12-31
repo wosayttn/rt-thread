@@ -255,10 +255,6 @@ config SOC_SERIES_M480
             bool "Support device RW entry"
             depends on BSP_USING_RTC && RT_USING_RTC
 
-        config NU_RTC_SUPPORT_MSH_CMD
-            bool "Support module shell command"
-            depends on BSP_USING_RTC && RT_USING_RTC
-
     menuconfig BSP_USING_SCUART
         bool "Enable Smart Card Host Interface - UART(SCUART)"
 

@@ -86,8 +86,12 @@ static int ks_read_key(int argc, char *argv[])
     int         err, i;
     int         key_index;
 
-    if ((argc < 2) || sscanf(argv[1], "%d", &key_index) != 1)
+    if ((argc != 2) || sscanf(argv[1], "%d", &key_index) != 1 || key_index < 0)
+    {
+        rt_kprintf("Usage: nu_ks_read_key <key_index>\n");
+        rt_kprintf("  Example: nu_ks_read_key 0\n");
         return -1;
+    }
 
     memset(au32RKey, 0, sizeof(au32RKey));
 
@@ -113,6 +117,6 @@ static int ks_read_key(int argc, char *argv[])
 
     return 0;
 }
-MSH_CMD_EXPORT_ALIAS(ks_read_key, nu_ks_read_key, test ks read function);
+MSH_CMD_EXPORT_ALIAS(ks_read_key, nu_ks_read_key, read OTP key by index: nu_ks_read_key <key_index>);
 
 #endif /* defined(BSP_USING_KS) */

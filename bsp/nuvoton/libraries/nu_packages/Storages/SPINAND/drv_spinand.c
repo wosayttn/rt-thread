@@ -1525,20 +1525,20 @@ static int qspi0_trim(int argc, char **argv)
     return (nu_spinand_qspi_trim(s_default_bus, max_hz, RT_TRUE) == RT_EOK) ? 0 : -1;
 }
 
-MSH_CMD_EXPORT_ALIAS(qspi0_trim, nu_qspi0_trim, e.g: nu_qspi0_trim <spi_dev> [max_mhz]);
+MSH_CMD_EXPORT_ALIAS(qspi0_trim, nu_qspi0_trim, trim QSPI0 clock/drive/phase: nu_qspi0_trim <spi_dev> [max_mhz]);
 #endif
 
-MSH_CMD_EXPORT_ALIAS(nid, nu_spinand_id, spinand jedec id);
-MSH_CMD_EXPORT_ALIAS(nonfi, nu_spinand_onfi, dump spinand onfi parameter page);
-MSH_CMD_EXPORT_ALIAS(nlist, nu_spinand_list, list all spinand partitions);
-MSH_CMD_EXPORT_ALIAS(nread, nu_spinand_read, spinand read page);
-MSH_CMD_EXPORT_ALIAS(nwrite, nu_spinand_write, spinand write page);
-MSH_CMD_EXPORT_ALIAS(nmove, nu_spinand_move, spinand copy page);
-MSH_CMD_EXPORT_ALIAS(nerase, nu_spinand_erase, spinand erase a block);
-MSH_CMD_EXPORT_ALIAS(nerase_force, nu_spinand_erase_force, spinand force erase a block);
-MSH_CMD_EXPORT_ALIAS(nerase_all, nu_spinand_erase_all, spinand erase all blocks in partition);
-MSH_CMD_EXPORT_ALIAS(ncheck_all, nu_spinand_check_all, spinand check bad blocks in partition);
-MSH_CMD_EXPORT_ALIAS(nmarkbad, nu_spinand_markbad, spinand mark a block as bad);
+MSH_CMD_EXPORT_ALIAS(nid, nu_spinand_id, read SPI-NAND JEDEC ID);
+MSH_CMD_EXPORT_ALIAS(nonfi, nu_spinand_onfi, dump SPI-NAND ONFI parameter page);
+MSH_CMD_EXPORT_ALIAS(nlist, nu_spinand_list, list all SPI-NAND partitions);
+MSH_CMD_EXPORT_ALIAS(nread, nu_spinand_read, read SPI-NAND page: nu_spinand_read <part> <page>);
+MSH_CMD_EXPORT_ALIAS(nwrite, nu_spinand_write, write SPI-NAND page: nu_spinand_write <part> <page>);
+MSH_CMD_EXPORT_ALIAS(nmove, nu_spinand_move, copy SPI-NAND page: nu_spinand_move <part> <src_page> <dst_page>);
+MSH_CMD_EXPORT_ALIAS(nerase, nu_spinand_erase, erase SPI-NAND block: nu_spinand_erase <part> <block>);
+MSH_CMD_EXPORT_ALIAS(nerase_force, nu_spinand_erase_force, force-erase SPI-NAND block: nu_spinand_erase_force <part> <block>);
+MSH_CMD_EXPORT_ALIAS(nerase_all, nu_spinand_erase_all, erase all SPI-NAND blocks: nu_spinand_erase_all <part>);
+MSH_CMD_EXPORT_ALIAS(ncheck_all, nu_spinand_check_all, check SPI-NAND bad blocks: nu_spinand_check_all <part>);
+MSH_CMD_EXPORT_ALIAS(nmarkbad, nu_spinand_markbad, mark SPI-NAND block bad: nu_spinand_markbad <part> <block>);
 #endif /* FINSH_USING_MSH */
 
 #endif /* defined(NU_PKG_USING_SPINAND) && defined(RT_USING_MTD_NAND) */

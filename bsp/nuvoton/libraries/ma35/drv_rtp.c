@@ -193,11 +193,20 @@ int nu_rtp_load_run(int argc, char *argv[])
 {
     const char *szFilePath = RT_NULL;
 
+    if ((argc > 2) ||
+        ((argc == 2) && ((rt_strcmp(argv[1], "-h") == 0) || (rt_strcmp(argv[1], "--help") == 0))))
+    {
+        rt_kprintf("Usage: nu_rtp_load_run [rtp_bin_path]\n");
+        rt_kprintf("  Default path: %s\n", PATH_RTP_FW_FILE);
+        rt_kprintf("  Example: nu_rtp_load_run /sd1/rtp.bin\n");
+        return 0;
+    }
+
     if (argc == 1)
     {
         szFilePath = PATH_RTP_FW_FILE;
     }
-    else if (argc == 2)
+    else
     {
         szFilePath = argv[1];
     }
@@ -214,7 +223,7 @@ int nu_rtp_load_run(int argc, char *argv[])
 
     return 0;
 }
-MSH_CMD_EXPORT(nu_rtp_load_run, load rtp code then run);
+MSH_CMD_EXPORT(nu_rtp_load_run, load and run M4 RTP firmware: nu_rtp_load_run [path]);
 #endif
 
 int rt_hw_rtp_init(void)
@@ -229,8 +238,8 @@ int rt_hw_rtp_init(void)
     }
 
 #if defined(RTP_USING_AT_STARTUP)
-    int fw_size = (int)((const char *)&incbin_rtp_end - (const char *)&incbin_rtp_start);
-    LOG_I("INCBIN RTP Start = %p", &incbin_rtp_start);
+    int fw_size = (int)(incbin_rtp_end - incbin_rtp_start);
+    LOG_I("INCBIN RTP Start = %p", incbin_rtp_start);
     LOG_I("INCBIN RTP Size = %d", fw_size);
 #endif
 
@@ -239,7 +248,7 @@ int rt_hw_rtp_init(void)
 
 #if defined(RTP_USING_AT_STARTUP)
     nu_rtp_stop();
-    nu_rtp_load_from_memory(&incbin_rtp_start, fw_size);
+    nu_rtp_load_from_memory(incbin_rtp_start, fw_size);
 #endif
 
     nu_rtp_start();

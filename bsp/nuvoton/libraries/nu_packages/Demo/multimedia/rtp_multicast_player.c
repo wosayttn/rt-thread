@@ -148,7 +148,7 @@ static int rtp_multicast_start(int argc, char **argv)
     {
         (void)render_fini();
         render_release_session();
-        LOG_E("rtp_multicast_start failed (%d)", (int)ret);
+        LOG_E("nu_rtp_multicast_start failed (%d)", (int)ret);
         return -1;
     }
 

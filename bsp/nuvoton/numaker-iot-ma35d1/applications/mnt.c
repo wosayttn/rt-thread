@@ -24,16 +24,16 @@
 #if defined(RT_USING_DFS_ROMFS)
 static const rt_uint8_t _romfs_readme_txt[] =
     "RT-Thread ROMFS root.\r\n"
-    "Writable paths are mounted separately on /sd0, /sd1, /udisk, /sf, /nand, and /nfi.\r\n";
+    "Writable paths are mounted separately on /sd0, /sd1, /udisk, /spinor, /spinand, and /rawnand.\r\n";
 
 static const struct romfs_dirent _romfs_root_dirent[] =
 {
     { ROMFS_DIRENT_DIR, "sd0", RT_NULL, 0 },
     { ROMFS_DIRENT_DIR, "sd1", RT_NULL, 0 },
     { ROMFS_DIRENT_DIR, "udisk", RT_NULL, 0 },
-    { ROMFS_DIRENT_DIR, "sf", RT_NULL, 0 },
-    { ROMFS_DIRENT_DIR, "nand", RT_NULL, 0 },
-    { ROMFS_DIRENT_DIR, "nfi", RT_NULL, 0 },
+    { ROMFS_DIRENT_DIR, "spinor", RT_NULL, 0 },
+    { ROMFS_DIRENT_DIR, "spinand", RT_NULL, 0 },
+    { ROMFS_DIRENT_DIR, "rawnand", RT_NULL, 0 },
     { ROMFS_DIRENT_FILE, "readme.txt", _romfs_readme_txt, sizeof(_romfs_readme_txt) - 1 },
 };
 
@@ -210,7 +210,7 @@ static int yaffs_dev_init(void)
 
 #if defined(NU_PKG_USING_SPINAND)
 #if defined(RT_USING_DFS_ROMFS)
-    ret = nu_spinand_mount_yaffs_partition("nand1", "/nand");
+    ret = nu_spinand_mount_yaffs_partition("nand1", "/spinand");
 #else
     ret = nu_spinand_mount_yaffs_partition("nand1", "/");
 #endif
@@ -218,7 +218,7 @@ static int yaffs_dev_init(void)
 
 #if defined(NU_PKG_USING_RAWNAND)
 #if defined(RT_USING_DFS_ROMFS)
-    if ((nu_rawnand_mount_yaffs_partition("rawnd1", "/nfi") != RT_EOK) && (ret == RT_EOK))
+    if ((nu_rawnand_mount_yaffs_partition("rawnd1", "/rawnand") != RT_EOK) && (ret == RT_EOK))
     {
         ret = -RT_ERROR;
     }
@@ -245,7 +245,7 @@ INIT_APP_EXPORT(dhara_dev_init);
 #endif
 #define PARTITION_NAME_FILESYSTEM "filesystem"
 #if defined(RT_USING_DFS_ROMFS)
-#define MOUNT_POINT_SPIFLASH0 "/sf"
+#define MOUNT_POINT_SPIFLASH0 "/spinor"
 #else
 #define MOUNT_POINT_SPIFLASH0 "/"
 #endif

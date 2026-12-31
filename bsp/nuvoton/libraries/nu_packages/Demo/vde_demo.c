@@ -225,11 +225,14 @@ static rt_err_t vde_load_media_file(const char *default_name,
 #if defined(RT_USING_DFS)
     static const char *const s_search_dirs[] =
     {
-        "/nfi",
+        "/rawnand",
         "/sd1",
         "/sd0",
-        "/nand",
+        "/spinand",
         "/udisk",
+        "/spinor",
+        "/nfi",
+        "/nand",
         "/sf",
         ""
     };
@@ -662,7 +665,7 @@ static int vde_demo(int argc, char **argv)
 
     if (!vde_try_acquire_session())
     {
-        LOG_W("VDE demo/soak session is already running (use 'vde_stop' to stop).");
+        LOG_W("VDE demo/soak session is already running (use 'nu_vde_stop' to stop).");
         return -RT_EBUSY;
     }
 
@@ -1031,7 +1034,7 @@ static int vde_multi_demo(int argc, char **argv)
 
     if (!vde_try_acquire_session())
     {
-        LOG_W("VDE demo/soak session is already running (use 'vde_stop' to stop).");
+        LOG_W("VDE demo/soak session is already running (use 'nu_vde_stop' to stop).");
         return -RT_EBUSY;
     }
 
@@ -1371,7 +1374,7 @@ static int vde_jpeg_demo(int argc, char **argv)
 
     if (!vde_try_acquire_session())
     {
-        LOG_W("VDE demo/soak session is already running (use 'vde_stop' to stop).");
+        LOG_W("VDE demo/soak session is already running (use 'nu_vde_stop' to stop).");
         return -RT_EBUSY;
     }
 
@@ -1707,7 +1710,7 @@ static int vde_soak_test(int argc, char **argv)
 
     if (!vde_try_acquire_session())
     {
-        LOG_W("VDE demo/soak session is already running (use 'vde_stop' to stop).");
+        LOG_W("VDE demo/soak session is already running (use 'nu_vde_stop' to stop).");
         return -RT_EBUSY;
     }
 

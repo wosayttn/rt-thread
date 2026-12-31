@@ -668,7 +668,6 @@
 #define BSP_USING_GMAC0
 #define BSP_USING_GMAC1
 #define BSP_USING_RTC
-#define NU_RTC_SUPPORT_MSH_CMD
 #define BSP_USING_ADC
 #define BSP_USING_ADC_TOUCH
 #define BSP_USING_CCAP
@@ -823,6 +822,8 @@
 #define RT_LWIP_TCPIP_MSG_API_NUM 32
 #define RT_LWIP_PBUF_STRUCT_NUM 128
 #define NU_PKG_USING_CCAP_DEMO
+#define NU_PKG_USING_SMP_DEMO
+#define NU_PKG_USING_WORMHOLE_DEMO
 /* end of Demo */
 /* end of Nuvoton Packages Config */
 /* end of Hardware Drivers Config */

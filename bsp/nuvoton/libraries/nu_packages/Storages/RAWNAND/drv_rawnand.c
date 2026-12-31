@@ -840,14 +840,14 @@ static int ncheck_all(int argc, char **argv)
     return 0;
 }
 
-MSH_CMD_EXPORT_ALIAS(nid, nu_rawnand_id, read rawnand manufacturer and device id);
-MSH_CMD_EXPORT_ALIAS(nlist, nu_rawnand_list, list all partition information on rawnand);
-MSH_CMD_EXPORT_ALIAS(nread, nu_rawnand_read, read rawnand page);
-MSH_CMD_EXPORT_ALIAS(nwrite, nu_rawnand_write, write rawnand page);
-MSH_CMD_EXPORT_ALIAS(nmove, nu_rawnand_move, copy rawnand page);
-MSH_CMD_EXPORT_ALIAS(nerase, nu_rawnand_erase, erase a block in rawnand partition);
-MSH_CMD_EXPORT_ALIAS(nerase_force, nu_rawnand_erase_force, force erase a block in rawnand partition);
-MSH_CMD_EXPORT_ALIAS(ncheck_all, nu_rawnand_check_all, check all blocks in rawnand partition);
+MSH_CMD_EXPORT_ALIAS(nid, nu_rawnand_id, read Raw NAND manufacturer and device ID);
+MSH_CMD_EXPORT_ALIAS(nlist, nu_rawnand_list, list all Raw NAND partitions);
+MSH_CMD_EXPORT_ALIAS(nread, nu_rawnand_read, read Raw NAND page: nu_rawnand_read <part> <page>);
+MSH_CMD_EXPORT_ALIAS(nwrite, nu_rawnand_write, write Raw NAND page: nu_rawnand_write <part> <page>);
+MSH_CMD_EXPORT_ALIAS(nmove, nu_rawnand_move, copy Raw NAND page: nu_rawnand_move <part> <src_page> <dst_page>);
+MSH_CMD_EXPORT_ALIAS(nerase, nu_rawnand_erase, erase Raw NAND block: nu_rawnand_erase <part> <block>);
+MSH_CMD_EXPORT_ALIAS(nerase_force, nu_rawnand_erase_force, force-erase Raw NAND block: nu_rawnand_erase_force <part> <block>);
+MSH_CMD_EXPORT_ALIAS(ncheck_all, nu_rawnand_check_all, check Raw NAND bad blocks: nu_rawnand_check_all <part>);
 #endif /* FINSH_USING_MSH */
 
 #endif /* defined(NU_PKG_USING_RAWNAND) || defined(BSP_USING_FMINAND) || defined(BSP_USING_NFI) */

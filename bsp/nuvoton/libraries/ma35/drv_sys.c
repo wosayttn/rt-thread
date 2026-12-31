@@ -181,7 +181,7 @@ static int nu_tempsen_go(void)
 
     return 0;
 }
-MSH_CMD_EXPORT(nu_tempsen_go, go tempsen);
+MSH_CMD_EXPORT(nu_tempsen_go, start temperature sensor monitor);
 
 uint32_t nu_chipcfg_ddrsize(void)
 {
@@ -446,10 +446,12 @@ void devmem(int argc, char *argv[])
     return;
 
 exit_devmem:
-    rt_kprintf("Read: nu_devmem <address in hex>\n");
-    rt_kprintf("Write: nu_devmem <address in hex> <value in hex format>\n");
+    rt_kprintf("Usage:\n");
+    rt_kprintf("  Read : nu_devmem <addr_hex>\n");
+    rt_kprintf("  Write: nu_devmem <addr_hex> <val_hex>\n");
+    rt_kprintf("  Example: nu_devmem 0x40460000\n");
 }
-MSH_CMD_EXPORT_ALIAS(devmem, nu_devmem, dump device registers);
+MSH_CMD_EXPORT_ALIAS(devmem, nu_devmem, read/write 32-bit register: nu_devmem <addr_hex> [val_hex]);
 
 void devmem2(int argc, char *argv[])
 {
@@ -486,7 +488,8 @@ void devmem2(int argc, char *argv[])
     return;
 
 exit_devmem:
-    rt_kprintf("nu_devmem2: <address in hex> <count in dec>\n");
+    rt_kprintf("Usage: nu_devmem2 <addr_hex> [word_count]\n");
+    rt_kprintf("  Example: nu_devmem2 0x40460000 16\n");
 }
-MSH_CMD_EXPORT_ALIAS(devmem2, nu_devmem2, dump device registers);
+MSH_CMD_EXPORT_ALIAS(devmem2, nu_devmem2, hex-dump 32-bit words: nu_devmem2 <addr_hex> [word_count]);
 

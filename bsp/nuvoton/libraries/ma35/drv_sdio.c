@@ -816,18 +816,6 @@ void nu_sdh_host_initial(nu_sdh_t sdh)
     //mmcsd_change(host);
 }
 
-void nu_sd_attach(void)
-{
-    int i;
-    /* ready to change */
-    for (i = (SDH_START + 1); i < SDH_CNT; i++)
-    {
-        if (nu_sdh_arr[i].host)
-            mmcsd_change(nu_sdh_arr[i].host);
-    }
-}
-MSH_CMD_EXPORT(nu_sd_attach, attach card);
-
 void nu_sd_regdump(void)
 {
     int i;
@@ -983,7 +971,9 @@ static int nu_sd_mbr_read(const char *devname)
         LOG_I("[%d] sectors = %u",   i, psMbr->partition[i].sectors);
     }
 
-    LOG_I("signature = %02x", psMbr->mbr_signature);
+    LOG_I("signature = 0x%04x (%s)",
+          (unsigned int)psMbr->mbr_signature,
+          (psMbr->mbr_signature == MBR_SIGNATURE) ? "valid" : "invalid");
 
     rt_free(psMbr);
 
@@ -1005,12 +995,16 @@ fail_nu_sd_mbr_read:
 
 int nu_sd_mbr_dump(int argc, char *argv[])
 {
-// argc=1: string, mmcblk device name.
     if (argc != 2)
+    {
+        rt_kprintf("Usage: nu_sd_mbr_dump <blk_dev>\n");
+        rt_kprintf("  Dump sector 0 MBR partition table of an SD/eMMC block device.\n");
+        rt_kprintf("  Example: nu_sd_mbr_dump sd1\n");
         return -1;
+    }
     return nu_sd_mbr_read(argv[1]);
 }
-MSH_CMD_EXPORT(nu_sd_mbr_dump, dump sd card device);
+MSH_CMD_EXPORT(nu_sd_mbr_dump, dump sd/emmc MBR: nu_sd_mbr_dump <blk_dev>);
 
 static int nu_sd_mbr_write(const char *devname, int32_t u32Sectors)
 {
@@ -1043,9 +1037,10 @@ static int nu_sd_mbr_write(const char *devname, int32_t u32Sectors)
     LOG_I("sector count : %d ", geo.sector_count);
     LOG_I("block   size : %d byte", geo.block_size);
 
-    if ((uint32_t)u32Sectors >= geo.sector_count)
+    if (u32Sectors <= 0 || (uint32_t)u32Sectors >= geo.sector_count)
     {
-        LOG_E("no enough sectors for reserved. %s failed!", devname);
+        LOG_E("invalid reserved sectors %d (total=%u) on %s!",
+              (int)u32Sectors, (unsigned int)geo.sector_count, devname);
         goto fail_nu_sd_mbr_write;
     }
 
@@ -1071,6 +1066,10 @@ static int nu_sd_mbr_write(const char *devname, int32_t u32Sectors)
         goto fail_nu_sd_mbr_write;
     }
 
+    LOG_I("MBR written to %s: part0 type=0x0C, start_lba=%u, sectors=%u",
+          devname,
+          (unsigned int)psMbr->partition[0].first_sector_lba,
+          (unsigned int)psMbr->partition[0].sectors);
     res = 0;
 
 fail_nu_sd_mbr_write:
@@ -1086,14 +1085,26 @@ fail_nu_sd_mbr_write:
 
 int nu_sd_mbr_layout(int argc, char *argv[])
 {
-// argc=1: string, mmcblk device name.
-// argc=2: Reserved sectors for bootable code and remains sectors are for elm mounting.
+    int32_t reserved_sectors;
 
     if (argc != 3)
+    {
+        rt_kprintf("Usage: nu_sd_mbr_layout <blk_dev> <reserved_sectors>\n");
+        rt_kprintf("  Write a single FAT32 (0x0C) MBR partition starting at <reserved_sectors>.\n");
+        rt_kprintf("  <reserved_sectors> reserves leading sectors for boot/firmware (512 B/sector).\n");
+        rt_kprintf("  Example: nu_sd_mbr_layout sd1 65536\n");
         return -1;
+    }
 
-    return nu_sd_mbr_write((const char *)argv[1], atoi(argv[2]));
+    reserved_sectors = (int32_t)atoi(argv[2]);
+    if (reserved_sectors <= 0)
+    {
+        rt_kprintf("Invalid reserved_sectors '%s' (must be > 0).\n", argv[2]);
+        return -1;
+    }
+
+    return nu_sd_mbr_write((const char *)argv[1], reserved_sectors);
 }
-MSH_CMD_EXPORT(nu_sd_mbr_layout, layout sd device);
+MSH_CMD_EXPORT(nu_sd_mbr_layout, write sd/emmc MBR: nu_sd_mbr_layout <blk_dev> <reserved_sectors>);
 
 #endif

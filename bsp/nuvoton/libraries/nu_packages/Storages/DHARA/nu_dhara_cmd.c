@@ -200,11 +200,11 @@ static int dhara_info(int argc, char **argv)
 
     if (!any)
     {
-        rt_kprintf("No active Dhara block devices found. Usage: dhara_info <blk_name>\n");
+        rt_kprintf("No active Dhara block devices found. Usage: nu_dhara_info [blk_name]\n");
     }
     return 0;
 }
-MSH_CMD_EXPORT_ALIAS(dhara_info, nu_dhara_info, Print Dhara NFTL block device status and geometry);
+MSH_CMD_EXPORT_ALIAS(dhara_info, nu_dhara_info, show Dhara NFTL status and geometry: nu_dhara_info [blk_name]);
 
 static int dhara_sync(int argc, char **argv)
 {
@@ -213,7 +213,7 @@ static int dhara_sync(int argc, char **argv)
 
     if (argc != 2)
     {
-        rt_kprintf("Usage: dhara_sync <blk_name>\n");
+        rt_kprintf("Usage: nu_dhara_sync <blk_name>\n");
         return -RT_EINVAL;
     }
 
@@ -225,10 +225,10 @@ static int dhara_sync(int argc, char **argv)
     }
 
     ret = dhara_rt_sync(dev);
-    rt_kprintf("dhara_sync %s: %s (%d)\n", argv[1], (ret == RT_EOK) ? "OK" : "FAIL", ret);
+    rt_kprintf("nu_dhara_sync %s: %s (%d)\n", argv[1], (ret == RT_EOK) ? "OK" : "FAIL", ret);
     return (int)ret;
 }
-MSH_CMD_EXPORT_ALIAS(dhara_sync, nu_dhara_sync, Flush pending Dhara NFTL journal changes to NAND);
+MSH_CMD_EXPORT_ALIAS(dhara_sync, nu_dhara_sync, flush Dhara NFTL journal to NAND: nu_dhara_sync <blk_name>);
 
 static int dhara_format(int argc, char **argv)
 {
@@ -237,7 +237,7 @@ static int dhara_format(int argc, char **argv)
 
     if ((argc != 3) || (rt_strcmp(argv[2], "yes") != 0))
     {
-        rt_kprintf("Usage: dhara_format <blk_name> yes  (destroys all data on device)\n");
+        rt_kprintf("Usage: nu_dhara_format <blk_name> yes  (destroys all data on device)\n");
         return -RT_EINVAL;
     }
 
@@ -264,10 +264,10 @@ static int dhara_format(int argc, char **argv)
 #endif
 
     ret = dhara_rt_format(dev);
-    rt_kprintf("dhara_format %s: %s (%d)\n", argv[1], (ret == RT_EOK) ? "OK" : "FAIL", ret);
+    rt_kprintf("nu_dhara_format %s: %s (%d)\n", argv[1], (ret == RT_EOK) ? "OK" : "FAIL", ret);
     return (int)ret;
 }
-MSH_CMD_EXPORT_ALIAS(dhara_format, nu_dhara_format, Clear and sync a Dhara NFTL block device);
+MSH_CMD_EXPORT_ALIAS(dhara_format, nu_dhara_format, clear and sync Dhara block device: nu_dhara_format <blk_name> yes);
 
 static int dhara_mtd_init(int argc, char **argv)
 {
@@ -276,7 +276,7 @@ static int dhara_mtd_init(int argc, char **argv)
 
     if ((argc < 3) || (argc > 4))
     {
-        rt_kprintf("Usage: dhara_mtd_init <blk_name> <mtd_name> [gc_ratio]\n");
+        rt_kprintf("Usage: nu_dhara_mtd_init <blk_name> <mtd_name> [gc_ratio]\n");
         return -RT_EINVAL;
     }
 
@@ -298,11 +298,11 @@ static int dhara_mtd_init(int argc, char **argv)
     }
     else
     {
-        rt_kprintf("dhara_mtd_init %s -> %s failed (%d)\n", argv[1], argv[2], ret);
+        rt_kprintf("nu_dhara_mtd_init %s -> %s failed (%d)\n", argv[1], argv[2], ret);
     }
     return (int)ret;
 }
-MSH_CMD_EXPORT_ALIAS(dhara_mtd_init, nu_dhara_mtd_init, Attach Dhara NFTL block device onto an MTD NAND partition);
+MSH_CMD_EXPORT_ALIAS(dhara_mtd_init, nu_dhara_mtd_init, attach Dhara NFTL onto MTD NAND: nu_dhara_mtd_init <blk> <mtd> [gc_ratio]);
 
 static int dhara_mtd_deinit(int argc, char **argv)
 {
@@ -311,7 +311,7 @@ static int dhara_mtd_deinit(int argc, char **argv)
 
     if (argc != 2)
     {
-        rt_kprintf("Usage: dhara_mtd_deinit <blk_name>\n");
+        rt_kprintf("Usage: nu_dhara_mtd_deinit <blk_name>\n");
         return -RT_EINVAL;
     }
 
@@ -328,10 +328,10 @@ static int dhara_mtd_deinit(int argc, char **argv)
 #endif
 
     ret = nu_dhara_unregister_blk(argv[1]);
-    rt_kprintf("dhara_mtd_deinit %s: %s (%d)\n", argv[1], (ret == RT_EOK) ? "OK" : "FAIL", ret);
+    rt_kprintf("nu_dhara_mtd_deinit %s: %s (%d)\n", argv[1], (ret == RT_EOK) ? "OK" : "FAIL", ret);
     return (int)ret;
 }
-MSH_CMD_EXPORT_ALIAS(dhara_mtd_deinit, nu_dhara_mtd_deinit, Sync and unregister a Dhara NFTL block device);
+MSH_CMD_EXPORT_ALIAS(dhara_mtd_deinit, nu_dhara_mtd_deinit, sync and unregister Dhara device: nu_dhara_mtd_deinit <blk_name>);
 
 /* Simulated MTD-NAND Driver (SPINAND + RAWNAND Contract Verification) -------*/
 #if defined(RT_USING_DFS) && defined(RT_USING_DFS_ELMFAT)
@@ -843,7 +843,7 @@ static rt_err_t find_temp_mountpoint(char *out_path,
 {
     static const char *const s_rom_dirs[] =
     {
-        "/nand", "/udisk", "/nfi", "/sd0", "/sd1", "/sf"
+        "/spinand", "/udisk", "/rawnand", "/sd0", "/sd1", "/spinor", "/nand", "/nfi", "/sf"
     };
     rt_size_t i;
 
@@ -1374,7 +1374,9 @@ static int dhara_fatfs_test(int argc, char **argv)
     if (target_blk != RT_NULL)
     {
         const char *mtd_name = nu_dhara_get_mtd_name(target_blk);
-        const char *mnt_path = (target_mnt != RT_NULL) ? target_mnt : "/nfi";
+        struct stat mnt_st;
+        const char *default_mnt = (dfs_file_stat("/rawnand", &mnt_st) == 0) ? "/rawnand" : "/nfi";
+        const char *mnt_path = (target_mnt != RT_NULL) ? target_mnt : default_mnt;
 
         if (mtd_name == RT_NULL)
         {
@@ -1388,7 +1390,10 @@ static int dhara_fatfs_test(int argc, char **argv)
 
     if (rt_device_find("nand1") != RT_NULL)
     {
-        ret = run_physical_nand_test("nand1", "blk_nand1", "/nand", force_format);
+        struct stat mnt_st;
+        const char *spinand_mnt = (dfs_file_stat("/spinand", &mnt_st) == 0) ? "/spinand" : "/nand";
+
+        ret = run_physical_nand_test("nand1", "blk_nand1", spinand_mnt, force_format);
         if (ret != RT_EOK)
         {
             rt_kprintf("\n[DHARA FATFS FAIL] nand1 failed (%d)\n", ret);
@@ -1399,7 +1404,10 @@ static int dhara_fatfs_test(int argc, char **argv)
 
     if (rt_device_find("rawnd1") != RT_NULL)
     {
-        ret = run_physical_nand_test("rawnd1", "blk_rawnd1", "/nfi", force_format);
+        struct stat mnt_st;
+        const char *rawnand_mnt = (dfs_file_stat("/rawnand", &mnt_st) == 0) ? "/rawnand" : "/nfi";
+
+        ret = run_physical_nand_test("rawnd1", "blk_rawnd1", rawnand_mnt, force_format);
         if (ret != RT_EOK)
         {
             rt_kprintf("\n[DHARA FATFS FAIL] rawnd1 failed (%d)\n", ret);
@@ -1418,7 +1426,7 @@ static int dhara_fatfs_test(int argc, char **argv)
     rt_kprintf("\n[DHARA FATFS PASS] (sim=PASS, physical_volumes_tested=%u)\n", hw_tested);
     return 0;
 }
-MSH_CMD_EXPORT_ALIAS(dhara_fatfs_test, nu_dhara_fatfs_test, End-to-end Dhara NFTL + FatFs verification suite);
+MSH_CMD_EXPORT_ALIAS(dhara_fatfs_test, nu_dhara_fatfs_test, run Dhara NFTL + FatFs test: nu_dhara_fatfs_test [sim|blk] [mnt]);
 
 #endif /* defined(RT_USING_DFS) && defined(RT_USING_DFS_ELMFAT) */
 

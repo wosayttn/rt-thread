@@ -221,4 +221,4 @@ static int gfx_2dop_demo(int argc, char **argv)
 
     return gfx_2dop_run();
 }
-MSH_CMD_EXPORT_ALIAS(gfx_2dop_demo, nu_gfx_2dop_demo, Run MA35 GC520L 19 - op 2D GPU & golden CRC32 verification);
+MSH_CMD_EXPORT_ALIAS(gfx_2dop_demo, nu_gfx_2dop_demo, run MA35 GC520L 19-op 2D GPU & golden CRC32 verification);

@@ -213,6 +213,7 @@ static rt_err_t nu_i2s_dai_setup(nu_i2s_t psNuI2s, struct rt_audio_configure *pc
 {
     rt_err_t result = RT_EOK;
     nu_acodec_ops_t pNuACodecOps = RT_NULL;
+    rt_bool_t bNeedI2sOpen;
     RT_ASSERT(psNuI2s->AcodecOps != RT_NULL);
     pNuACodecOps = psNuI2s->AcodecOps;
     rt_uint32_t real_samplerate;
@@ -220,48 +221,75 @@ static rt_err_t nu_i2s_dai_setup(nu_i2s_t psNuI2s, struct rt_audio_configure *pc
     /* Open I2S */
     if (nu_i2s_capacity_check(pconfig) == RT_TRUE)
     {
-        real_samplerate = I2S_Open(psNuI2s->i2s_base,
-                                   (psNuI2s->AcodecOps->role == NU_ACODEC_ROLE_MASTER) ? I2S_MODE_SLAVE : I2S_MODE_MASTER,
-                                   pconfig->samplerate,
-                                   (((pconfig->samplebits / 8) - 1) << I2S_CTL0_DATWIDTH_Pos),
-                                   (pconfig->channels == 1) ? I2S_ENABLE_MONO : I2S_DISABLE_MONO,
-                                   I2S_FORMAT_I2S);
-        LOG_I("Open I2S.");
-
-        /* Only check I2S internal BCLK divider accuracy when I2S is the clock master */
-        if ((psNuI2s->AcodecOps->role != NU_ACODEC_ROLE_MASTER) &&
-            (pconfig->samplerate != real_samplerate))
+        /* Keep DAC muted during I2S / codec PLL reconfiguration to prevent click/pop */
+        if (psNuI2s->acodec_inited && pNuACodecOps->nu_acodec_mixer_control)
         {
-            LOG_W("Real sample rate: %d Hz != preferred sample rate: %d Hz", real_samplerate, pconfig->samplerate);
+            pNuACodecOps->nu_acodec_mixer_control(AUDIO_MIXER_MUTE, RT_TRUE);
         }
 
-        /* Enable 12 MHz MCLK before resetting/configuring the external audio codec PLL */
-        I2S_EnableMCLK(psNuI2s->i2s_base, 12000000);
+        /* Re-open I2S only on first init, when I2S/MCLK is off, or when I2S HW params change.
+         * When codec is Master, MA35 I2S is Slave so sample rate changes do not need an I2S reset. */
+        bNeedI2sOpen = (!psNuI2s->acodec_inited ||
+                        ((psNuI2s->i2s_base->CTL0 & (I2S_CTL0_I2SEN_Msk | I2S_CTL0_MCLKEN_Msk)) !=
+                         (I2S_CTL0_I2SEN_Msk | I2S_CTL0_MCLKEN_Msk)) ||
+                        (psNuI2s->hw_config.samplebits != pconfig->samplebits) ||
+                        (psNuI2s->hw_config.channels != pconfig->channels) ||
+                        ((pNuACodecOps->role != NU_ACODEC_ROLE_MASTER) &&
+                         (psNuI2s->hw_config.samplerate != pconfig->samplerate)))
+                       ? RT_TRUE : RT_FALSE;
 
-        /* Reset audio codec */
-        if (pNuACodecOps->nu_acodec_reset)
-            result = pNuACodecOps->nu_acodec_reset();
+        if (bNeedI2sOpen)
+        {
+            real_samplerate = I2S_Open(psNuI2s->i2s_base,
+                                       (pNuACodecOps->role == NU_ACODEC_ROLE_MASTER) ? I2S_MODE_SLAVE : I2S_MODE_MASTER,
+                                       pconfig->samplerate,
+                                       (((pconfig->samplebits / 8) - 1) << I2S_CTL0_DATWIDTH_Pos),
+                                       (pconfig->channels == 1) ? I2S_ENABLE_MONO : I2S_DISABLE_MONO,
+                                       I2S_FORMAT_I2S);
+            LOG_I("Open I2S.");
 
-        if (result != RT_EOK)
-            goto exit_nu_i2s_dai_setup;
+            /* Only check I2S internal BCLK divider accuracy when I2S is the clock master */
+            if ((pNuACodecOps->role != NU_ACODEC_ROLE_MASTER) &&
+                (pconfig->samplerate != real_samplerate))
+            {
+                LOG_W("Real sample rate: %d Hz != preferred sample rate: %d Hz", real_samplerate, pconfig->samplerate);
+            }
 
-        /* Setup audio codec */
-        if (pNuACodecOps->nu_acodec_init)
-            result = pNuACodecOps->nu_acodec_init();
+            /* Enable 12 MHz MCLK before resetting/configuring the external audio codec PLL */
+            I2S_EnableMCLK(psNuI2s->i2s_base, 12000000);
+            if (psNuI2s->acodec_inited)
+            {
+                /* Allow NAU8822 PLL to re-lock after I2S module reset while DAC stays soft-muted */
+                rt_thread_mdelay(20);
+            }
+        }
 
-        if (!pNuACodecOps->nu_acodec_init || result != RT_EOK)
-            goto exit_nu_i2s_dai_setup;
+        /* Perform cold reset & analog power-up only once to avoid repeated VMID pop on track changes */
+        if (!psNuI2s->acodec_inited)
+        {
+            if (pNuACodecOps->nu_acodec_reset)
+                result = pNuACodecOps->nu_acodec_reset();
 
-        /* Setup acodec samplerate/samplebit/channel */
+            if (result != RT_EOK)
+                goto exit_nu_i2s_dai_setup;
+
+            if (pNuACodecOps->nu_acodec_init)
+                result = pNuACodecOps->nu_acodec_init();
+
+            if (!pNuACodecOps->nu_acodec_init || result != RT_EOK)
+                goto exit_nu_i2s_dai_setup;
+
+            psNuI2s->acodec_inited = RT_TRUE;
+        }
+
+        /* Setup acodec samplerate/samplebit/channel while still muted */
         if (pNuACodecOps->nu_acodec_dsp_control)
             result = pNuACodecOps->nu_acodec_dsp_control(pconfig);
 
         if (!pNuACodecOps->nu_acodec_dsp_control || result != RT_EOK)
             goto exit_nu_i2s_dai_setup;
 
-        /* Set unmute */
-        if (pNuACodecOps->nu_acodec_mixer_control)
-            pNuACodecOps->nu_acodec_mixer_control(AUDIO_MIXER_MUTE, RT_FALSE);
+        rt_memcpy(&psNuI2s->hw_config, pconfig, sizeof(struct rt_audio_configure));
     }
     else
         result = -RT_EINVAL;
@@ -449,6 +477,8 @@ static rt_err_t nu_i2s_init(struct rt_audio_device *audio)
 
     /* Reset this module */
     SYS_ResetModule(psNuI2s->i2s_rst);
+    psNuI2s->acodec_inited = RT_FALSE;
+    rt_memset(&psNuI2s->hw_config, 0, sizeof(psNuI2s->hw_config));
 
     return RT_EOK;
 }
@@ -461,7 +491,7 @@ static rt_err_t nu_i2s_start(struct rt_audio_device *audio, int stream)
 
     psNuI2s = (nu_i2s_t)audio;
 
-    /* Restart all: I2S and codec. */
+    /* Stop any active transfer cleanly before reconfiguring */
     nu_i2s_stop(audio, stream);
     if (nu_i2s_dai_setup(psNuI2s, &psNuI2s->config) != RT_EOK)
         return -RT_ERROR;
@@ -470,13 +500,18 @@ static rt_err_t nu_i2s_start(struct rt_audio_device *audio, int stream)
     {
     case AUDIO_STREAM_REPLAY:
     {
+        I2S_CLR_TX_FIFO(psNuI2s->i2s_base);
         nu_i2s_pdma_sc_config(psNuI2s, NU_I2S_DAI_PLAYBACK);
 
-        /* Start TX DMA */
+        /* Start TX DMA and I2S TX with zeroed silent buffer before unmuting DAC */
         I2S_ENABLE_TXDMA(psNuI2s->i2s_base);
-
-        /* Enable I2S Tx function */
         I2S_ENABLE_TX(psNuI2s->i2s_base);
+        rt_thread_mdelay(5);
+
+        if (psNuI2s->AcodecOps && psNuI2s->AcodecOps->nu_acodec_mixer_control)
+        {
+            psNuI2s->AcodecOps->nu_acodec_mixer_control(AUDIO_MIXER_MUTE, RT_FALSE);
+        }
 
         LOG_I("Start replay.");
     }
@@ -484,6 +519,7 @@ static rt_err_t nu_i2s_start(struct rt_audio_device *audio, int stream)
 
     case AUDIO_STREAM_RECORD:
     {
+        I2S_CLR_RX_FIFO(psNuI2s->i2s_base);
         nu_i2s_pdma_sc_config(psNuI2s, NU_I2S_DAI_CAPTURE);
 
         /* Start RX DMA */
@@ -517,9 +553,16 @@ static rt_err_t nu_i2s_stop(struct rt_audio_device *audio, int stream)
     case AUDIO_STREAM_REPLAY:
         psNuI2sDai = &psNuI2s->i2s_dais[NU_I2S_DAI_PLAYBACK];
 
-        // Disable TX
+        /* Soft-mute DAC before stopping I2S TX to prevent stop click/pop */
+        if (psNuI2s->acodec_inited && psNuI2s->AcodecOps && psNuI2s->AcodecOps->nu_acodec_mixer_control)
+        {
+            psNuI2s->AcodecOps->nu_acodec_mixer_control(AUDIO_MIXER_MUTE, RT_TRUE);
+        }
+
+        /* Disable TX */
         I2S_DISABLE_TXDMA(psNuI2s->i2s_base);
         I2S_DISABLE_TX(psNuI2s->i2s_base);
+        I2S_CLR_TX_FIFO(psNuI2s->i2s_base);
 
         LOG_I("Stop replay.");
         break;
@@ -527,9 +570,10 @@ static rt_err_t nu_i2s_stop(struct rt_audio_device *audio, int stream)
     case AUDIO_STREAM_RECORD:
         psNuI2sDai = &psNuI2s->i2s_dais[NU_I2S_DAI_CAPTURE];
 
-        // Disable RX
+        /* Disable RX */
         I2S_DISABLE_RXDMA(psNuI2s->i2s_base);
         I2S_DISABLE_RX(psNuI2s->i2s_base);
+        I2S_CLR_RX_FIFO(psNuI2s->i2s_base);
 
         LOG_I("Stop record.");
         break;
@@ -541,8 +585,9 @@ static rt_err_t nu_i2s_stop(struct rt_audio_device *audio, int stream)
     /* Stop DMA transfer. */
     nu_pdma_channel_terminate(psNuI2sDai->pdma_chanid);
 
-    /* Close I2S */
-    if (!(psNuI2s->i2s_base->CTL0 & (I2S_CTL0_TXEN_Msk | I2S_CTL0_RXEN_Msk)))
+    /* Keep MCLK and I2S running once codec is initialized so its PLL stays locked between tracks. */
+    if (!psNuI2s->acodec_inited &&
+        !(psNuI2s->i2s_base->CTL0 & (I2S_CTL0_TXEN_Msk | I2S_CTL0_RXEN_Msk)))
     {
         I2S_DisableMCLK(psNuI2s->i2s_base);
         I2S_Close(psNuI2s->i2s_base);
@@ -641,4 +686,21 @@ int rt_hw_i2s_init(void)
     return (int)RT_EOK;
 }
 INIT_DEVICE_EXPORT(rt_hw_i2s_init);
+
+static int rt_hw_i2s_acodec_preinit(void)
+{
+    int j;
+
+    for (j = (I2S_START + 1); j < I2S_CNT; j++)
+    {
+        if ((nu_i2s_arr[j].AcodecOps != RT_NULL) && !nu_i2s_arr[j].acodec_inited)
+        {
+            /* Bring up MCLK and external codec bias once at boot while DAC stays soft-muted */
+            (void)nu_i2s_dai_setup(&nu_i2s_arr[j], &nu_i2s_arr[j].config);
+        }
+    }
+
+    return (int)RT_EOK;
+}
+INIT_ENV_EXPORT(rt_hw_i2s_acodec_preinit);
 #endif /* defined(BSP_USING_I2S) */

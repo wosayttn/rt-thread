@@ -52,7 +52,7 @@ rt_uint32_t nu_cpu_dcache_line_size(void);
 #define INCBIN(name, file) \
     __asm__(".section .rodata\n" \
             ".global incbin_" STR(name) "_start\n" \
-            ".balign 16\n" \
+            ".balign 64\n" \
             "incbin_" STR(name) "_start:\n" \
             ".incbin \"" file "\"\n" \
             \
@@ -61,8 +61,8 @@ rt_uint32_t nu_cpu_dcache_line_size(void);
             "incbin_" STR(name) "_end:\n" \
             ".byte 0\n" \
     ); \
-    extern const __attribute__((aligned(64))) void *incbin_ ## name ## _start; \
-    extern const void *incbin_ ## name ## _end;
+    extern const __attribute__((aligned(64))) unsigned char incbin_ ## name ## _start[]; \
+    extern const unsigned char incbin_ ## name ## _end[];
 
 #else
 

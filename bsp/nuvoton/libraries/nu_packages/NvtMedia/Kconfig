@@ -8,7 +8,7 @@ menu "NvtMedia"
     if NU_PKG_USING_NVTMEDIA
 
         config NU_PKG_USING_NVTMEDIA_PLAYER
-            bool "Enable NvtMedia MSH player commands & MP4 demo"
+            bool "Enable NvtMedia MSH player commands"
             default y
 
     endif

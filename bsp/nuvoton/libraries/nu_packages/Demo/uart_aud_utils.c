@@ -40,10 +40,9 @@ static void uart_aud(int argc, char **argv)
 
     if (argc < 2)
     {
-        rt_kprintf("\n");
-        rt_kprintf("uart_aud [OPTION] [PARAM]\n");
-        rt_kprintf("         probe <dev_name>      Probe uart device by given name\n");
-        rt_kprintf("         send [num]            Send [num] times message (default 1)\n");
+        rt_kprintf("Usage: nu_uart_aud <probe <dev_name> | send [num]>\n");
+        rt_kprintf("  probe <dev_name>  Probe uart device by given name\n");
+        rt_kprintf("  send [num]        Send [num] times message (default 1)\n");
         return;
     }
 
@@ -112,8 +111,8 @@ static void uart_aud(int argc, char **argv)
         return;
     }
 
-    LOG_W("Unknown command, please enter 'uart_aud' to get help information!");
+    LOG_W("Unknown command, please enter 'nu_uart_aud' to get help information!");
 }
-MSH_CMD_EXPORT_ALIAS(uart_aud, nu_uart_aud, Nuvoton UART RS-485 AUD utility);
+MSH_CMD_EXPORT_ALIAS(uart_aud, nu_uart_aud, UART RS-485 AUD utility: nu_uart_aud <probe|send>);
 
 #endif /* defined(BSP_USING_UART) && defined(RT_USING_SERIAL) */

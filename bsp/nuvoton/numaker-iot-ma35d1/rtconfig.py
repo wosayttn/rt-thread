@@ -1,5 +1,8 @@
+import glob
+import json
 import os
 import shutil
+import subprocess
 
 # toolchains options
 ARCH       = 'aarch64'
@@ -11,25 +14,82 @@ if os.getenv('RTT_CC'):
 if os.getenv('RTT_ROOT'):
     RTT_ROOT = os.getenv('RTT_ROOT')
 
-_DEFAULT_NUVOTON_AARCH64_GCC = (
+_LEGACY_NUVOTON_AARCH64_GCC = (
     r'C:\Program Files (x86)\Nuvoton Tools\Toolchain\AArch64 bare-metal target'
     r'\gcc-arm-10.3-2021.07-mingw-w64-i686-aarch64-none-elf\bin'
 )
+
+
+def _has_cc(bin_dir, cc_bin):
+    return bool(bin_dir) and (
+        os.path.isfile(os.path.join(bin_dir, cc_bin + '.exe'))
+        or os.path.isfile(os.path.join(bin_dir, cc_bin))
+    )
+
+
+def _find_env_sdk_aarch64_gcc(cc_bin):
+    env_roots = []
+    for var in ('ENV_ROOT', 'RTT_ENV_ROOT'):
+        val = os.getenv(var)
+        if val:
+            env_roots.append(val)
+    pkgs_root = os.getenv('PKGS_ROOT')
+    if pkgs_root:
+        env_roots.append(os.path.dirname(os.path.normpath(pkgs_root)))
+    env_roots.append(os.path.expanduser('~/.env'))
+
+    seen = set()
+    for root in env_roots:
+        norm_root = os.path.normpath(root)
+        if norm_root in seen or not os.path.isdir(norm_root):
+            continue
+        seen.add(norm_root)
+
+        scripts_dir = os.path.join(norm_root, 'tools', 'scripts')
+        pkgs_dir = os.path.join(scripts_dir, 'packages')
+
+        # 1. Prefer the active toolchain recorded by `env sdk` (sdk_list.json)
+        sdk_list = os.path.join(scripts_dir, 'sdk_list.json')
+        if os.path.isfile(sdk_list):
+            try:
+                with open(sdk_list, 'r', encoding='utf-8') as f:
+                    items = json.load(f)
+                for item in items:
+                    if item.get('name') == 'aarch64-none-elf-gcc' and item.get('path'):
+                        bin_dir = os.path.join(pkgs_dir, item['path'], 'bin')
+                        if _has_cc(bin_dir, cc_bin):
+                            return bin_dir
+            except Exception:
+                pass
+
+        # 2. Fallback to any installed aarch64-none-elf-gcc-* package (newest first)
+        for bin_dir in sorted(
+            glob.glob(os.path.join(pkgs_dir, 'aarch64-none-elf-gcc-*', 'bin')),
+            reverse=True,
+        ):
+            if _has_cc(bin_dir, cc_bin):
+                return bin_dir
+
+    return None
+
 
 if CROSS_TOOL == 'gcc':
     PLATFORM = 'gcc'
     _cc_bin = (os.getenv('RTT_CC_PREFIX') or 'aarch64-none-elf-') + 'gcc'
     _env_exec = os.getenv('RTT_EXEC_PATH')
-    if _env_exec and (
-        os.path.isfile(os.path.join(_env_exec, _cc_bin + '.exe'))
-        or os.path.isfile(os.path.join(_env_exec, _cc_bin))
-    ):
+    _sdk_exec = _find_env_sdk_aarch64_gcc(_cc_bin)
+    if _has_cc(_env_exec, _cc_bin):
         EXEC_PATH = _env_exec
-    elif os.path.isdir(_DEFAULT_NUVOTON_AARCH64_GCC):
-        EXEC_PATH = _DEFAULT_NUVOTON_AARCH64_GCC
+    elif _sdk_exec:
+        EXEC_PATH = _sdk_exec
     else:
         _cc_which = shutil.which(_cc_bin)
-        EXEC_PATH = os.path.dirname(_cc_which) if _cc_which else (_env_exec or '/usr/bin')
+        if _cc_which:
+            EXEC_PATH = os.path.dirname(_cc_which)
+        elif _has_cc(_LEGACY_NUVOTON_AARCH64_GCC, _cc_bin):
+            EXEC_PATH = _LEGACY_NUVOTON_AARCH64_GCC
+        else:
+            EXEC_PATH = _env_exec or '/usr/bin'
 
 #BUILD = 'debug'
 BUILD = ''
@@ -57,6 +117,19 @@ if PLATFORM == 'gcc':
     CFLAGS = DEVICE + ' -Wall -Wno-cpp -fno-zero-initialized-in-bss'
     AFLAGS = ' -c' + DEVICE + ' -x assembler-with-cpp -D__ASSEMBLY__ -I.'
     LFLAGS = DEVICE + ' -nostartfiles -Wl,--gc-sections,-Map=' + MAP_FILE + ',-cref,-u,_start,-u,system_vectors -T ' + LINK_FILE
+
+    _ld_bin = os.path.join(EXEC_PATH, PREFIX + 'ld')
+    if os.path.isfile(_ld_bin + '.exe'):
+        _ld_bin += '.exe'
+    if os.path.isfile(_ld_bin):
+        try:
+            _ld_help = subprocess.check_output(
+                [_ld_bin, '--help'], stderr=subprocess.STDOUT, text=True, timeout=5
+            )
+            if '--no-warn-rwx-segments' in _ld_help:
+                LFLAGS += ' -Wl,--no-warn-rwx-segments'
+        except Exception:
+            pass
 
     CPATH = ''
     LPATH = ''

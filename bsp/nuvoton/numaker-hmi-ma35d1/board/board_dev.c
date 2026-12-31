@@ -230,7 +230,7 @@ static int buzzer_test(void)
     play_ring_tone();
     return RT_EOK;
 }
-MSH_CMD_EXPORT_ALIAS(buzzer_test, nu_buzzer_test, Buzzer - Play ring tone);
+MSH_CMD_EXPORT_ALIAS(buzzer_test, nu_buzzer_test, play buzzer ring tone test);
 #endif
 #endif /* BOARD_USING_BUZZER */
 
